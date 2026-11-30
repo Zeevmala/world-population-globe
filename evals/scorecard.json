@@ -1,54 +1,45 @@
 {
   "schema": "eval-scorecard/1",
-  "generatedAt": "2026-11-30T21:27:49.006Z",
-  "commit": "4b9dd5a7",
+  "generatedAt": "2026-11-30T21:50:02.221Z",
+  "commit": "2b9a71e8",
   "dirty": true,
-  "offline": false,
+  "offline": true,
   "categories": {
     "render": {
-      "grade": 26.58,
-      "graded": 4,
-      "ungraded": [
-        "render.gpu_smoothness"
-      ]
-    },
-    "tiling": {
-      "grade": 15.97,
-      "graded": 3,
-      "ungraded": [
-        "tiling.perceived_streaming"
-      ]
-    },
-    "data": {
-      "grade": 64.33,
-      "graded": 6,
+      "grade": 35.69,
+      "graded": 5,
       "ungraded": []
     },
-    "carto": {
-      "grade": 33.33,
-      "graded": 1,
+    "tiling": {
+      "grade": 26.98,
+      "graded": 4,
+      "ungraded": []
+    },
+    "data": {
+      "grade": 57.2,
+      "graded": 5,
       "ungraded": [
-        "carto.capture_nonblank",
-        "carto.design"
+        "data.freshness"
+      ]
+    },
+    "carto": {
+      "grade": 43.67,
+      "graded": 2,
+      "ungraded": [
+        "carto.capture_nonblank"
       ]
     },
     "ux": {
-      "grade": 10.87,
-      "graded": 2,
+      "grade": 35.94,
+      "graded": 4,
       "ungraded": [
-        "ux.render_gate_errors",
-        "ux.interaction",
-        "ux.accessibility"
+        "ux.render_gate_errors"
       ]
     },
     "globe": {
-      "grade": null,
-      "graded": 0,
-      "ungraded": [
-        "globe.terrain_realism",
-        "globe.surface_material",
-        "globe.atmosphere_space"
-      ]
+      "grade": 31.67,
+      "graded": 3,
+      "ungraded": []
     },
     "delivery": {
       "grade": 73.44,
@@ -56,7 +47,7 @@
       "ungraded": []
     },
     "factory": {
-      "grade": 71.91,
+      "grade": 67.03,
       "graded": 5,
       "ungraded": []
     }
@@ -94,10 +85,10 @@
       "targetDisplay": "50 ms",
       "tolerance": 0.75,
       "status": "graded",
-      "value": 100.0046399999992,
-      "display": "100 ms",
-      "score": 50,
-      "detail": "median of 7: _getPaths 18.4 + tesselate 63.8 + elevation 2.1 + color 7.2 + picking 1.1 + fp64 split 7.4 ms"
+      "value": 81.40437800000655,
+      "display": "81 ms",
+      "score": 61.16,
+      "detail": "median of 7: _getPaths 18.8 + tesselate 47.5 + elevation 2.0 + color 7.0 + picking 1.1 + fp64 split 5.1 ms"
     },
     "render.geometry_120k_ms": {
       "id": "render.geometry_120k_ms",
@@ -131,10 +122,10 @@
       "targetDisplay": "100 ms",
       "tolerance": 0.75,
       "status": "graded",
-      "value": 225.73780099999567,
-      "display": "226 ms",
-      "score": 18.57,
-      "detail": "median of 7: _getPaths 41.6 + tesselate 150.4 + elevation 5.2 + color 15.0 + picking 2.1 + fp64 split 11.4 ms"
+      "value": 201.79768099998182,
+      "display": "202 ms",
+      "score": 24.55,
+      "detail": "median of 7: _getPaths 36.8 + tesselate 131.8 + elevation 5.0 + color 14.7 + picking 2.0 + fp64 split 11.5 ms"
     },
     "render.recull_objects": {
       "id": "render.recull_objects",
@@ -196,10 +187,10 @@
       "targetDisplay": "100 ms",
       "tolerance": 0.75,
       "status": "graded",
-      "value": 173.58261900000798,
-      "display": "174 ms",
-      "score": 37.74,
-      "detail": "worst of 3 places, median of 5 each — India z5.99 41,684 cells: cull 59 + cold boundaries 88 ms; Tokyo z5.79 10,490 cells: cull 70 + cold boundaries 20 ms; Europe z5.49 54,236 cells: cull 61 + cold boundaries 112 ms"
+      "value": 173.48289399998612,
+      "display": "173 ms",
+      "score": 37.75,
+      "detail": "worst of 3 places, median of 5 each — India z5.99 41,684 cells: cull 55 + cold boundaries 80 ms; Tokyo z5.79 10,490 cells: cull 64 + cold boundaries 20 ms; Europe z5.49 54,236 cells: cull 61 + cold boundaries 112 ms"
     },
     "render.gpu_smoothness": {
       "id": "render.gpu_smoothness",
@@ -207,11 +198,28 @@
       "kind": "judged",
       "title": "Pan / zoom smoothness on a real GPU across every tier",
       "unit": "score",
-      "levelUp": "Grade it on a real machine (frame times at 120 k cells; the tier crossings); see knowledge/verification-limits.md, \"Only a real machine can settle these\".",
+      "levelUp": "binary column geometry, then warm the next tier in idle time; a cross-fade needs an eye on a real GPU",
       "target": 80,
       "targetDisplay": "80/100",
-      "status": "ungraded",
-      "reason": "judged — awaiting a grade in evals/judgments.json"
+      "status": "graded",
+      "value": 55,
+      "score": 55,
+      "display": "55.0/100 (engineering review, 2026-11-30)",
+      "detail": "Encoding is continuous across a tier switch, but the switch is a hard swap in one frame behind 230-360 ms of JS (first cull + cold boundaries + tessellation at mid entry, 1280x800); per-frame churn is already low (4 us selection). No GPU frame time was measured - only a real machine can.",
+      "judgment": {
+        "date": "2026-11-30",
+        "reviewers": [
+          "engineering review"
+        ],
+        "paths": [
+          "src/layers",
+          "src/lib/lod.ts",
+          "src/lib/h3Boundary.ts",
+          "src/components/Globe.tsx"
+        ]
+      },
+      "stale": false,
+      "staleFiles": []
     },
     "tiling.flight_stream_start_ms": {
       "id": "tiling.flight_stream_start_ms",
@@ -319,11 +327,27 @@
       "kind": "judged",
       "title": "Tiles arrive without visible holes or popping in a real browser",
       "unit": "score",
-      "levelUp": "Grade a real-browser session: search flights, long pans at r7/r8, a throttled network.",
+      "levelUp": "stream the destination from take-off; retry whole tiers; keep tiles off the worker decoding a whole tier",
       "target": 80,
       "targetDisplay": "80/100",
-      "status": "ungraded",
-      "reason": "judged — awaiting a grade in evals/judgments.json"
+      "status": "graded",
+      "value": 60,
+      "score": 60,
+      "display": "60.0/100 (engineering review, 2026-11-30)",
+      "detail": "First views are small (5-9 tiles, 0.4-2 MB) and the prefetch ring had 0 misses when given time, but a search flight lands on 22 km cells because streaming starts 1.2 s into a 1.6 s flight, and a whole tier that fails once is never retried.",
+      "judgment": {
+        "date": "2026-11-30",
+        "reviewers": [
+          "engineering review"
+        ],
+        "paths": [
+          "src/data",
+          "src/lib/lod.ts",
+          "src/lib/tiles.ts"
+        ]
+      },
+      "stale": false,
+      "staleFiles": []
     },
     "data.verify_failures": {
       "id": "data.verify_failures",
@@ -508,11 +532,8 @@
       "command": "npm run check:freshness",
       "targetDisplay": "current",
       "external": true,
-      "status": "graded",
-      "value": 1,
-      "display": "current",
-      "score": 100,
-      "detail": "CURRENT: no object dated after the shipped release (1125 dates probed)"
+      "status": "ungraded",
+      "reason": "`--offline`: check:freshness needs the network"
     },
     "carto.disclosures": {
       "id": "carto.disclosures",
@@ -566,7 +587,7 @@
       "targetDisplay": "1.00",
       "external": true,
       "status": "ungraded",
-      "reason": "stale report: the render paths have uncommitted changes, so render-qa.json of 2026-11-30T21:11:00.972Z (commit 4b9dd5a7, dirty) would not reproduce on a checkout — commit, then run `npm run qa:render`"
+      "reason": "stale report: render-qa.json of 2026-11-30T21:36:25.675Z (commit 4b9dd5a7, dirty) predates the last commit to the render paths — run `npm run qa:render`"
     },
     "carto.design": {
       "id": "carto.design",
@@ -574,11 +595,29 @@
       "kind": "judged",
       "title": "Cartographic design: hierarchy (data > labels > basemap), ramp, legend legibility",
       "unit": "score",
-      "levelUp": "Grade against the owner's brief (\"a cartographic benchmark\") with screenshots at each tier.",
+      "levelUp": "view-attached matte lighting (tops = legend), then the legend pass; the low-density question is an owner decision",
       "target": 80,
       "targetDisplay": "80/100",
-      "status": "ungraded",
-      "reason": "judged — awaiting a grade in evals/judgments.json"
+      "status": "graded",
+      "value": 54,
+      "score": 54,
+      "display": "54.0/100 (design review, 2026-11-30)",
+      "detail": "Mean of four graded aspects: data-ink hierarchy 55 (52 % of overview cells are darker than the land they stand on), legend truth 60 (true log positions, but 10k/55k collide, no 0, no approx sign, no exaggeration note), colour integrity 40 (rendered / legend = 0.735 over Europe, clipped to yellow over Japan - the world-fixed light), typography 60 (eight font sizes, two panel recipes, no tokens).",
+      "judgment": {
+        "date": "2026-11-30",
+        "reviewers": [
+          "design review"
+        ],
+        "paths": [
+          "src/components",
+          "src/layers",
+          "src/lib/colorRamp.ts",
+          "src/lib/density.ts",
+          "src/index.css"
+        ]
+      },
+      "stale": false,
+      "staleFiles": []
     },
     "ux.hud_min_contrast": {
       "id": "ux.hud_min_contrast",
@@ -672,7 +711,7 @@
       "targetDisplay": "0",
       "external": true,
       "status": "ungraded",
-      "reason": "stale report: the render paths have uncommitted changes, so render-qa.json of 2026-11-30T21:11:00.972Z (commit 4b9dd5a7, dirty) would not reproduce on a checkout — commit, then run `npm run qa:render`"
+      "reason": "stale report: render-qa.json of 2026-11-30T21:36:25.675Z (commit 4b9dd5a7, dirty) predates the last commit to the render paths — run `npm run qa:render`"
     },
     "ux.interaction": {
       "id": "ux.interaction",
@@ -680,11 +719,27 @@
       "kind": "judged",
       "title": "Interaction quality: search, controls, keyboard, touch, first-run cue",
       "unit": "score",
-      "levelUp": "Grade a real-browser session on desktop and a phone.",
+      "levelUp": "hero sized to the viewport; search error state; dock the first-run cue",
       "target": 80,
       "targetDisplay": "80/100",
-      "status": "ungraded",
-      "reason": "judged — awaiting a grade in evals/judgments.json"
+      "status": "graded",
+      "value": 57,
+      "score": 57,
+      "display": "57.0/100 (design review, 2026-11-30)",
+      "detail": "Mean of first impression 45 (366 px disc on a 1280x800 window, cropped on 390x844, first-run cue over the globe), mobile layout 60 (44 px targets, no overflow), states and microcopy 65 (honest loader; a geocoder failure reads as \"No places match\"; no retry on the error screen).",
+      "judgment": {
+        "date": "2026-11-30",
+        "reviewers": [
+          "design review"
+        ],
+        "paths": [
+          "src/components",
+          "src/store/useGlobeStore.ts",
+          "src/App.tsx"
+        ]
+      },
+      "stale": false,
+      "staleFiles": []
     },
     "ux.accessibility": {
       "id": "ux.accessibility",
@@ -692,11 +747,26 @@
       "kind": "judged",
       "title": "Accessibility beyond contrast: focus order, labels, reduced motion, screen reader",
       "unit": "score",
-      "levelUp": "Grade with a keyboard-only and a screen-reader pass.",
+      "levelUp": "denser HUD panel + panel under the credit line; a centre-reticle readout for keyboard panning",
       "target": 80,
       "targetDisplay": "80/100",
-      "status": "ungraded",
-      "reason": "judged — awaiting a grade in evals/judgments.json"
+      "status": "graded",
+      "value": 65,
+      "score": 65,
+      "display": "65.0/100 (design review, 2026-11-30)",
+      "detail": "Keyboard path, dialog focus trap, focus rings and reduced motion are good; HUD text contrast fails over data (3.5-3.75:1 measured over India), a cell value cannot be read without a pointer (WCAG 2.1.1), attribution links are 84x12 px on phone.",
+      "judgment": {
+        "date": "2026-11-30",
+        "reviewers": [
+          "design review"
+        ],
+        "paths": [
+          "src/components",
+          "src/index.css"
+        ]
+      },
+      "stale": false,
+      "staleFiles": []
     },
     "globe.terrain_realism": {
       "id": "globe.terrain_realism",
@@ -704,11 +774,27 @@
       "kind": "judged",
       "title": "The globe reads as real terrain (an abstract DEM / DTM), not a smooth ball",
       "unit": "score",
-      "levelUp": "Owner ruling 2026-11-30 (knowledge/INBOX.md): give the surface relief that reads like a DEM.",
+      "levelUp": "baked shaded relief from a real DEM as the default basemap (queued)",
       "target": 70,
       "targetDisplay": "70/100",
-      "status": "ungraded",
-      "reason": "judged — awaiting a grade in evals/judgments.json"
+      "status": "graded",
+      "value": 30,
+      "score": 30,
+      "display": "30.0/100 (design review, 2026-11-30)",
+      "detail": "Land is one flat fill (24,34,50) with no relief; on the default hero the ocean (3,7,12) has contrast 1.00 against the page (5,7,13), so the globe has no body; at r8 over Cairo the flat basemap shows a straight-edged black wedge.",
+      "judgment": {
+        "date": "2026-11-30",
+        "reviewers": [
+          "design review"
+        ],
+        "paths": [
+          "src/layers",
+          "src/lib/basemap.ts",
+          "public/basemap"
+        ]
+      },
+      "stale": false,
+      "staleFiles": []
     },
     "globe.surface_material": {
       "id": "globe.surface_material",
@@ -716,11 +802,27 @@
       "kind": "judged",
       "title": "Surface and column material: matte, not shiny",
       "unit": "score",
-      "levelUp": "Owner ruling 2026-11-30: \"Now it's like shiny\" — tone down the specular response.",
+      "levelUp": "zero-specular materials and lights attached to the view (queued)",
       "target": 70,
       "targetDisplay": "70/100",
-      "status": "ungraded",
-      "reason": "judged — awaiting a grade in evals/judgments.json"
+      "status": "graded",
+      "value": 35,
+      "score": 35,
+      "display": "35.0/100 (design review, 2026-11-30)",
+      "detail": "Specular glare on the ocean sphere (deck default material: a grey blob (29,38,53) on a (8,17,31) sea), specular on column tops (+0.17 grey near the sub-solar point), unlit flat land on a lit glossy sphere - the owner: \"like shiny\".",
+      "judgment": {
+        "date": "2026-11-30",
+        "reviewers": [
+          "design review"
+        ],
+        "paths": [
+          "src/layers",
+          "src/components/Globe.tsx",
+          "src/lib/lighting.ts"
+        ]
+      },
+      "stale": false,
+      "staleFiles": []
     },
     "globe.atmosphere_space": {
       "id": "globe.atmosphere_space",
@@ -728,11 +830,27 @@
       "kind": "judged",
       "title": "Atmosphere, limb and starfield read as a planet in space",
       "unit": "score",
-      "levelUp": "Grade with screenshots at the hero, a continental view and a limb view.",
+      "levelUp": "take the radius from the closed form in lib/footprint.ts, behind the canvas, a thin rim (queued)",
       "target": 70,
       "targetDisplay": "70/100",
-      "status": "ungraded",
-      "reason": "judged — awaiting a grade in evals/judgments.json"
+      "status": "graded",
+      "value": 30,
+      "score": 30,
+      "display": "30.0/100 (design review, 2026-11-30)",
+      "detail": "The glow is drawn at 442 px where the limb is 183 px (1280x800), 597 vs 190 px on 1920x1080, off screen on phone: a blue ring around empty space. The starfield is fine.",
+      "judgment": {
+        "date": "2026-11-30",
+        "reviewers": [
+          "design review"
+        ],
+        "paths": [
+          "src/components/Atmosphere.tsx",
+          "src/components/Starfield.tsx",
+          "src/lib/footprint.ts"
+        ]
+      },
+      "stale": false,
+      "staleFiles": []
     },
     "delivery.entry_gzip_kb": {
       "id": "delivery.entry_gzip_kb",
@@ -926,10 +1044,10 @@
       "targetDisplay": "20.0 s",
       "tolerance": 1,
       "status": "graded",
-      "value": 28.223473582000008,
-      "display": "28.2 s",
-      "score": 63.55,
-      "detail": "median of 5 runs of `vitest run`: 28.9, 28.9, 28.2, 27.5, 27.0 s"
+      "value": 28.41316328600001,
+      "display": "28.4 s",
+      "score": 63.17,
+      "detail": "median of 5 runs of `vitest run`: 27.9, 28.4, 28.6, 27.5, 28.6 s"
     },
     "factory.queue_lint": {
       "id": "factory.queue_lint",
@@ -987,10 +1105,10 @@
       "targetDisplay": "10",
       "external": true,
       "status": "graded",
-      "value": 23,
-      "display": "23",
-      "score": 34,
-      "detail": "23 flags / owner rulings waiting to be curated in knowledge/INBOX.md"
+      "value": 35,
+      "display": "35",
+      "score": 10,
+      "detail": "35 flags / owner rulings waiting to be curated in knowledge/INBOX.md"
     },
     "factory.real_machine_backlog": {
       "id": "factory.real_machine_backlog",

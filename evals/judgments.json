@@ -1,5 +1,120 @@
 {
   "schema": "eval-judgments/1",
   "about": "Dated reviewer grades for the judged parameters of the eval scorecard. Entry format and rules: docs/evals.md, \"Judged parameters\".",
-  "judgments": []
+  "judgments": [
+    {
+      "param": "render.gpu_smoothness",
+      "score": 55,
+      "reviewer": "engineering review",
+      "date": "2026-11-30",
+      "commit": "fc1f0dc3",
+      "evidence": "Encoding is continuous across a tier switch, but the switch is a hard swap in one frame behind 230-360 ms of JS (first cull + cold boundaries + tessellation at mid entry, 1280x800); per-frame churn is already low (4 us selection). No GPU frame time was measured - only a real machine can.",
+      "levelUp": "binary column geometry, then warm the next tier in idle time; a cross-fade needs an eye on a real GPU",
+      "paths": [
+        "src/layers",
+        "src/lib/lod.ts",
+        "src/lib/h3Boundary.ts",
+        "src/components/Globe.tsx"
+      ]
+    },
+    {
+      "param": "tiling.perceived_streaming",
+      "score": 60,
+      "reviewer": "engineering review",
+      "date": "2026-11-30",
+      "commit": "fc1f0dc3",
+      "evidence": "First views are small (5-9 tiles, 0.4-2 MB) and the prefetch ring had 0 misses when given time, but a search flight lands on 22 km cells because streaming starts 1.2 s into a 1.6 s flight, and a whole tier that fails once is never retried.",
+      "levelUp": "stream the destination from take-off; retry whole tiers; keep tiles off the worker decoding a whole tier",
+      "paths": [
+        "src/data",
+        "src/lib/lod.ts",
+        "src/lib/tiles.ts"
+      ]
+    },
+    {
+      "param": "carto.design",
+      "score": 54,
+      "reviewer": "design review",
+      "date": "2026-11-30",
+      "commit": "fc1f0dc3",
+      "evidence": "Mean of four graded aspects: data-ink hierarchy 55 (52 % of overview cells are darker than the land they stand on), legend truth 60 (true log positions, but 10k/55k collide, no 0, no approx sign, no exaggeration note), colour integrity 40 (rendered / legend = 0.735 over Europe, clipped to yellow over Japan - the world-fixed light), typography 60 (eight font sizes, two panel recipes, no tokens).",
+      "levelUp": "view-attached matte lighting (tops = legend), then the legend pass; the low-density question is an owner decision",
+      "paths": [
+        "src/components",
+        "src/layers",
+        "src/lib/colorRamp.ts",
+        "src/lib/density.ts",
+        "src/index.css"
+      ]
+    },
+    {
+      "param": "ux.interaction",
+      "score": 57,
+      "reviewer": "design review",
+      "date": "2026-11-30",
+      "commit": "fc1f0dc3",
+      "evidence": "Mean of first impression 45 (366 px disc on a 1280x800 window, cropped on 390x844, first-run cue over the globe), mobile layout 60 (44 px targets, no overflow), states and microcopy 65 (honest loader; a geocoder failure reads as \"No places match\"; no retry on the error screen).",
+      "levelUp": "hero sized to the viewport; search error state; dock the first-run cue",
+      "paths": [
+        "src/components",
+        "src/store/useGlobeStore.ts",
+        "src/App.tsx"
+      ]
+    },
+    {
+      "param": "ux.accessibility",
+      "score": 65,
+      "reviewer": "design review",
+      "date": "2026-11-30",
+      "commit": "fc1f0dc3",
+      "evidence": "Keyboard path, dialog focus trap, focus rings and reduced motion are good; HUD text contrast fails over data (3.5-3.75:1 measured over India), a cell value cannot be read without a pointer (WCAG 2.1.1), attribution links are 84x12 px on phone.",
+      "levelUp": "denser HUD panel + panel under the credit line; a centre-reticle readout for keyboard panning",
+      "paths": [
+        "src/components",
+        "src/index.css"
+      ]
+    },
+    {
+      "param": "globe.terrain_realism",
+      "score": 30,
+      "reviewer": "design review",
+      "date": "2026-11-30",
+      "commit": "fc1f0dc3",
+      "evidence": "Land is one flat fill (24,34,50) with no relief; on the default hero the ocean (3,7,12) has contrast 1.00 against the page (5,7,13), so the globe has no body; at r8 over Cairo the flat basemap shows a straight-edged black wedge.",
+      "levelUp": "baked shaded relief from a real DEM as the default basemap (queued)",
+      "paths": [
+        "src/layers",
+        "src/lib/basemap.ts",
+        "public/basemap"
+      ]
+    },
+    {
+      "param": "globe.surface_material",
+      "score": 35,
+      "reviewer": "design review",
+      "date": "2026-11-30",
+      "commit": "fc1f0dc3",
+      "evidence": "Specular glare on the ocean sphere (deck default material: a grey blob (29,38,53) on a (8,17,31) sea), specular on column tops (+0.17 grey near the sub-solar point), unlit flat land on a lit glossy sphere - the owner: \"like shiny\".",
+      "levelUp": "zero-specular materials and lights attached to the view (queued)",
+      "paths": [
+        "src/layers",
+        "src/components/Globe.tsx",
+        "src/lib/lighting.ts"
+      ]
+    },
+    {
+      "param": "globe.atmosphere_space",
+      "score": 30,
+      "reviewer": "design review",
+      "date": "2026-11-30",
+      "commit": "fc1f0dc3",
+      "evidence": "The glow is drawn at 442 px where the limb is 183 px (1280x800), 597 vs 190 px on 1920x1080, off screen on phone: a blue ring around empty space. The starfield is fine.",
+      "levelUp": "take the radius from the closed form in lib/footprint.ts, behind the canvas, a thin rim (queued)",
+      "paths": [
+        "src/components/Atmosphere.tsx",
+        "src/components/Starfield.tsx",
+        "src/lib/footprint.ts"
+      ]
+    }
+  ]
 }
