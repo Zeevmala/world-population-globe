@@ -43,60 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Shaded-relief basemap, default on — the globe reads as terrain: the owner
-      (2026-11-30): "more real … a shape that is more authentic … on an abstract level
-      similar or mimicking a DTM or DEM model". Decided by the orchestrator and recorded
-      here: BAKED SHADED RELIEF, NOT DISPLACED GEOMETRY — column height is the density
-      channel, so real relief under the columns would add elevation to the encoding. Premise
-      measured 2026-11-30: on the default hero the ocean is (3,7,12) against a page
-      background of (5,7,13) — contrast 1.00, the globe has no body; land is one flat
-      (24,34,50). Source proved reachable from this sandbox the same day: AWS Terrain Tiles,
-      Terrarium encoding, `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`
-      (elevation m = R·256 + G + B/256 − 32768; land + bathymetry; at these zooms ETOPO1 /
-      GMTED, public domain — confirm and record the attribution the dataset asks for); 256
-      z4 tiles = 18 MB gave a clean 4096×2048 hillshade in a prototype
-      (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/demscripts/proto.py`, outputs beside it in `../dem/` — a starting point, with
-      known faults: stripes poleward of ±85.05° where Web Mercator ends, a raw max of
-      11,500 m, single-azimuth light). NOAA's ETOPO host and Natural Earth's CDN are NOT
-      reachable from here.
-      Change: `scripts/texture/encode_relief.py`, modelled on `encode_black_marble.py`
-      (provenance, per-source sha256 or a manifest of tile hashes, `--check`, numpy + Pillow,
-      no row loops; downloads are not committed): Mercator → equirectangular with an area
-      filter, the caps beyond ±85.05° filled deliberately (Arctic sea, Antarctic ice — say
-      how), Gaussian σ ≈ 1 px, gradients in metres per row (cos φ clamped), multidirectional
-      hillshade (315° ×0.5, 270° ×0.25, 360° ×0.25, altitude 45°), vertical exaggeration ≈ ×20
-      land / ×8 sea, signed shade composed in linear light over a value-only blue-grey base:
-      sea −6000 m (5,12,24) → shelf 0 m (11,24,42); land 0 m (22,32,47) → ≥ 4000 m
-      (34,44,60); no green/brown hypsometric hue. Land/sea from the DEM's zero contour
-      (document what that gets wrong — polders, shores below sea level). Dither before
-      quantising; pick the encoding (JPEG q ≥ 90 4:4:4 or lossless WebP) that shows no
-      banding. Outputs `public/basemap/relief-{4096,2048}.*`, each ≤ 1 MB. Client: a
-      `relief` mode in `src/lib/basemap.ts` (state machine, plan, texture choice — pure,
-      tested), drawn through the existing `GlobeBitmapLayer` route; default ON, fetched
-      after first paint (idle), flat sphere + land as the placeholder and the failure
-      fallback (no console error on a failed fetch — a `console.warn`, since nothing the
-      user asked for is missing); the night toggle still works and switching drops the
-      bitmap that is not shown; in relief mode the Natural Earth land FILL is hidden and its
-      stroke kept, fading out between zoom 6 and 7; footer credit while shown; share-link
-      behaviour unchanged; `docs/architecture.md` + `CLAUDE.md`'s basemap invariant line
-      extended to the relief files.
-      Accept: (a) `encode_relief.py --check` on the committed files asserts, on DECODED
-      pixels: max relative luminance ≤ 0.050 and p99.9 ≤ 0.040 (far under the 0.140
-      data > basemap bound), land ≥ 0.0095 and sea ≤ 0.009 away from the coast's antialiased
-      pixels (the coast is always a positive tone step), the two edge columns agree (wraps
-      at the antimeridian), no pixel poleward of 85° differs from its row's median by more
-      than the relief amplitude (no stripes); (b) georeferencing proved headlessly at ≥ 6
-      places the way `scripts/qa/basemap_qa.mjs` does for night lights (extend it or add a
-      sibling; mirror / flip / offset controls must fail); (c) network: nothing under
-      `basemap/` is requested before the overview tier has painted; a blocked relief request
-      leaves the flat basemap, with no `console.error`; (d) unit tests for the new
-      state-machine paths (relief ↔ night ↔ failure ↔ retry) and the plan; (e) the render
-      gate's screenshots show relief under the columns at the hero and no z-fighting /
-      wedge at the deepest sample.
-      Not verified here and to be said so: how a 10 km/px texture reads at r8 zoom on a real
-      GPU (add the row to `knowledge/`'s table via your KNOWLEDGE block).
-      Gate: verify + qa:render.
-
 - [ ] Atmosphere on the real limb, and a hero sized to the viewport: measured 2026-11-30
       (design review, headless): `src/components/Atmosphere.tsx` models the limb radius as a
       fraction of viewport height from a table sampled on a ~272 px canvas, but GlobeView's
@@ -1461,3 +1407,90 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       long drag on a real GPU; the script's BEFORE numbers were not re-run by the checker.
       Minor left open: `lighting_qa.mjs` waits fixed times before its ocean capture; the
       measure is a median, so up to half the tops could be off and pass.)*
+
+- [x] Shaded-relief basemap, default on — the globe reads as terrain: the owner
+      (2026-11-30): "more real … a shape that is more authentic … on an abstract level
+      similar or mimicking a DTM or DEM model". Decided by the orchestrator and recorded
+      here: BAKED SHADED RELIEF, NOT DISPLACED GEOMETRY — column height is the density
+      channel, so real relief under the columns would add elevation to the encoding. Premise
+      measured 2026-11-30: on the default hero the ocean is (3,7,12) against a page
+      background of (5,7,13) — contrast 1.00, the globe has no body; land is one flat
+      (24,34,50). Source proved reachable from this sandbox the same day: AWS Terrain Tiles,
+      Terrarium encoding, `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`
+      (elevation m = R·256 + G + B/256 − 32768; land + bathymetry; at these zooms ETOPO1 /
+      GMTED, public domain — confirm and record the attribution the dataset asks for); 256
+      z4 tiles = 18 MB gave a clean 4096×2048 hillshade in a prototype
+      (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/demscripts/proto.py`, outputs beside it in `../dem/` — a starting point, with
+      known faults: stripes poleward of ±85.05° where Web Mercator ends, a raw max of
+      11,500 m, single-azimuth light). NOAA's ETOPO host and Natural Earth's CDN are NOT
+      reachable from here.
+      Change: `scripts/texture/encode_relief.py`, modelled on `encode_black_marble.py`
+      (provenance, per-source sha256 or a manifest of tile hashes, `--check`, numpy + Pillow,
+      no row loops; downloads are not committed): Mercator → equirectangular with an area
+      filter, the caps beyond ±85.05° filled deliberately (Arctic sea, Antarctic ice — say
+      how), Gaussian σ ≈ 1 px, gradients in metres per row (cos φ clamped), multidirectional
+      hillshade (315° ×0.5, 270° ×0.25, 360° ×0.25, altitude 45°), vertical exaggeration ≈ ×20
+      land / ×8 sea, signed shade composed in linear light over a value-only blue-grey base:
+      sea −6000 m (5,12,24) → shelf 0 m (11,24,42); land 0 m (22,32,47) → ≥ 4000 m
+      (34,44,60); no green/brown hypsometric hue. Land/sea from the DEM's zero contour
+      (document what that gets wrong — polders, shores below sea level). Dither before
+      quantising; pick the encoding (JPEG q ≥ 90 4:4:4 or lossless WebP) that shows no
+      banding. Outputs `public/basemap/relief-{4096,2048}.*`, each ≤ 1 MB. Client: a
+      `relief` mode in `src/lib/basemap.ts` (state machine, plan, texture choice — pure,
+      tested), drawn through the existing `GlobeBitmapLayer` route; default ON, fetched
+      after first paint (idle), flat sphere + land as the placeholder and the failure
+      fallback (no console error on a failed fetch — a `console.warn`, since nothing the
+      user asked for is missing); the night toggle still works and switching drops the
+      bitmap that is not shown; in relief mode the Natural Earth land FILL is hidden and its
+      stroke kept, fading out between zoom 6 and 7; footer credit while shown; share-link
+      behaviour unchanged; `docs/architecture.md` + `CLAUDE.md`'s basemap invariant line
+      extended to the relief files.
+      Accept: (a) `encode_relief.py --check` on the committed files asserts, on DECODED
+      pixels: max relative luminance ≤ 0.050 and p99.9 ≤ 0.040 (far under the 0.140
+      data > basemap bound), land ≥ 0.0095 and sea ≤ 0.009 away from the coast's antialiased
+      pixels (the coast is always a positive tone step), the two edge columns agree (wraps
+      at the antimeridian), no pixel poleward of 85° differs from its row's median by more
+      than the relief amplitude (no stripes); (b) georeferencing proved headlessly at ≥ 6
+      places the way `scripts/qa/basemap_qa.mjs` does for night lights (extend it or add a
+      sibling; mirror / flip / offset controls must fail); (c) network: nothing under
+      `basemap/` is requested before the overview tier has painted; a blocked relief request
+      leaves the flat basemap, with no `console.error`; (d) unit tests for the new
+      state-machine paths (relief ↔ night ↔ failure ↔ retry) and the plan; (e) the render
+      gate's screenshots show relief under the columns at the hero and no z-fighting /
+      wedge at the deepest sample.
+      Not verified here and to be said so: how a 10 km/px texture reads at r8 zoom on a real
+      GPU (add the row to `knowledge/`'s table via your KNOWLEDGE block).
+      Gate: verify + qa:render.
+      *(Done 2026-11-30, factory tick 18. What shipped: `scripts/texture/encode_relief.py`
+      (+ `relief_tiles.sha256`, 256 z4 Terrarium tiles — GMTED2010 land, ETOPO1 bed at sea,
+      read from each tile's `x-amz-meta-x-imagery-sources`): Mercator → equirectangular,
+      3 spike pixels removed (11,500 m at Bylot Island), the caps beyond ±85.05° relaxed to
+      the last row's median (Arctic −2,765 m, Antarctic 2,451 m — carrying each column
+      poleward drew meridional stripes), σ 1 px, multidirectional hillshade ×20 land / ×8
+      sea over the blue-grey base, dithered, JPEG q92 4:4:4; `public/basemap/relief-4096.jpg`
+      575 kB and `relief-2048.jpg` 169 kB. Client: modes `flat | relief | night` in
+      `lib/basemap.ts` (24 tests), relief default on, fetched only after a frame holding the
+      population layer has drawn and the thread idles; a failed fetch leaves the old flat
+      stack with a `console.warn`; land fill off under the relief, outline fading zoom 6 → 7;
+      relief credit in the footer; `basemap_qa.mjs` extended (relief georeferencing,
+      `relieffail`). First-pass PASS. Gate green: 507 tests, build, `qa:render --quick` PASS
+      in 438 s. Evidence: `--check --tiles` — max Y 0.0365 ≤ 0.050, p99.9 0.0275 ≤ 0.040,
+      land ≥ 0.0095, sea ≤ 0.0090, seam and cap tests pass (the checker's own decode: 0.03651
+      / 0.02749); checker's `basemap_qa --only main,relieffail,fail`: PASS, 80 checks — all
+      six places within Δ 1.4, mirror / flip / +180° / ±90° controls contradicted, first
+      basemap fetch at 29.6 s against population drawn at 6.7 s, relief blocked → exactly
+      sphere + filled land + population and no app console error. Gate screenshots: the
+      Japan trench and shelf edge under the columns at `cross-r5-3.93`; subtle at the hero,
+      where the ocean disc is now (6,12,26) against a (5,7,13) page; no wedge, stripe or
+      z-fighting at `tokyo-z9.05`.
+      Accepted as built (orchestrator): both decoded ImageBitmaps are kept once night lights
+      have been used (~32 MB each); what is dropped on a switch is the layer and its GPU
+      texture — the default visitor holds one.
+      Not verified: how a ~10 km/px texture reads at r8 zoom on a real GPU, the outline
+      against the relief mesh there, the second 4096² upload's hitch; `verify:live`.
+      Minor left open: plain `--check` (no tiles) covers the land/sea bound only by a
+      tonal-gap proxy — the exact assertion needs `--tiles`; the render gate only warns when
+      the relief never arrives (only `qa:basemap` fails on it); the +90° control is
+      contradicted at one place only; night pressed before first paint shows no
+      "loading…" label until the overview paints. Level-up left on the table: the relief
+      uses 0.0365 of a 0.050 luminance ceiling — it can be made louder if the owner wants.)*

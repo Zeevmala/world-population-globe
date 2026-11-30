@@ -8,12 +8,15 @@ const LINK = 'underline decoration-white/30 underline-offset-2 hover:text-white/
  * Kontur CC-BY credit. Rendered unconditionally (even before the manifest lands) —
  * attribution that appears only after a successful fetch is attribution that can go
  * missing. No panel: it reads as a map credit line, with a shadow so it survives over
- * bright columns. While the night-lights basemap is on screen a second line credits NASA
+ * bright columns. While a textured basemap is on screen a second line credits its source: the
+ * relief's DEMs (ETOPO1, NOAA; GMTED2010, USGS — public domain, both ask to be credited — via
+ * the Mapzen-built AWS Terrain Tiles, whose attribution document asks for "Mapzen"), or NASA
  * Black Marble and GIBS (public-domain imagery; GIBS asks to be acknowledged).
  */
 export function Attribution() {
   const manifest = useGlobeStore((s) => s.manifest)
-  const night = useGlobeStore((s) => shownBasemap(s.basemap) === 'night')
+  const shown = useGlobeStore((s) => shownBasemap(s.basemap))
+  const night = shown === 'night'
 
   return (
     <>
@@ -36,6 +39,22 @@ export function Attribution() {
           (VIIRS 2016) via{' '}
           <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noreferrer" className={LINK}>
             NASA GIBS
+          </a>
+        </p>
+      ) : null}
+      {shown === 'relief' ? (
+        <p className={`${LINE} mt-0.5 text-right`}>
+          Relief:{' '}
+          <a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noreferrer" className={LINK}>
+            ETOPO1
+          </a>{' '}
+          (NOAA) ·{' '}
+          <a href="https://www.usgs.gov/coastal-changes-and-impacts/gmted2010" target="_blank" rel="noreferrer" className={LINK}>
+            GMTED2010
+          </a>{' '}
+          (USGS) via{' '}
+          <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noreferrer" className={LINK}>
+            Mapzen Terrain Tiles
           </a>
         </p>
       ) : null}

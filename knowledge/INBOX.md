@@ -247,6 +247,40 @@ agent flagged the same thing it is listed once with all of them named.
   "ocean base 8,18,33"; `src/layers/useGlobeLayers.ts`
   suggest: quote the constant, or say "rendered", when an item gives a colour.
 
+### 2026-11-30 · tick 18 · Shaded-relief basemap, default on — the globe reads as terrain
+
+- [stale] (maker) the item's premise colours — "ocean (3,7,12) against a page of (5,7,13)"
+  predates tick 17's matte lighting; under it the flat sphere's ocean renders (8,17,32) —
+  evidence: `scripts/qa/png.mjs` on the maker's `relief-fail-flat.png`
+  suggest: quote a colour as measured after the last lighting change, with its commit.
+- [missing] (maker) colour endpoints with no codec headroom — the item's shelf (11,24,42) is
+  Y 0.00892 against its own "sea ≤ 0.009"; dither + JPEG q92 noise is about ±0.0012 Y, so
+  the sea had to be held under 0.0080 — evidence: `encode_relief.py` docstring step 7
+  suggest: in a texture item give endpoints as "≈" or bounds that leave headroom.
+- [missing] (maker) the Terrain Tiles' sources and attribution — at zoom 4 every tile is
+  GMTED2010 on land + ETOPO1 (Bed) at sea; joerd's attribution doc asks for both lines plus
+  "Mapzen" for the hosted service — evidence: HEAD `x-amz-meta-x-imagery-sources` on all
+  256 tiles; tilezen/joerd `docs/attribution.md`, read 2026-11-30
+  suggest: a `docs/data.md` line for the relief source next to Black Marble's.
+- [missing] (maker) a backslash inside a Playwright init-script template literal is eaten by
+  the template, so `/\/basemap\//` became `//basemap//` — a comment — and the only symptom
+  was a page error "Unexpected token 'return'" — evidence: the maker's first
+  `basemap_qa` run
+  suggest: a verification-limits entry: no backslashes in init-script strings (use
+  `includes`), and read the page-error list after adding one.
+- [missing] (maker, checker) rows for "Only a real machine can settle these": the relief
+  texture magnified at r8 zoom, the land outline against the relief mesh, the hitch of
+  switching relief ↔ night (a second 4096² upload).
+- [missing] (checker) a deliberately blocked request always logs one browser-owned
+  `console.error` ("Failed to load resource") even when the app only warns; `basemap_qa`
+  filters it by text, a harness that counts every console error would go red — evidence:
+  the checker's `basemap_qa` log, "console errors: 2 (the browser's own …)".
+- [missing] (checker) headless, the first basemap fetch comes 20–23 s after the population
+  layer first draws — the software rasterizer keeps the thread from idling, so the 2 s
+  `requestIdleCallback` timeout is not what fires — evidence: `basemap_qa` cold load,
+  "first fetch … at 29585 ms, population first drawn at 6671 ms"
+  suggest: a worked example under "A headless step waits on app state".
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

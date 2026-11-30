@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import DeckGL from '@deck.gl/react'
 import type { DeckGLRef } from '@deck.gl/react'
 import {
@@ -35,6 +35,15 @@ const LIGHTING = new LightingEffect({
 const aimAt = ({ longitude, latitude }: GlobeViewState) =>
   aimLights(longitude, latitude, HEADLIGHT.direction, RIM.direction)
 
+/**
+ * Run once the browser is idle (bounded, so a busy page still gets there), else on the next task
+ * — Safari has no `requestIdleCallback`.
+ */
+function whenIdle(fn: () => void): void {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(fn, { timeout: 2000 })
+  else setTimeout(fn, 0)
+}
+
 const CONTROLLER = { inertia: 300, scrollZoom: { smooth: true } as const }
 
 // Adaptive device-pixel ratio. While the globe is in motion (drag / spin / fly) it's
@@ -62,9 +71,14 @@ export function Globe() {
   const reducedMotion = useReducedMotion()
   const [flying, setFlying] = useState(false)
   const [sharp, setSharp] = useState(false)
-  // The GPU's texture-size limit picks the night-lights file (`lib/basemap.ts` `basemapTextureFor`).
+  // The GPU's texture-size limit picks the basemap files (`lib/basemap.ts` `basemapTextureFor`).
   const [maxTextureSize, setMaxTextureSize] = useState<number | null>(null)
   useBasemapTexture(maxTextureSize)
+  // The basemap textures wait for the data: nothing under `basemap/` is fetched until a frame
+  // with the population layer in it has been drawn and the browser has gone idle once.
+  const basemapPainted = useGlobeStore((s) => s.basemapPainted)
+  const populationDrawn = layers.some((l) => l.id === 'population')
+  const paintedRef = useRef(false)
 
   // Re-aim the lights on every camera write, synchronously in the store update — before
   // deck.gl draws the frame that view state produces, whichever path wrote it (drag,
@@ -208,6 +222,11 @@ export function Globe() {
       // The viewport cull keeps what this canvas shows, so its size is part of the cull key.
       onResize={({ width, height }) => setCanvas(width, height)}
       onDeviceInitialized={(device) => setMaxTextureSize(device.limits.maxTextureDimension2D)}
+      onAfterRender={() => {
+        if (!populationDrawn || paintedRef.current) return
+        paintedRef.current = true
+        whenIdle(basemapPainted)
+      }}
       onInteractionStateChange={(s: { isDragging?: boolean }) => {
         const dragging = !!s.isDragging
         setDragging(dragging)

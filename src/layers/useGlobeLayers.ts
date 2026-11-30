@@ -6,7 +6,7 @@ import { SimpleMeshLayer } from '@deck.gl/mesh-layers'
 import { SphereGeometry } from '@luma.gl/engine'
 
 import { BASE } from '../data/load'
-import { basemapPlan, shownBasemap } from '../lib/basemap'
+import { basemapPlan, landLineOpacity, shownBasemap } from '../lib/basemap'
 import { densityDomainMax } from '../lib/density'
 import { MATTE_MATERIAL } from '../lib/lighting'
 import { cullForView, cullKeyFor, selectActive } from '../lib/lod'
@@ -14,7 +14,7 @@ import type { TileCoverage } from '../lib/lod'
 import { EARTH_RADIUS_M, maxColumnHeightM } from '../lib/scales'
 import { tileSetCovers } from '../lib/tiles'
 import { useGlobeStore } from '../store/useGlobeStore'
-import { buildNightLayer } from './nightLayer'
+import { buildNightLayer, buildReliefLayer } from './nightLayer'
 import { buildPopulationLayer } from './populationLayer'
 
 const OCEAN: Color = [8, 18, 33]
@@ -27,9 +27,10 @@ const ORIGIN: [number, number, number] = [0, 0, 0]
 const LAND_URL = `${BASE}data/land.geojson`
 
 /**
- * Assemble the globe layer stack: ocean sphere, land outline, population columns — or, with
- * night lights on, the Black Marble layer in place of the sphere and the land fill (which
- * stay in the stack, hidden: `lib/basemap.ts` `basemapPlan`).
+ * Assemble the globe layer stack: the basemap, then the population columns. The basemap is the
+ * shaded relief (default) with the land outline over it, or the Black Marble night lights, or
+ * — until a texture is held, and if it fails — the flat ocean sphere and land fill, which stay
+ * in the stack hidden under a texture (`lib/basemap.ts` `basemapPlan`).
  */
 export function useGlobeLayers(): Layer[] {
   const data = useGlobeStore((s) => s.data)
@@ -44,10 +45,16 @@ export function useGlobeLayers(): Layer[] {
   const activeLod = useGlobeStore((s) => s.activeLod)
   const setActiveLod = useGlobeStore((s) => s.setActiveLod)
   const setHover = useGlobeStore((s) => s.setHover)
-  const plan = basemapPlan(useGlobeStore((s) => shownBasemap(s.basemap)))
-  const basemapImage = useGlobeStore((s) => s.basemapImage)
-  const nightImage = plan.night ? basemapImage : null
-  const { sphere: showSphere, land: showLand } = plan
+  const shown = useGlobeStore((s) => shownBasemap(s.basemap))
+  const plan = basemapPlan(shown)
+  const images = useGlobeStore((s) => s.basemapImages)
+  // Only the bitmap shown is built; the other one's layer (and its GPU texture) is dropped.
+  const bitmapImage = plan.bitmap ? (images[plan.bitmap] ?? null) : null
+  const bitmapKind = plan.bitmap
+  const { sphere: showSphere, landFill } = plan
+  // The outline fades out over the relief between zoom 6 and 7; quantised so a zoom drag does
+  // not rebuild the layer stack on every frame.
+  const lineOpacity = plan.landLine ? Math.round(landLineOpacity(shown, viewState.zoom) * 20) / 20 : 0
 
   const domainMax = useMemo(() => densityDomainMax(manifest), [manifest])
   const covers: TileCoverage = (set, view) => tileSetCovers(set, view, canvas)
@@ -87,16 +94,18 @@ export function useGlobeLayers(): Layer[] {
         material: MATTE_MATERIAL,
         visible: showSphere,
       }),
-      ...(nightImage ? [buildNightLayer(nightImage)] : []),
+      ...(bitmapImage ? [bitmapKind === 'night' ? buildNightLayer(bitmapImage) : buildReliefLayer(bitmapImage)] : []),
       new GeoJsonLayer({
         id: 'earth-land',
         data: LAND_URL,
         stroked: true,
-        filled: true,
+        filled: landFill,
         getFillColor: LAND_FILL,
         getLineColor: LAND_LINE,
         lineWidthMinPixels: 0.5,
-        visible: showLand,
+        // Under the relief the fill is off, so the layer's opacity is the outline's alone.
+        opacity: landFill ? 1 : lineOpacity,
+        visible: landFill || lineOpacity > 0,
       }),
     ]
     if (lodData) {
@@ -113,5 +122,5 @@ export function useGlobeLayers(): Layer[] {
       )
     }
     return layers
-  }, [lodData, cull, styleKey, isDragging, domainMax, elevationScale, setHover, showSphere, showLand, nightImage])
+  }, [lodData, cull, styleKey, isDragging, domainMax, elevationScale, setHover, showSphere, landFill, lineOpacity, bitmapImage, bitmapKind])
 }

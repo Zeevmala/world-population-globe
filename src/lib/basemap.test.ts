@@ -5,113 +5,185 @@ import {
   BASEMAP_TEXTURES,
   INFERNO_MID_LUMINANCE,
   INITIAL_BASEMAP,
+  LAND_LINE_FADE,
   basemapPlan,
   basemapReducer,
   basemapTextureFor,
+  landLineOpacity,
   relativeLuminance,
   shownBasemap,
 } from './basemap'
-import type { BasemapEvent, BasemapState } from './basemap'
+import type { BasemapEvent, BasemapState, BasemapTextureKind } from './basemap'
 import { inferno } from './colorRamp'
 
 const ROOT = join(__dirname, '..', '..')
 const run = (events: BasemapEvent[], from: BasemapState = INITIAL_BASEMAP) => events.reduce(basemapReducer, from)
 const TOGGLE: BasemapEvent = { type: 'toggle' }
-const LOADED: BasemapEvent = { type: 'loaded' }
-const FAILED: BasemapEvent = { type: 'failed', message: 'nope' }
+const PAINTED: BasemapEvent = { type: 'painted' }
+const loaded = (texture: BasemapTextureKind): BasemapEvent => ({ type: 'loaded', texture })
+const failed = (texture: BasemapTextureKind): BasemapEvent => ({ type: 'failed', texture, message: 'nope' })
+/** Relief held, as after a normal start. */
+const RELIEF_UP = run([PAINTED, loaded('relief')])
 
-describe('basemapReducer — the toggle and the texture load', () => {
-  it('starts dark, idle, unpressed: nothing is fetched until the toggle is turned on', () => {
-    expect(INITIAL_BASEMAP).toEqual({ want: 'dark', texture: 'idle', error: null })
-    expect(shownBasemap(INITIAL_BASEMAP)).toBe('dark')
+describe('basemapReducer — relief by default, the night toggle, the texture loads', () => {
+  it('starts wanting relief, nothing fetched, the flat placeholder shown', () => {
+    expect(INITIAL_BASEMAP).toEqual({ want: 'relief', relief: 'idle', night: 'idle', painted: false, error: null })
+    expect(shownBasemap(INITIAL_BASEMAP)).toBe('flat')
   })
 
-  it('the first "on" starts the load; night lights show only once the texture is held', () => {
-    const loading = run([TOGGLE])
-    expect(loading).toEqual({ want: 'night', texture: 'loading', error: null })
-    expect(shownBasemap(loading)).toBe('dark')
-    const ready = basemapReducer(loading, LOADED)
-    expect(ready).toEqual({ want: 'night', texture: 'ready', error: null })
-    expect(shownBasemap(ready)).toBe('night')
+  it('the relief fetch starts only once the overview has painted, and shows once held', () => {
+    const painted = run([PAINTED])
+    expect(painted).toEqual({ want: 'relief', relief: 'loading', night: 'idle', painted: true, error: null })
+    expect(shownBasemap(painted)).toBe('flat')
+    expect(RELIEF_UP.relief).toBe('ready')
+    expect(shownBasemap(RELIEF_UP)).toBe('relief')
+    expect(basemapReducer(painted, PAINTED)).toBe(painted) // a second paint changes nothing
   })
 
-  it('on → off → on again after the load costs no second load (texture stays ready)', () => {
-    const s = run([TOGGLE, LOADED, TOGGLE])
-    expect(s).toEqual({ want: 'dark', texture: 'ready', error: null })
-    expect(shownBasemap(s)).toBe('dark')
+  it('a relief failure leaves the flat basemap, silently; the night toggle and back retries it', () => {
+    const down = run([PAINTED, failed('relief')])
+    expect(down).toEqual({ want: 'relief', relief: 'failed', night: 'idle', painted: true, error: null })
+    expect(shownBasemap(down)).toBe('flat')
+    const night = basemapReducer(down, TOGGLE)
+    expect(night).toMatchObject({ want: 'night', night: 'loading', relief: 'failed' })
+    expect(shownBasemap(night)).toBe('flat')
+    const back = basemapReducer(night, TOGGLE)
+    expect(back).toMatchObject({ want: 'relief', relief: 'loading', night: 'loading', error: null })
+    expect(shownBasemap(basemapReducer(back, loaded('relief')))).toBe('relief')
+  })
+
+  it('relief → night: the relief stays on screen while the night texture loads, then night shows', () => {
+    const loading = basemapReducer(RELIEF_UP, TOGGLE)
+    expect(loading).toMatchObject({ want: 'night', relief: 'ready', night: 'loading' })
+    expect(shownBasemap(loading)).toBe('relief')
+    const night = basemapReducer(loading, loaded('night'))
+    expect(shownBasemap(night)).toBe('night')
+  })
+
+  it('night → relief → night again after both loads costs no request (both stay ready)', () => {
+    const s = run([TOGGLE, loaded('night'), TOGGLE], RELIEF_UP)
+    expect(s).toMatchObject({ want: 'relief', relief: 'ready', night: 'ready' })
+    expect(shownBasemap(s)).toBe('relief')
     const again = basemapReducer(s, TOGGLE)
-    expect(again.texture).toBe('ready')
+    expect(again).toMatchObject({ relief: 'ready', night: 'ready' })
     expect(shownBasemap(again)).toBe('night')
   })
 
-  it('off while loading lets the load finish without showing it; on again does not restart it', () => {
-    const off = run([TOGGLE, TOGGLE])
-    expect(off).toEqual({ want: 'dark', texture: 'loading', error: null })
-    expect(basemapReducer(off, TOGGLE).texture).toBe('loading')
-    const landed = basemapReducer(off, LOADED)
-    expect(shownBasemap(landed)).toBe('dark')
-    expect(landed.texture).toBe('ready')
+  it('off while the night texture loads lets it finish without showing it; on again does not restart it', () => {
+    const off = run([TOGGLE, TOGGLE], RELIEF_UP)
+    expect(off).toMatchObject({ want: 'relief', night: 'loading' })
+    expect(basemapReducer(off, TOGGLE).night).toBe('loading')
+    const landed = basemapReducer(off, loaded('night'))
+    expect(shownBasemap(landed)).toBe('relief')
+    expect(landed.night).toBe('ready')
   })
 
-  it('a failure while wanted un-presses the toggle and leaves a message; the next "on" retries', () => {
-    const failed = run([TOGGLE, FAILED])
-    expect(failed).toEqual({ want: 'dark', texture: 'failed', error: 'nope' })
-    expect(shownBasemap(failed)).toBe('dark')
-    const retry = basemapReducer(failed, TOGGLE)
-    expect(retry).toEqual({ want: 'night', texture: 'loading', error: null })
+  it('a night failure while wanted un-presses the toggle back to relief with a message; the next "on" retries', () => {
+    const down = run([TOGGLE, failed('night')], RELIEF_UP)
+    expect(down).toEqual({ want: 'relief', relief: 'ready', night: 'failed', painted: true, error: 'nope' })
+    expect(shownBasemap(down)).toBe('relief')
+    const retry = basemapReducer(down, TOGGLE)
+    expect(retry).toMatchObject({ want: 'night', night: 'loading', error: null })
   })
 
-  it('a failure after the user turned it off is recorded silently', () => {
-    expect(run([TOGGLE, TOGGLE, FAILED])).toEqual({ want: 'dark', texture: 'failed', error: null })
+  it('a night failure while relief has not loaded falls back to fetching the relief', () => {
+    // Toggled before the first paint: night is fetched at the paint, relief is not.
+    const early = run([TOGGLE, PAINTED])
+    expect(early).toMatchObject({ want: 'night', relief: 'idle', night: 'loading' })
+    const down = basemapReducer(early, failed('night'))
+    expect(down).toMatchObject({ want: 'relief', relief: 'loading', night: 'failed', error: 'nope' })
+    expect(shownBasemap(down)).toBe('flat')
   })
 
-  it('turning it off dismisses a failure message', () => {
-    const failed = run([TOGGLE, FAILED])
-    expect(basemapReducer({ ...failed, want: 'night', texture: 'ready' }, TOGGLE).error).toBeNull()
+  it('a toggle before the overview has painted fetches nothing until it has', () => {
+    const early = run([TOGGLE])
+    expect(early).toEqual({ want: 'night', relief: 'idle', night: 'idle', painted: false, error: null })
+    expect(run([TOGGLE, TOGGLE])).toEqual(INITIAL_BASEMAP)
+  })
+
+  it('a night failure after the user switched back is recorded silently', () => {
+    expect(run([TOGGLE, TOGGLE, failed('night')], RELIEF_UP)).toMatchObject({ want: 'relief', night: 'failed', error: null })
+  })
+
+  it('switching dismisses a failure message', () => {
+    const down = run([TOGGLE, failed('night')], RELIEF_UP)
+    expect(basemapReducer(down, TOGGLE).error).toBeNull()
   })
 
   it('ignores stale load results (same object back, so the store does not re-render)', () => {
-    const ready = run([TOGGLE, LOADED])
-    expect(basemapReducer(ready, LOADED)).toBe(ready)
-    expect(basemapReducer(ready, FAILED)).toBe(ready)
-    expect(basemapReducer(INITIAL_BASEMAP, LOADED)).toBe(INITIAL_BASEMAP)
+    expect(basemapReducer(RELIEF_UP, loaded('relief'))).toBe(RELIEF_UP)
+    expect(basemapReducer(RELIEF_UP, failed('relief'))).toBe(RELIEF_UP)
+    expect(basemapReducer(RELIEF_UP, loaded('night'))).toBe(RELIEF_UP)
+    expect(basemapReducer(INITIAL_BASEMAP, loaded('relief'))).toBe(INITIAL_BASEMAP)
   })
 })
 
 describe('basemapPlan — which basemap layers draw', () => {
-  it('dark is today’s stack: sphere + land, no night layer', () => {
-    expect(basemapPlan('dark')).toEqual({ sphere: true, land: true, night: false })
+  it('flat is the pre-relief stack: sphere + land fill + outline, no bitmap', () => {
+    expect(basemapPlan('flat')).toEqual({ sphere: true, landFill: true, landLine: true, bitmap: null })
   })
 
-  it('night replaces both — the land fill would cover the lights', () => {
-    expect(basemapPlan('night')).toEqual({ sphere: false, land: false, night: true })
+  it('relief replaces the sphere and the land fill; the outline stays', () => {
+    expect(basemapPlan('relief')).toEqual({ sphere: false, landFill: false, landLine: true, bitmap: 'relief' })
+  })
+
+  it('night replaces all of them — the land would cover the lights', () => {
+    expect(basemapPlan('night')).toEqual({ sphere: false, landFill: false, landLine: false, bitmap: 'night' })
+  })
+
+  it('only the bitmap shown is in the stack', () => {
+    for (const mode of ['flat', 'relief', 'night'] as const) {
+      const { bitmap } = basemapPlan(mode)
+      expect(bitmap === null ? 'flat' : bitmap).toBe(mode)
+    }
+  })
+})
+
+describe('landLineOpacity — the outline fades out over the relief between zoom 6 and 7', () => {
+  it('is 1 up to zoom 6, 0 from zoom 7, linear between', () => {
+    expect(LAND_LINE_FADE).toEqual([6, 7])
+    expect(landLineOpacity('relief', 1.3)).toBe(1)
+    expect(landLineOpacity('relief', 6)).toBe(1)
+    expect(landLineOpacity('relief', 6.5)).toBeCloseTo(0.5, 12)
+    expect(landLineOpacity('relief', 7)).toBe(0)
+    expect(landLineOpacity('relief', 11)).toBe(0)
+  })
+
+  it('does not fade on the flat basemap, where the outline is the coast', () => {
+    expect(landLineOpacity('flat', 11)).toBe(1)
   })
 })
 
 describe('basemapTextureFor — fits MAX_TEXTURE_SIZE', () => {
   it('takes the 4096×2048 file where it fits, the 2048×1024 one at WebGL 2’s minimum', () => {
-    expect(basemapTextureFor(16384).width).toBe(4096)
-    expect(basemapTextureFor(4096).width).toBe(4096)
-    expect(basemapTextureFor(4095).width).toBe(2048)
-    expect(basemapTextureFor(2048)).toEqual({ path: 'basemap/black-marble-2048.jpg', width: 2048, height: 1024 })
-    expect(basemapTextureFor(1024).width).toBe(2048) // below WebGL 2's floor: the smallest file
+    for (const kind of ['relief', 'night'] as const) {
+      expect(basemapTextureFor(kind, 16384).width).toBe(4096)
+      expect(basemapTextureFor(kind, 4096).width).toBe(4096)
+      expect(basemapTextureFor(kind, 4095).width).toBe(2048)
+      expect(basemapTextureFor(kind, 1024).width).toBe(2048) // below WebGL 2's floor: the smallest file
+    }
+    expect(basemapTextureFor('night', 2048)).toEqual({ path: 'basemap/black-marble-2048.jpg', width: 2048, height: 1024 })
+    expect(basemapTextureFor('relief', 2048)).toEqual({ path: 'basemap/relief-2048.jpg', width: 2048, height: 1024 })
   })
 
-  it('every texture is committed, under 2 MB, with the JPEG dimensions it claims', () => {
-    for (const t of BASEMAP_TEXTURES) {
-      const file = join(ROOT, 'public', t.path)
-      expect(statSync(file).size).toBeLessThan(2 * 1024 * 1024)
-      // Baseline or progressive JPEG start-of-frame marker: height then width, big-endian.
-      const bytes = readFileSync(file)
-      let i = 2
-      let size: [number, number] | null = null
-      while (i < bytes.length && !size) {
-        const marker = bytes[i + 1]
-        const len = bytes.readUInt16BE(i + 2)
-        if (marker === 0xc0 || marker === 0xc2) size = [bytes.readUInt16BE(i + 7), bytes.readUInt16BE(i + 5)]
-        i += 2 + len
+  it('every texture is committed, within its size budget, with the JPEG dimensions it claims', () => {
+    const budget: Record<BasemapTextureKind, number> = { night: 2 * 1024 * 1024, relief: 1024 * 1024 }
+    for (const kind of ['relief', 'night'] as const) {
+      for (const t of BASEMAP_TEXTURES[kind]) {
+        const file = join(ROOT, 'public', t.path)
+        expect(statSync(file).size).toBeLessThanOrEqual(budget[kind])
+        // Baseline or progressive JPEG start-of-frame marker: height then width, big-endian.
+        const bytes = readFileSync(file)
+        let i = 2
+        let size: [number, number] | null = null
+        while (i < bytes.length && !size) {
+          const marker = bytes[i + 1]
+          const len = bytes.readUInt16BE(i + 2)
+          if (marker === 0xc0 || marker === 0xc2) size = [bytes.readUInt16BE(i + 7), bytes.readUInt16BE(i + 5)]
+          i += 2 + len
+        }
+        expect(size).toEqual([t.width, t.height])
       }
-      expect(size).toEqual([t.width, t.height])
     }
   })
 })
@@ -132,5 +204,14 @@ describe('INFERNO_MID_LUMINANCE — the data > basemap bound', () => {
     const script = readFileSync(join(ROOT, 'scripts', 'texture', 'encode_black_marble.py'), 'utf8')
     const m = script.match(/^INFERNO_MID = \((\d+), (\d+), (\d+)\)/m)
     expect(m?.slice(1).map(Number)).toEqual(inferno(0.5))
+  })
+
+  it('the relief texture is held far under it (encode_relief.py MAX_Y, P999_Y)', () => {
+    const script = readFileSync(join(ROOT, 'scripts', 'texture', 'encode_relief.py'), 'utf8')
+    const m = script.match(/^MAX_Y, P999_Y = ([\d.]+), ([\d.]+)$/m)
+    const [max, p999] = (m?.slice(1) ?? []).map(Number)
+    expect(max).toBe(0.05)
+    expect(p999).toBe(0.04)
+    expect(max).toBeLessThan(INFERNO_MID_LUMINANCE / 2)
   })
 })

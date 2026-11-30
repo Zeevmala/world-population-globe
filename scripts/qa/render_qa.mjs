@@ -606,6 +606,23 @@ async function main() {
   ctx.phase = 'first-run-cue'
   await dismissCue(page, findings, { key: introKey(opts.url ? REPO_ROOT : opts.root), pageErrors, cueNet })
 
+  // ---- the relief basemap: fetched after the overview paints; the samples show it -------
+  // Waits on the app's own texture state (ready | failed), polled, bounded; a relief that never
+  // arrives is a warning here (the flat basemap is its designed fallback) — basemap_qa.mjs
+  // asserts the relief itself.
+  if (hasHandles) {
+    ctx.phase = 'relief'
+    const reliefAt = Date.now()
+    let relief = null
+    for (let polls = 0; Date.now() - reliefAt < 120_000 || polls < 20; polls++) {
+      relief = await page.evaluate(() => window.__globe.getState().basemap?.relief ?? null)
+      if (relief !== 'idle' && relief !== 'loading') break
+      await sleep(300)
+    }
+    log(`relief basemap: ${relief} after ${Date.now() - reliefAt} ms`)
+    if (relief !== 'ready') findings.warnings.push(`relief basemap not on screen for the samples (texture ${relief}) — they show the flat basemap`)
+  }
+
   // ---- run the plan -------------------------------------------------------
   const plan = buildPlan(opts.quick)
   log(

@@ -127,7 +127,7 @@ export function Controls({ onShowHelp, onShare, shareState }: ControlsProps) {
   const basemap = useGlobeStore((s) => s.basemap)
   const toggleBasemap = useGlobeStore((s) => s.toggleBasemap)
   const nightPressed = basemap.want === 'night'
-  const nightLoading = nightPressed && basemap.texture === 'loading'
+  const nightLoading = nightPressed && basemap.night === 'loading'
 
   // Where the tiers switch for this view (`tierBands.ts`): this canvas (as selection reads it,
   // `selectionCanvas.ts`), this latitude — rounded to 0.5° so a drag re-renders the rail only
@@ -153,7 +153,7 @@ export function Controls({ onShowHelp, onShare, shareState }: ControlsProps) {
         <HudButton label="Reset view" shortcut="H" onClick={home}>
           <IconGlobe />
         </HudButton>
-        {/* Pressed = asked for. While the texture loads the dark basemap stays and the
+        {/* Pressed = asked for. While the texture loads the relief (or flat) basemap stays and the
             button says so; a failed load un-presses it and the alert below explains. */}
         <HudButton
           label={nightLoading ? 'Night lights (loading…)' : 'Night lights'}

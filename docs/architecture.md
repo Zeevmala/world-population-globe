@@ -167,7 +167,7 @@ src/
   components/
     Globe.tsx           # DeckGL + _GlobeView, controlled viewState, idle auto-rotate, lighting
     Header / Controls / Legend / InfoPanel / Attribution / Loader
-  layers/useGlobeLayers # sphere (SimpleMeshLayer) + land (GeoJsonLayer) + population (layers/populationLayer: H3 cells as a PolygonLayer, cached boundaries); night lights (layers/nightLayer) in place of sphere + land when toggled
+  layers/useGlobeLayers # basemap — relief (layers/nightLayer) + land outline, or night lights, or the flat sphere (SimpleMeshLayer) + land (GeoJsonLayer) — then population (layers/populationLayer: H3 cells as a PolygonLayer, cached boundaries)
   data/
     load.ts             # manifest + LOD loaders → columnar typed arrays
     decode.worker.ts    # off-thread fetch + Parquet decode → transferable typed arrays
@@ -177,7 +177,7 @@ src/
     useGlobeData.ts     # eager overview + lazy r5 / mid as the view (or flight) needs them (wholeTiersFor)
     tileStream.ts       # one tiled tier's tile cache: LRU eviction, dedupe, merge, bounded retry
     useTileStreaming.ts # every tiled tier: tile key → selectParents → tileStream, retry timer, idle ring prefetch
-    useBasemapTexture.ts # night-lights texture: fetched on the first "on" only, sized to MAX_TEXTURE_SIZE
+    useBasemapTexture.ts # relief + night-lights textures: fetched when the store says (after first paint / on the first "on"), sized to MAX_TEXTURE_SIZE
   lib/
     density.ts          # cell area per H3 res, people/km², shared cross-tier domain
     lod.ts              # pickLod() + selectActive() + streamWanted() + cullForView() + quickselect cap
@@ -190,8 +190,8 @@ src/
     tiles.ts            # selectParents() (parents overlapping the cull window + ring), tileSetCovers(), tileKey()
     scales.ts           # zoom-continuous column height + earth constants
     colorRamp.ts        # Inferno ramp (RGB + CSS)
-    basemap.ts          # basemap toggle state machine, layer plan, texture choice, the luminance bound
-    globeBitmapMesh.ts  # 1° lng/lat mesh for the night-lights BitmapLayer
+    basemap.ts          # basemap state machine (relief / night / flat), layer plan, outline fade, texture choice, the luminance bound
+    globeBitmapMesh.ts  # 1° lng/lat mesh for the relief and night-lights BitmapLayers
     format.ts           # population / lat-lng formatting
   store/useGlobeStore   # Zustand: manifest, data, viewState, canvas size, hover, autoRotate, status
 ```
@@ -250,8 +250,9 @@ src/
     and memoized per cell. Verified: 2,090,083 real indices across r4/r6/r8 round-trip
     `BigInt('0x'+s).toString(16) === s` with **0 mismatches**, all exactly 15 hex chars.
     The r8 tile merge is now a typed-array `set()` instead of a per-cell string copy.
-- **Globe** — dark ocean sphere (`SimpleMeshLayer`, CARTESIAN) + Natural Earth 110 m land
-  outline. **Lighting is view-attached and matte** (`lib/lighting.ts`, owner 2026-11-30: "it's
+- **Globe** — the shaded relief (below) over the whole sphere, with the Natural Earth 110 m land
+  outline; until it is held, and if it fails, the flat placeholder: dark ocean sphere
+  (`SimpleMeshLayer`, CARTESIAN) + the Natural Earth land fill and outline. **Lighting is view-attached and matte** (`lib/lighting.ts`, owner 2026-11-30: "it's
   like shiny. I want it to look more real"): ambient 0.72 + a headlight 0.28 from the camera
   (along −c, c = [sin λ·cos φ, −cos λ·cos φ, sin φ], the view centre in GlobeView common space)
   + a grazing north-west rim 0.14 along (ê − n̂)/√2, horizontal at the view centre. Columns and
@@ -263,9 +264,45 @@ src/
   Japan, and deck's default sphere material put a grey glare blob on the sea
   (`scripts/qa/lighting_qa.mjs` measures all three). One `LightingEffect` for the session: deck
   reads each light's `direction` on every draw, so `Globe.tsx` rewrites the two arrays in place
-  from a store subscription on every camera write. The night-lights `BitmapLayer` is unlit.
-- **Night-lights basemap** (decided 2026-11-23; `Controls` toggle, key `N`, off by default, not in
-  the share URL). NASA Black Marble (GIBS layer `VIIRS_Black_Marble`, the 2016 VIIRS composite,
+  from a store subscription on every camera write. The relief and night-lights `BitmapLayer`s are unlit.
+- **Shaded-relief basemap** (decided 2026-11-30, owner: "more real … a shape that is more
+  authentic … mimicking a DTM or DEM model"; default on, no toggle of its own, not in the share
+  URL). **Baked shaded relief, not displaced geometry**: column height is the density channel,
+  so real relief under the columns would add elevation to the encoding — the globe stays a
+  sphere and the terrain is a picture of terrain. Source: AWS Terrain Tiles (Mapzen/Tilezen
+  `joerd`), Terrarium, the 256 zoom-4 tiles — GMTED2010 on land, ETOPO1 at sea (every tile's
+  `x-amz-meta-x-imagery-sources` names only those), public domain, credited in the footer while
+  shown (ETOPO1/NOAA, GMTED2010/USGS, "Mapzen" as the joerd attribution document asks). Encoded
+  by `scripts/texture/encode_relief.py` (tile hashes in `relief_tiles.sha256`; the 18 MB of
+  tiles are not committed) into `public/basemap/relief-{4096,2048}.jpg` (~575 kB / ~170 kB,
+  JPEG q92 4:4:4): Mercator → equirectangular with an area filter; the caps beyond ±85.05°
+  (where Mercator ends) filled with the last row, low-passed, relaxed to its median (Arctic sea
+  floor, Antarctic ice); σ 1 px Gaussian; multidirectional hillshade lit from the north-west
+  (315° ×0.5, 270°, 360° ×0.25, altitude 45°; ×20 land / ×8 sea) — the same side as the scene's
+  rim light, and drawn unlit so it is the only light on the texture; a value-only blue-grey base
+  (no hypsometric hue), shade composed in linear light. Land/sea is the DEM's zero contour
+  (wrong for land below sea level — the Caspian depression, the Dead Sea, Qattara — and for
+  lakes above it, which read as flat land).
+  - **Data > basemap, with a margin.** Max relative luminance ≤ 0.050 and p99.9 ≤ 0.040 on the
+    decoded files (the Inferno-midpoint bound is 0.140); land ≥ 0.0095 and sea ≤ 0.009 away
+    from the coast, so the coast is always a positive tone step; the 0 m shelf colour (11,24,42)
+    is itself Y 0.0089, so the sea is held under 0.0080 (the flat shelf ~0.0077) for dither and JPEG headroom.
+    `encode_relief.py --check` asserts these, the antimeridian seam and no stripes at the poles
+    (with `--tiles` it asserts land/sea against the DEM's own mask).
+  - **Route**: the night lights' 1° `GlobeBitmapLayer` (`layers/nightLayer.ts`
+    `buildReliefLayer`, id `earth-relief`). In relief mode the sphere and the land fill are
+    hidden; the outline stays and fades out between zoom 6 and 7 (`lib/basemap.ts`
+    `landLineOpacity`), where the 110 m line visibly misses the relief's coast. Only the bitmap
+    shown is in the stack — switching to night lights drops the relief layer (and its GPU
+    texture), and back; both decoded ImageBitmaps are kept, so switching costs no request.
+  - **After the data.** Nothing under `basemap/` is fetched until deck.gl has drawn a frame
+    with the population layer and the browser has gone idle once (`Globe.tsx` `onAfterRender`
+    → `requestIdleCallback` → the store's `painted` event, `lib/basemap.ts`). A relief failure is
+    a `console.warn` and leaves the flat basemap — nothing the user asked for is missing; the
+    next switch back from night lights retries it.
+  - Not checked here: how a ~10 km/px texture reads magnified at r8 zoom on a real GPU.
+- **Night-lights basemap** (decided 2026-11-23; `Controls` toggle, key `N`, off by default — it
+  replaces the relief while on — not in the share URL). NASA Black Marble (GIBS layer `VIIRS_Black_Marble`, the 2016 VIIRS composite,
   public domain, credited in the footer while on screen), encoded by
   `scripts/texture/encode_black_marble.py` (provenance, WMS request and source sha256 in its
   header) into `public/basemap/black-marble-{4096,2048}.jpg` (429 kB / 121 kB; the 5 MB source
@@ -294,15 +331,16 @@ src/
     block whose decoded pixels overshoot 0.9 × 0.140. City lights end up a dull amber
     (~110, 97, 89) that never competes with the yellow top of the ramp.
   - **Lazy and sized to the GPU.** Nothing is requested until the toggle is first turned on
-    (`lib/basemap.ts` state machine: idle → loading → ready | failed; a failure leaves the dark
-    basemap, un-presses the toggle and says so; the next "on" retries). The file is the
+    (`lib/basemap.ts` state machine, per texture: idle → loading → ready | failed; a failure
+    returns to the relief, un-presses the toggle and says so; the next "on" retries). The file is the
     largest that fits `device.limits.maxTextureDimension2D` — 4096×2048, or 2048×1024 where
     MAX_TEXTURE_SIZE is WebGL 2's minimum 2048 — fetched whole, decoded with
     `createImageBitmap`, and kept, so later toggles cost no request. The layer is dropped when
     off (deck frees the ~45 MB mipmapped GPU texture); the ImageBitmap (~32 MB) stays.
-  - Proof: `scripts/qa/basemap_qa.mjs` (headless; pixel identity off/on/off, georeferencing at
-    six column-free places against mirror / flip / offset textures, the rendered and decoded
-    luminance bound, the network assertions, the failure path, a 2048 MAX_TEXTURE_SIZE).
+  - Proof: `scripts/qa/basemap_qa.mjs` (headless; pixel identity off/on/off, georeferencing of
+    both textures at six column-free places against mirror / flip / offset textures, the
+    rendered and decoded luminance bound, the network assertions — no basemap fetch before the
+    overview has painted — both failure paths, a 2048 MAX_TEXTURE_SIZE).
 - **Interaction performance** (panning was the user-felt cost — most of it was paid *per
   pointer event* during a drag, invisible to a synthetic `setViewState` benchmark):
   - **Picking off while dragging** — a `pickable` layer re-renders the picking buffer on every
@@ -370,8 +408,8 @@ src/
 
 - Vite `base` = `/world-population-globe/` (prod) / `/` (dev); data fetched via `import.meta.env.BASE_URL`.
 - GitHub Actions: **CI** (tsc + ESLint + build) and **Pages deploy** (`actions/deploy-pages`).
-- No secrets — the dark basemap is self-rendered, the night-lights texture is a committed
-  static file; all data is open + static.
+- No secrets — the flat basemap is self-rendered, the relief and night-lights textures are
+  committed static files; all data is open + static.
 
 ## 6. Scale roadmap
 

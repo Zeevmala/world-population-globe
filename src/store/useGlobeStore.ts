@@ -5,7 +5,7 @@ import { MAX_ZOOM, MIN_ZOOM, wrapLng } from '../lib/camera'
 import { wantedIndex } from '../lib/tierBands'
 import { arrivalZoom } from '../lib/tierPlan'
 import { INITIAL_BASEMAP, basemapReducer } from '../lib/basemap'
-import type { BasemapState } from '../lib/basemap'
+import type { BasemapState, BasemapTextureKind } from '../lib/basemap'
 import { SETTLE_MS, resizingCanvas } from '../lib/selectionCanvas'
 import { parseHash } from '../lib/urlState'
 import { prefersReducedMotion } from '../lib/useReducedMotion'
@@ -81,10 +81,10 @@ interface GlobeStore {
    * drag computes new tier thresholds a handful of times instead of on every 16 px.
    */
   selectionCanvas: Canvas
-  /** The basemap toggle and its texture's load state (`lib/basemap.ts`). Not in the URL. */
+  /** The basemap (relief by default, the night toggle) and its textures' load states (`lib/basemap.ts`). Not in the URL. */
   basemap: BasemapState
-  /** The decoded night-lights texture, once loaded; kept so turning it back on costs no request. */
-  basemapImage: ImageBitmap | null
+  /** The decoded textures, once loaded; kept so switching back costs no request. */
+  basemapImages: Partial<Record<BasemapTextureKind, ImageBitmap>>
 
   setManifest: (m: Manifest) => void
   addData: (d: LodData) => void
@@ -105,8 +105,10 @@ interface GlobeStore {
   setAutoRotate: (on: boolean) => void
   /** Night lights on / off (the first "on" starts the texture fetch). */
   toggleBasemap: () => void
-  basemapLoaded: (image: ImageBitmap) => void
-  basemapFailed: (message: string) => void
+  /** The overview tier has painted and the browser has gone idle: textures may be fetched now. */
+  basemapPainted: () => void
+  basemapLoaded: (texture: BasemapTextureKind, image: ImageBitmap) => void
+  basemapFailed: (texture: BasemapTextureKind, message: string) => void
 }
 
 /** Pending switch of `selectionCanvas` back to the real canvas once resizing stops. */
@@ -129,7 +131,7 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   canvas: { width: window.innerWidth, height: window.innerHeight },
   selectionCanvas: { width: window.innerWidth, height: window.innerHeight },
   basemap: INITIAL_BASEMAP,
-  basemapImage: null,
+  basemapImages: {},
 
   setManifest: (manifest) => set({ manifest }),
   addData: (d) => set((s) => ({ data: { ...s.data, [d.lod]: d } })),
@@ -198,14 +200,19 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   toggleAutoRotate: () => set((s) => ({ autoRotate: !s.autoRotate })),
   setAutoRotate: (autoRotate) => set({ autoRotate }),
   toggleBasemap: () => set((s) => ({ basemap: basemapReducer(s.basemap, { type: 'toggle' }) })),
-  basemapLoaded: (image) =>
+  basemapPainted: () =>
     set((s) => {
-      const basemap = basemapReducer(s.basemap, { type: 'loaded' })
-      return basemap === s.basemap ? s : { basemap, basemapImage: image }
+      const basemap = basemapReducer(s.basemap, { type: 'painted' })
+      return basemap === s.basemap ? s : { basemap }
     }),
-  basemapFailed: (message) =>
+  basemapLoaded: (texture, image) =>
     set((s) => {
-      const basemap = basemapReducer(s.basemap, { type: 'failed', message })
+      const basemap = basemapReducer(s.basemap, { type: 'loaded', texture })
+      return basemap === s.basemap ? s : { basemap, basemapImages: { ...s.basemapImages, [texture]: image } }
+    }),
+  basemapFailed: (texture, message) =>
+    set((s) => {
+      const basemap = basemapReducer(s.basemap, { type: 'failed', texture, message })
       return basemap === s.basemap ? s : { basemap }
     }),
 }))
