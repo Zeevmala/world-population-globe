@@ -121,8 +121,287 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       committed as the baseline, with the judged parameters listed as awaiting grades.
       Gate: verify.
 
+- [ ] Matte, view-attached lighting — column tops equal the legend: the owner (2026-11-30):
+      "Now it's like shiny. I want it to look more real". Measured by the design review that
+      day (headless, pixels at the projected top-centre of real cells against
+      `inferno(log1p(density)/log1p(domainMax))`; probe scripts outside the repo at
+      `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/design/{lib,probe}.mjs` — promote what you need into `scripts/qa/`): the
+      directional light in `src/components/Globe.tsx` is world-fixed (sub-solar point
+      ≈ 17.5° N 161.6° E), so a column's colour depends on where on Earth it stands —
+      rendered ÷ legend at zoom 5 is 0.735 over Europe, the US East and Brazil, 0.87 over
+      India, and over Japan it clips (expected (250,203,59), drawn (255,255,102)) — matching
+      Phong exactly: 0.7·1.05 + 0.5·1.1·max(0, n·l) + specular. The ocean sphere
+      (`useGlobeLayers.ts`, `earth-sphere`) has no `material`, so it takes deck's default
+      (shininess 32): a grey glare blob (29,38,53) on a (8,17,31) sea. `POPULATION_MATERIAL`
+      adds up to +0.17 grey on tops near the sub-solar point.
+      Change: a pure `src/lib/lighting.ts` (tested) that returns the lights for a view centre
+      (λ, φ): ambient 0.72; a "headlight" directional 0.28 along −c, c = [sin λ·cos φ,
+      −cos λ·cos φ, sin φ] (check this axis convention against deck's GlobeView yourself);
+      a grazing NW rim 0.14 along (ê − n̂)/√2, ê = [cos λ, sin λ, 0], n̂ = [−sin λ·sin φ,
+      cos λ·sin φ, cos φ] (horizontal at the centre, so it adds nothing to tops there, and
+      it agrees with a NW-lit hillshade since GlobeView has no bearing). Material for the
+      columns and the sphere: ambient 1, diffuse 1, zero specular. Tops at the view centre
+      then multiply by 1.000 anywhere on Earth; sides 0.72–0.86; the limb darkens the same
+      way for every place. Update the lights from the view state without allocating a new
+      `LightingEffect` per frame unless you measure that deck needs it (say which). Docs:
+      `docs/architecture.md` "Globe" bullet.
+      Accept: (a) Node tests on `lighting.ts`: c·head = −1 and c·rim = 0 at 20 centres incl.
+      the poles' neighbourhood and the antimeridian; the top-face multiplier (ambient +
+      Σ diffuse·max(0, n·l)) at the centre is 1 ± 0.005 and ≤ 1.04 anywhere on the visible
+      hemisphere; (b) one headless script (kept in `scripts/qa/`, not in the gate, run by you
+      once): at zoom 5 over Europe, India, Japan, US East and Brazil the median top-face
+      rendered ÷ legend is within 0.98–1.02 per channel and the same density class differs
+      by ≤ 3/255 between two centres 120° apart; over the mid-Pacific no ocean pixel exceeds
+      the sea's base colour by more than 2/255 on every channel (no specular); print the
+      before numbers from a run on the untouched tree too; (c) `populationLayer.test.ts`
+      stays green without loosening; (d) the night-lights basemap is unaffected (it is
+      unlit) — say how you checked.
+      Gate: verify + qa:render.
+
+- [ ] Shaded-relief basemap, default on — the globe reads as terrain: the owner
+      (2026-11-30): "more real … a shape that is more authentic … on an abstract level
+      similar or mimicking a DTM or DEM model". Decided by the orchestrator and recorded
+      here: BAKED SHADED RELIEF, NOT DISPLACED GEOMETRY — column height is the density
+      channel, so real relief under the columns would add elevation to the encoding. Premise
+      measured 2026-11-30: on the default hero the ocean is (3,7,12) against a page
+      background of (5,7,13) — contrast 1.00, the globe has no body; land is one flat
+      (24,34,50). Source proved reachable from this sandbox the same day: AWS Terrain Tiles,
+      Terrarium encoding, `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`
+      (elevation m = R·256 + G + B/256 − 32768; land + bathymetry; at these zooms ETOPO1 /
+      GMTED, public domain — confirm and record the attribution the dataset asks for); 256
+      z4 tiles = 18 MB gave a clean 4096×2048 hillshade in a prototype
+      (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/demscripts/proto.py`, outputs beside it in `../dem/` — a starting point, with
+      known faults: stripes poleward of ±85.05° where Web Mercator ends, a raw max of
+      11,500 m, single-azimuth light). NOAA's ETOPO host and Natural Earth's CDN are NOT
+      reachable from here.
+      Change: `scripts/texture/encode_relief.py`, modelled on `encode_black_marble.py`
+      (provenance, per-source sha256 or a manifest of tile hashes, `--check`, numpy + Pillow,
+      no row loops; downloads are not committed): Mercator → equirectangular with an area
+      filter, the caps beyond ±85.05° filled deliberately (Arctic sea, Antarctic ice — say
+      how), Gaussian σ ≈ 1 px, gradients in metres per row (cos φ clamped), multidirectional
+      hillshade (315° ×0.5, 270° ×0.25, 360° ×0.25, altitude 45°), vertical exaggeration ≈ ×20
+      land / ×8 sea, signed shade composed in linear light over a value-only blue-grey base:
+      sea −6000 m (5,12,24) → shelf 0 m (11,24,42); land 0 m (22,32,47) → ≥ 4000 m
+      (34,44,60); no green/brown hypsometric hue. Land/sea from the DEM's zero contour
+      (document what that gets wrong — polders, shores below sea level). Dither before
+      quantising; pick the encoding (JPEG q ≥ 90 4:4:4 or lossless WebP) that shows no
+      banding. Outputs `public/basemap/relief-{4096,2048}.*`, each ≤ 1 MB. Client: a
+      `relief` mode in `src/lib/basemap.ts` (state machine, plan, texture choice — pure,
+      tested), drawn through the existing `GlobeBitmapLayer` route; default ON, fetched
+      after first paint (idle), flat sphere + land as the placeholder and the failure
+      fallback (no console error on a failed fetch — a `console.warn`, since nothing the
+      user asked for is missing); the night toggle still works and switching drops the
+      bitmap that is not shown; in relief mode the Natural Earth land FILL is hidden and its
+      stroke kept, fading out between zoom 6 and 7; footer credit while shown; share-link
+      behaviour unchanged; `docs/architecture.md` + `CLAUDE.md`'s basemap invariant line
+      extended to the relief files.
+      Accept: (a) `encode_relief.py --check` on the committed files asserts, on DECODED
+      pixels: max relative luminance ≤ 0.050 and p99.9 ≤ 0.040 (far under the 0.140
+      data > basemap bound), land ≥ 0.0095 and sea ≤ 0.009 away from the coast's antialiased
+      pixels (the coast is always a positive tone step), the two edge columns agree (wraps
+      at the antimeridian), no pixel poleward of 85° differs from its row's median by more
+      than the relief amplitude (no stripes); (b) georeferencing proved headlessly at ≥ 6
+      places the way `scripts/qa/basemap_qa.mjs` does for night lights (extend it or add a
+      sibling; mirror / flip / offset controls must fail); (c) network: nothing under
+      `basemap/` is requested before the overview tier has painted; a blocked relief request
+      leaves the flat basemap, with no `console.error`; (d) unit tests for the new
+      state-machine paths (relief ↔ night ↔ failure ↔ retry) and the plan; (e) the render
+      gate's screenshots show relief under the columns at the hero and no z-fighting /
+      wedge at the deepest sample.
+      Not verified here and to be said so: how a 10 km/px texture reads at r8 zoom on a real
+      GPU (add the row to `knowledge/`'s table via your KNOWLEDGE block).
+      Gate: verify + qa:render.
+
+- [ ] Atmosphere on the real limb, and a hero sized to the viewport: measured 2026-11-30
+      (design review, headless): `src/components/Atmosphere.tsx` models the limb radius as a
+      fraction of viewport height from a table sampled on a ~272 px canvas, but GlobeView's
+      disc is essentially absolute pixels — true limb 183 px on 1280×800 with the glow drawn
+      at 442 px; 190 vs 597 px on 1920×1080; 263 vs 625 px (off screen) on 390×844: a blue
+      ring around empty space. The hero is a 366 px disc on a 1280×800 window (46 % of the
+      height) and is cropped left and right on 390×844 (radius 263 px > 195 px half-width).
+      The closed form is already in `src/lib/footprint.ts`: r = 1.5H·G / √((G + 1.5H·cos φ)²
+      − G²), G = 256·2^zoom/π.
+      Change: export the limb radius from `lib/footprint.ts`; `Atmosphere.tsx` uses it
+      (canvas size from the store, not `window.innerHeight`), sits BEHIND the transparent
+      canvas like `Starfield` so it can never tint a column, and becomes a thin rim: rgba
+      (120,165,225) α 0.22 at 1.005 R, 0.06 at 1.03 R, 0 at 1.10 R. `defaultZoom()`
+      (`useGlobeStore.ts`) and `home()` (`Controls.tsx`) solve limb radius = 0.38·min(W, H)
+      (≈ zoom 2.18 on 1280×800, 0.95 on 390×844 — recompute), clamped so the on-load tier is
+      still the overview.
+      Accept: (a) Node: |CSS radius − the limb `GlobeViewport` projects| ≤ 2 px for zoom −1 …
+      3.5 × three canvases × latitudes 0 / 45 / 80; (b) Node: on 390×844, 1280×800, 1920×1080
+      and 2560×1300 the default view's disc is inside the canvas with ≥ 8 % margin and
+      tier selection for it returns the overview; (c) headless: a screenshot with the
+      overlay hidden and shown differs on no pixel inside the disc; (d) `urlState` deep
+      links and the reduced-motion path are untouched (tests green, none loosened).
+      Gate: verify + qa:render.
+
+- [ ] Binary geometry for the population layer — skip earcut and `_getPaths`: measured
+      2026-11-30 in Node (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/tess_bench.mjs`, run as `node --import ./reg.mjs` from
+      that directory; promote it to `scripts/bench/`): with a warm boundary cache a re-cull
+      of mid costs 50 / 90 / 218 ms of main-thread JS at 30 k / 60 k / 120 k cells — deck's
+      `PolygonTesselator` 36 / 62 / 143 ms, `PolygonLayer._getPaths` 5 / 12 / 42 ms (it
+      builds one `{path, __source}` object per cell that nothing consumes when `extruded`:
+      up to 120 k per-cell JS objects on the capped path, against the invariant's intent).
+      Real windows hold 17–70 k cells and a screen-width pan re-culls 10–12 times: 0.34–1.6 s
+      of blocked JS per pan. The reviewer's prototype fed deck's binary path
+      (`_normalize: false`, `data.startIndices`, `data.attributes = {getPolygon: {value:
+      Float64Array, size: 2}, indices}`) — `getGeometryFromBuffer` then skips `getPolygon`
+      and earcut — and got positions, indices and `vertexValid` bit-identical to the stock
+      tesselator's on mid and r5 at 30 / 60 / 120 k, in 5.9+5.2 / 11.2+2.5 / 20.2+4.7 ms.
+      Read in deck 9.3 source and run in Node only: the `AttributeManager` / GPU side was
+      not executed.
+      Change: `src/layers/populationLayer.ts` renders `SolidPolygonLayer` directly with
+      binary attributes built from the `BoundaryCache` slab, once per (tier, cull) container
+      (the existing `WeakMap`); one index template for 7-vertex hexagon rings, deck's own
+      `getSurfaceIndices` for every other ring (pentagons, distortion-vertex cells); the
+      depth bias re-pinned for the new tree depth (the existing test pattern); elevation,
+      colour and picking unchanged in meaning. Geometry stays per-cell true H3 — never the
+      instanced `ColumnLayer` (`docs/architecture.md`, "Instancing — tried and reverted").
+      Accept: (a) test: positions, indices and `vertexValid` equal the stock tesselator's on
+      samples of every committed whole tier and one r7 and one r8 tile, including all 12
+      pentagons' resolutions that are populated and cells on the antimeridian; (b) the
+      committed bench shows ≥ 3× less geometry JS at 60 k and 120 k, before and after
+      printed; no per-cell object is retained by a re-cull; (c) hover picks the same cell
+      (index → h3) and the effective polygon offset equals the old one (tests); (d) the
+      orchestrator's render gate shows no blank or changed-tier screenshots — say in the
+      report which screenshots to compare by eye; (e) `npm run eval` (if present) reflects it.
+      Gate: verify + qa:render.
+
+- [ ] Stream a flight's destination from take-off: measured 2026-11-30 in Node
+      (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/flight_sim.mjs`; promote to `scripts/bench/`): on a 1.6 s search flight from
+      the hero on 1280×800 the destination tier's stream is first wanted 1200 ms in
+      (`streamWanted`, `src/lib/lod.ts`, gates on the CAMERA's zoom) and
+      `useTileStreaming.ts` serves the camera's key, not the destination's — 18 keys / 28
+      tiles (1.84 MB) requested for Tokyo against 7 needed, Delhi 15 vs 6, São Paulo 22 vs
+      6, Cairo 9 vs 5; the landing shows 22 km cells until the real tiles settle.
+      Change: while `flyTarget` is set, the flight tier's stream serves the destination
+      view's key once, from take-off, and no mid-flight keys; selection and coverage are
+      unchanged (the tier draws only once it covers the camera).
+      Accept: (a) the committed sim prints first-wanted 0 ms, 1 key, tiles requested = the
+      destination's set, for the four cities; (b) unit tests on `streamWanted` / the key
+      choice with and without a flight, an interrupted flight (target cleared mid-way) and a
+      flight replaced by another; (c) the key served at landing equals the one served at
+      take-off (no second serve); (d) nothing is fetched for the bands a flight crosses.
+      Gate: verify + qa:render.
+
+- [ ] True cell area for every density number — tooltip, legend, encoding: measured
+      2026-11-30 (data audit, `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/data/{audit,audit2}.mjs`): density is population ÷ the
+      NOMINAL mean area of the resolution (`src/lib/density.ts`), but true area ÷ nominal
+      runs 0.607–1.207 over populated hexagons and 0.506 on the three populated pentagons;
+      42 % of people live in cells whose tooltip density is off by > 10 %. The legend's top
+      "55k" is `maxPopulation` ÷ nominal area = 40,673 / 0.7373 = 55,163 — yet with exact
+      `cellArea` no r8 cell exceeds 46,439 people/km² (6,093 cells sit at 46.0–46.4 k: the
+      source model's cap); the "densest" cell is just the cap-hit cell with the largest
+      true area (`8820a190e3fffff`, Tashkent). `docs/architecture.md` and `density.ts` say
+      "±25 %, < 1 % along the log ramp"; measured it is up to 4.6 % (6.2 % at pentagons).
+      Change: (1) hover density = population ÷ h3-js `cellArea(h3, 'km2')` for the one
+      hovered cell, the exact area shown; (2) height and colour from the area model the
+      architecture already uses for the cap bound (`tierFit.ts`: hexagon area = 1.2066·cos³θ
+      × the mean, θ to the nearest icosahedron face centre) evaluated per drawn cell from
+      the cached unit vectors — typed arrays, no per-cell objects, cost measured in Node at
+      120 k cells and reported; pentagons handled; (3) the shared domain max becomes the
+      maximum TRUE density: a `maxDensity` per tier written into the manifest by the
+      pipeline from the committed tiers (an offline step like `build_parents.py` — never a
+      hand edit; if the pipeline cannot run in this sandbox, report BLOCKED with what was
+      missing rather than typing the number into `src/`); (4) `verify:data` asserts each
+      tier's `maxDensity` against the files; (5) docs corrected to the measured range.
+      Accept: (a) unit test: hover density of `8820a190e3fffff` (40,673 people) is 46,262
+      ± 1 % and of pentagon `8430001ffffffff` within 1 % of population ÷ `cellArea`; (b) the
+      model's density is within 2 % of the exact one on a 10 k-cell sample per whole tier
+      (test, incl. cells next to icosahedron vertices); (c) the legend's top label is
+      ≤ 47 k and equals max `maxDensity`; (d) one place renders the same normalized value
+      (± 0.01) from r4 … r8 parents/children of a fixed cell chain (test) — the invariant
+      this exists for; (e) `verify:data` green with the new check, Σ-pop untouched.
+      Gate: verify + verify:data + qa:render.
+
+- [ ] Antimeridian centroids — every tier's lng/lat gated against its H3 cell: measured
+      2026-11-30 (data audit): 31 cells at |lng| ≥ 179.46 (Fiji's Taveuni / Vanua Levu, one
+      in Chukotka; 18 in r4, 9 in r6, 4 in r8; 23,777 people) store a centroid up to
+      16,166 km from the cell — `ST_Centroid` of a polygon split across ±180° in EPSG:3857
+      (`pipeline/kontur_common.py`). The tooltip prints those coordinates and the culled
+      tiers cull by them, so the columns are expected to be missing over Fiji (inferred from
+      code, not rendered). Everything else is sound (p99 ≤ 0.17 km; no axis swap).
+      Change: the pipeline emits the H3 cell centre for any cell whose polygon crosses the
+      antimeridian (so a full rebuild and a repair agree), plus an offline repair step that
+      rewrites only the affected committed files from committed data (`overview.parquet`,
+      `mid.parquet`, the affected r8 tiles — never by hand, and without the multi-GB Kontur
+      download); `scripts/verify_data.mjs` asserts, for r4 / r6 / r8, stored lng/lat within
+      one cell edge of h3-js `cellToLatLng` (every cell with |lng| > 170 plus a stride).
+      Accept: (a) the new check fails on the untouched tree with exactly 18 / 9 / 4 and
+      passes after; (b) Σ-pop, counts, roll-ups, file sizes unchanged for every tier; only
+      the expected files differ, and in them only those rows' lng/lat (show the diff
+      count); (c) a test or script shows `849a5d1ffffffff` now reports ≈ 179.97° E and is
+      kept by the cull for a view over Fiji; (d) `knowledge/verification-limits.md`'s entry
+      about the swapped-axis gap: say in your KNOWLEDGE block what is now covered.
+      Gate: verify + verify:data + qa:render.
+
+- [ ] HUD legibility, legend truth and data disclosure: measured 2026-11-30 (design review,
+      screenshots under `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/design/`; data audit): `.hud-panel` is black/40 over the data,
+      so 10 px white/60 labels are 3.5–3.75:1 over India and compute to 2.0:1 over the
+      ramp's yellow; the attribution line has no panel (1.8:1 over orange). Legend: "10k"
+      and "55k" collide, "1.0", no 0 label, ticks invisible on the dark half, no "≈", no
+      note that heights are exaggerated. `Search.tsx`: the magnifier icon paints under the
+      input; a geocoder failure is shown as "No places match". `index.css`:
+      `:focus-visible { border-radius: 4px }` reshapes 8 px controls. Search results come
+      from OSM Nominatim with no "© OpenStreetMap contributors" credit anywhere in the UI
+      (ODbL requires it). Nothing user-visible says the numbers are a modelled estimate.
+      Change: `.hud-panel` → rgb(8 12 20 / 0.78), used by Legend, InfoPanel and Attribution
+      (one recipe); small labels 11 px white/70; legend labels 0 · 1 · 10 · 100 · 1k · 10k
+      with the maximum in the title row as "max ≈ …", visible ticks, "log scale · height and
+      colour · heights exaggerated" (one spelling of colour across the UI); search icon
+      above the input, an error state ("Search is unavailable right now — check your
+      connection."), suggestions out of the tab order, "Search © OpenStreetMap contributors"
+      where results appear; attribution: 44 px hit areas on phone and a short "About the
+      data" disclosure — a modelled estimate (Kontur Population 2023-11-01, built from GHSL,
+      Meta, Microsoft and OSM inputs), settled cells only, re-encoded from the original —
+      with the Kontur CC-BY line still rendering before the manifest loads; remove the
+      focus radius. NOT in this item (owner decisions, Backlog): submit-only search, the
+      "400 m" cell-size wording, fading low-density cells.
+      Accept: (a) a Node test computes WCAG contrast for every HUD text style over the
+      panel composited on the ramp's brightest colour: all ≥ 4.5:1; (b) headless or DOM
+      test: no two legend label boxes overlap at 1280 px and 390 px widths; (c) with the
+      geocoder request failing, the list shows the error copy, not "No places match"
+      (test on the extracted state logic); (d) the built `dist/` contains "OpenStreetMap
+      contributors", the modelled-estimate wording and "CC-BY"; (e) every interactive
+      target on 390×844 is ≥ 44×44 px (say how measured).
+      Gate: verify + qa:render.
+
+- [ ] Retry a failed whole tier; keep tiles off the worker decoding one: by reading
+      (`src/data/useGlobeData.ts`: the tier is added to `requested` before `loadLod` and
+      the `.catch` only logs) a 31 MB `mid.parquet` fetch that drops once is never retried
+      — r5 is drawn through mid's band for the session and `DataStatus` says "Loading" for
+      ever. Measured 2026-11-30 with the real `DecodePool` and fake workers
+      (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/entry.mjs`): with r5 and mid in flight, 8 tiles route `w0 w1 w0 w1 …`, so
+      half queue behind mid's ~2 s decode. And `useTileStreaming.ts` can leave a tile set's
+      status at `loading` after a same-key retry fails again.
+      Change: the whole-tier request / retry decision as a pure function with the burst +
+      cool-down shape of `tileStream.ts` (injectable clock); `decodePool.ts` routes by a
+      cost hint (manifest bytes) so small jobs avoid a slot holding a large one; the
+      skip-publish comparison fixed. Whole-file fetches stay (invariant).
+      Accept: (a) Node test: a tier that fails once is re-requested after the backoff and
+      loads; attempts are bounded; one `console.error` per burst; (b) fake-worker test: with
+      a large decode in flight, N tiles all go to the other slot, and with both slots idle
+      routing is unchanged; (c) test: after a failed same-key retry the published status is
+      `ready`; (d) no timer or listener outlives the hook (cleanup test).
+      Gate: verify + qa:render.
+
 ## Backlog (needs breakdown before queueing)
 
+- **OWNER DECISION (2026-11-30, design review) — low-density cells over the relief.** 52 % of
+  overview cells are below ~5 people/km², where Inferno is darker than the land they stand
+  on (35 % render near-black), so sparse land reads as holes and will cover the hillshade
+  exactly where relief shows best. Options: fill alpha = smoothstep(0, 0.16, t) with the
+  legend's left end drawn the same way, or truncate the ramp's dark end. Either touches a
+  locked encoding rule; translucent extruded fills can show sorting artefacts.
+- **OWNER DECISION (2026-11-30, data audit) — the cell-size wording.** "22 km / 9 km / 3 km /
+  1 km / 400 m cells" are H3 edge lengths (Kontur's product names): an r8 hexagon is
+  ~0.92 km across and 0.74 km². Keep the names, or say "≈ 0.9 km cells" / the area
+  (`Legend`, `InfoPanel`, zoom ladder, `App.tsx` screen-reader text, `VISION.md`).
+- **OWNER DECISION (2026-11-30, data audit) — search-as-you-type against public Nominatim.**
+  `Search.tsx` geocodes on a 350 ms debounce; the public Nominatim usage policy forbids
+  autocomplete (from the auditor's memory of the policy — the page could not be fetched
+  here). Options: geocode on submit only, or bundle a small gazetteer for suggestions.
 - **OWNER DECISION — the 120 k cell cap against large canvases.** With tiers banded by
   on-screen size and the cull window guaranteed to fit the cap (ticks 8–12), the cap is
   now what limits detail on a big screen: 1920×1080 cannot show cells finer than ~4.5 px
