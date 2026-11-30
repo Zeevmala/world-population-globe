@@ -225,6 +225,28 @@ agent flagged the same thing it is listed once with all of them named.
   third pass when every other criterion is met and the remaining finding is one defect
   with a stated fix, or should it have stopped?
 
+### 2026-11-30 · tick 17 · Matte, view-attached lighting — column tops equal the legend
+
+- [missing] (maker, checker) how deck/luma light the globe, and why mutating a light in
+  place works — common space is c·256 (`project_globe_`); the phong light vector is
+  `-directionalLight.direction`, normalized only at construction; extruded top normals are
+  radial via `project_normal`, LNGLAT side normals skip that rotation; land (unextruded)
+  and BitmapLayer are unlit; `getProjectedLight` returns `this`, `_getLights` runs per
+  layer per draw, and luma's `UniformBlock._setUniform` copies and compares by value —
+  evidence: `node_modules/@deck.gl/core/dist/shaderlib/project/project.glsl.js`,
+  `effects/lighting/lighting-effect.js`, `directional-light.js`;
+  `@luma.gl/core/dist/portable/uniform-block.js`;
+  `@deck.gl/layers/dist/solid-polygon-layer/solid-polygon-layer-vertex-main.glsl.js`
+  suggest: a "lighting on GlobeView" entry in the render-path notes, check
+  `src/lib/lighting.test.ts`.
+- [stale] (maker) `populationLayer.ts`, `buildPopulationLayer` JSDoc, last paragraph — still
+  says "lit by the fixed directional sun"; that sun is gone
+  suggest: "lit by a directional light", or point to `docs/architecture.md`.
+- [wrong] (checker) the item's ocean base colour "(8,17,31)" — a rendered pixel under the
+  old lighting; the constant is `OCEAN` = 8,18,33 — evidence: `lighting_qa.mjs` output
+  "ocean base 8,18,33"; `src/layers/useGlobeLayers.ts`
+  suggest: quote the constant, or say "rendered", when an item gives a colour.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

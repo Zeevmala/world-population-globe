@@ -251,7 +251,19 @@ src/
     `BigInt('0x'+s).toString(16) === s` with **0 mismatches**, all exactly 15 hex chars.
     The r8 tile merge is now a typed-array `set()` instead of a per-cell string copy.
 - **Globe** — dark ocean sphere (`SimpleMeshLayer`, CARTESIAN) + Natural Earth 110 m land
-  outline; ambient + directional lighting so columns read as 3D while keeping ramp colors true.
+  outline. **Lighting is view-attached and matte** (`lib/lighting.ts`, owner 2026-11-30: "it's
+  like shiny. I want it to look more real"): ambient 0.72 + a headlight 0.28 from the camera
+  (along −c, c = [sin λ·cos φ, −cos λ·cos φ, sin φ], the view centre in GlobeView common space)
+  + a grazing north-west rim 0.14 along (ê − n̂)/√2, horizontal at the view centre. Columns and
+  the ocean sphere carry `MATTE_MATERIAL` (ambient 1, diffuse 1, no specular). A top at the view
+  centre therefore multiplies its colour by exactly 1 — the legend — anywhere on Earth (≤ 1.04
+  anywhere on the visible hemisphere); sides and the limb darken the same way for every place.
+  The old world-fixed sun (ambient 1.05 + directional 1.1, material ambient 0.7 / diffuse 0.5 /
+  specular) drew the same density at 0.735× the legend over Europe and clipped to white over
+  Japan, and deck's default sphere material put a grey glare blob on the sea
+  (`scripts/qa/lighting_qa.mjs` measures all three). One `LightingEffect` for the session: deck
+  reads each light's `direction` on every draw, so `Globe.tsx` rewrites the two arrays in place
+  from a store subscription on every camera write. The night-lights `BitmapLayer` is unlit.
 - **Night-lights basemap** (decided 2026-11-23; `Controls` toggle, key `N`, off by default, not in
   the share URL). NASA Black Marble (GIBS layer `VIIRS_Black_Marble`, the 2016 VIIRS composite,
   public domain, credited in the footer while on screen), encoded by

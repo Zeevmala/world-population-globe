@@ -3,17 +3,14 @@ import { PolygonLayer } from '@deck.gl/layers'
 
 import { inferno } from '../lib/colorRamp'
 import { cellAreaKm2, makeDensityNorm } from '../lib/density'
+import { MATTE_MATERIAL } from '../lib/lighting'
 import { BoundaryCache, HI_WORD, LO_WORD, h3Words } from '../lib/h3Boundary'
 import type { HoverInfo, LodData } from '../types'
 
 type AccessorInfo = { index: number }
 
-export const POPULATION_MATERIAL = {
-  ambient: 0.7,
-  diffuse: 0.5,
-  shininess: 20,
-  specularColor: [40, 40, 40] as [number, number, number],
-}
+/** Matte columns: the view-attached lights (`lib/lighting.ts`) carry the shading. */
+export const POPULATION_MATERIAL = MATTE_MATERIAL
 
 // One boundary cache for the session, shared by every tier: it is keyed on the H3
 // index itself, so it survives the r8 tile merges and the overview ↔ mid ↔ r8 switches.

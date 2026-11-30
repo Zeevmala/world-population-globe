@@ -8,6 +8,7 @@ import { SphereGeometry } from '@luma.gl/engine'
 import { BASE } from '../data/load'
 import { basemapPlan, shownBasemap } from '../lib/basemap'
 import { densityDomainMax } from '../lib/density'
+import { MATTE_MATERIAL } from '../lib/lighting'
 import { cullForView, cullKeyFor, selectActive } from '../lib/lod'
 import type { TileCoverage } from '../lib/lod'
 import { EARTH_RADIUS_M, maxColumnHeightM } from '../lib/scales'
@@ -82,6 +83,8 @@ export function useGlobeLayers(): Layer[] {
         coordinateSystem: COORDINATE_SYSTEM.CARTESIAN,
         getPosition: () => ORIGIN,
         getColor: OCEAN,
+        // Matte, like the columns: deck's default material (shininess 32) drew a grey glare blob.
+        material: MATTE_MATERIAL,
         visible: showSphere,
       }),
       ...(nightImage ? [buildNightLayer(nightImage)] : []),

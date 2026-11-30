@@ -15,15 +15,25 @@ import { useTileStreaming } from '../data/useTileStreaming'
 import { useBasemapTexture } from '../data/useBasemapTexture'
 import { useReducedMotion } from '../lib/useReducedMotion'
 import { formatHash } from '../lib/urlState'
+import { AMBIENT_INTENSITY, HEADLIGHT_INTENSITY, RIM_INTENSITY, aimLights } from '../lib/lighting'
 
 const GLOBE_VIEW = new GlobeView({ id: 'globe' })
 
-// Strong ambient keeps the Inferno ramp true to the legend; a fixed directional
-// "sun" gives the extruded columns enough shading to read as 3D as it rotates.
+// View-attached, matte lighting (`lib/lighting.ts`): ambient + a headlight from the camera +
+// a grazing north-west rim, re-aimed at the view centre whenever the camera moves, so a
+// column top at the centre shows the legend's colour wherever on Earth it stands. One
+// effect for the session: deck.gl reads each light's `direction` on every draw
+// (`LightingEffect.getShaderModuleProps`), so the arrays are rewritten in place and a new
+// effect is never needed (a new one would also make deck re-run `_setEffects`).
+const HEADLIGHT = new DirectionalLight({ color: [255, 255, 255], intensity: HEADLIGHT_INTENSITY, direction: [0, 1, 0] })
+const RIM = new DirectionalLight({ color: [255, 255, 255], intensity: RIM_INTENSITY, direction: [1, 0, 0] })
 const LIGHTING = new LightingEffect({
-  ambient: new AmbientLight({ color: [255, 255, 255], intensity: 1.05 }),
-  sun: new DirectionalLight({ color: [255, 255, 255], intensity: 1.1, direction: [-1, -3, -1] }),
+  ambient: new AmbientLight({ color: [255, 255, 255], intensity: AMBIENT_INTENSITY }),
+  headlight: HEADLIGHT,
+  rim: RIM,
 })
+const aimAt = ({ longitude, latitude }: GlobeViewState) =>
+  aimLights(longitude, latitude, HEADLIGHT.direction, RIM.direction)
 
 const CONTROLLER = { inertia: 300, scrollZoom: { smooth: true } as const }
 
@@ -55,6 +65,16 @@ export function Globe() {
   // The GPU's texture-size limit picks the night-lights file (`lib/basemap.ts` `basemapTextureFor`).
   const [maxTextureSize, setMaxTextureSize] = useState<number | null>(null)
   useBasemapTexture(maxTextureSize)
+
+  // Re-aim the lights on every camera write, synchronously in the store update — before
+  // deck.gl draws the frame that view state produces, whichever path wrote it (drag,
+  // spin, tween, deep link).
+  useEffect(() => {
+    aimAt(useGlobeStore.getState().viewState)
+    return useGlobeStore.subscribe((s, prev) => {
+      if (s.viewState !== prev.viewState) aimAt(s.viewState)
+    })
+  }, [])
 
   useEffect(() => {
     if (!autoRotate) return

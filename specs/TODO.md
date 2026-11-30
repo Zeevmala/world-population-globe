@@ -43,43 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Matte, view-attached lighting — column tops equal the legend: the owner (2026-11-30):
-      "Now it's like shiny. I want it to look more real". Measured by the design review that
-      day (headless, pixels at the projected top-centre of real cells against
-      `inferno(log1p(density)/log1p(domainMax))`; probe scripts outside the repo at
-      `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/design/{lib,probe}.mjs` — promote what you need into `scripts/qa/`): the
-      directional light in `src/components/Globe.tsx` is world-fixed (sub-solar point
-      ≈ 17.5° N 161.6° E), so a column's colour depends on where on Earth it stands —
-      rendered ÷ legend at zoom 5 is 0.735 over Europe, the US East and Brazil, 0.87 over
-      India, and over Japan it clips (expected (250,203,59), drawn (255,255,102)) — matching
-      Phong exactly: 0.7·1.05 + 0.5·1.1·max(0, n·l) + specular. The ocean sphere
-      (`useGlobeLayers.ts`, `earth-sphere`) has no `material`, so it takes deck's default
-      (shininess 32): a grey glare blob (29,38,53) on a (8,17,31) sea. `POPULATION_MATERIAL`
-      adds up to +0.17 grey on tops near the sub-solar point.
-      Change: a pure `src/lib/lighting.ts` (tested) that returns the lights for a view centre
-      (λ, φ): ambient 0.72; a "headlight" directional 0.28 along −c, c = [sin λ·cos φ,
-      −cos λ·cos φ, sin φ] (check this axis convention against deck's GlobeView yourself);
-      a grazing NW rim 0.14 along (ê − n̂)/√2, ê = [cos λ, sin λ, 0], n̂ = [−sin λ·sin φ,
-      cos λ·sin φ, cos φ] (horizontal at the centre, so it adds nothing to tops there, and
-      it agrees with a NW-lit hillshade since GlobeView has no bearing). Material for the
-      columns and the sphere: ambient 1, diffuse 1, zero specular. Tops at the view centre
-      then multiply by 1.000 anywhere on Earth; sides 0.72–0.86; the limb darkens the same
-      way for every place. Update the lights from the view state without allocating a new
-      `LightingEffect` per frame unless you measure that deck needs it (say which). Docs:
-      `docs/architecture.md` "Globe" bullet.
-      Accept: (a) Node tests on `lighting.ts`: c·head = −1 and c·rim = 0 at 20 centres incl.
-      the poles' neighbourhood and the antimeridian; the top-face multiplier (ambient +
-      Σ diffuse·max(0, n·l)) at the centre is 1 ± 0.005 and ≤ 1.04 anywhere on the visible
-      hemisphere; (b) one headless script (kept in `scripts/qa/`, not in the gate, run by you
-      once): at zoom 5 over Europe, India, Japan, US East and Brazil the median top-face
-      rendered ÷ legend is within 0.98–1.02 per channel and the same density class differs
-      by ≤ 3/255 between two centres 120° apart; over the mid-Pacific no ocean pixel exceeds
-      the sea's base colour by more than 2/255 on every channel (no specular); print the
-      before numbers from a run on the untouched tree too; (c) `populationLayer.test.ts`
-      stays green without loosening; (d) the night-lights basemap is unaffected (it is
-      unlit) — say how you checked.
-      Gate: verify + qa:render.
-
 - [ ] Shaded-relief basemap, default on — the globe reads as terrain: the owner
       (2026-11-30): "more real … a shape that is more authentic … on an abstract level
       similar or mimicking a DTM or DEM model". Decided by the orchestrator and recorded
@@ -1443,3 +1406,58 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       registry; the panel fix alone will not raise `ux.hud_min_contrast` (the panel-less
       attribution line pins it); the delivery parameters are exact, so a feature tick that
       adds a byte to a chunk turns `--check` red by design.)*
+
+- [x] Matte, view-attached lighting — column tops equal the legend: the owner (2026-11-30):
+      "Now it's like shiny. I want it to look more real". Measured by the design review that
+      day (headless, pixels at the projected top-centre of real cells against
+      `inferno(log1p(density)/log1p(domainMax))`; probe scripts outside the repo at
+      `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/design/{lib,probe}.mjs` — promote what you need into `scripts/qa/`): the
+      directional light in `src/components/Globe.tsx` is world-fixed (sub-solar point
+      ≈ 17.5° N 161.6° E), so a column's colour depends on where on Earth it stands —
+      rendered ÷ legend at zoom 5 is 0.735 over Europe, the US East and Brazil, 0.87 over
+      India, and over Japan it clips (expected (250,203,59), drawn (255,255,102)) — matching
+      Phong exactly: 0.7·1.05 + 0.5·1.1·max(0, n·l) + specular. The ocean sphere
+      (`useGlobeLayers.ts`, `earth-sphere`) has no `material`, so it takes deck's default
+      (shininess 32): a grey glare blob (29,38,53) on a (8,17,31) sea. `POPULATION_MATERIAL`
+      adds up to +0.17 grey on tops near the sub-solar point.
+      Change: a pure `src/lib/lighting.ts` (tested) that returns the lights for a view centre
+      (λ, φ): ambient 0.72; a "headlight" directional 0.28 along −c, c = [sin λ·cos φ,
+      −cos λ·cos φ, sin φ] (check this axis convention against deck's GlobeView yourself);
+      a grazing NW rim 0.14 along (ê − n̂)/√2, ê = [cos λ, sin λ, 0], n̂ = [−sin λ·sin φ,
+      cos λ·sin φ, cos φ] (horizontal at the centre, so it adds nothing to tops there, and
+      it agrees with a NW-lit hillshade since GlobeView has no bearing). Material for the
+      columns and the sphere: ambient 1, diffuse 1, zero specular. Tops at the view centre
+      then multiply by 1.000 anywhere on Earth; sides 0.72–0.86; the limb darkens the same
+      way for every place. Update the lights from the view state without allocating a new
+      `LightingEffect` per frame unless you measure that deck needs it (say which). Docs:
+      `docs/architecture.md` "Globe" bullet.
+      Accept: (a) Node tests on `lighting.ts`: c·head = −1 and c·rim = 0 at 20 centres incl.
+      the poles' neighbourhood and the antimeridian; the top-face multiplier (ambient +
+      Σ diffuse·max(0, n·l)) at the centre is 1 ± 0.005 and ≤ 1.04 anywhere on the visible
+      hemisphere; (b) one headless script (kept in `scripts/qa/`, not in the gate, run by you
+      once): at zoom 5 over Europe, India, Japan, US East and Brazil the median top-face
+      rendered ÷ legend is within 0.98–1.02 per channel and the same density class differs
+      by ≤ 3/255 between two centres 120° apart; over the mid-Pacific no ocean pixel exceeds
+      the sea's base colour by more than 2/255 on every channel (no specular); print the
+      before numbers from a run on the untouched tree too; (c) `populationLayer.test.ts`
+      stays green without loosening; (d) the night-lights basemap is unaffected (it is
+      unlit) — say how you checked.
+      Gate: verify + qa:render.
+      *(Done 2026-11-30, factory tick 17. What shipped: `src/lib/lighting.ts` (ambient 0.72,
+      a 0.28 headlight along −c, a 0.14 grazing NW rim, `MATTE_MATERIAL` with zero specular)
+      and 78 tests incl. the axis convention against deck's `GlobeViewport`; `Globe.tsx`
+      keeps one `LightingEffect` for the session and re-aims its two lights in place from a
+      store subscription (deck reads `direction` on every draw — the checker traced it
+      through `lighting-effect.js`, luma's `lighting.getUniforms` and `uniform-block.js`);
+      matte material on the columns and the sphere; `scripts/qa/lighting_qa.mjs` (not in the
+      gate). Measured headlessly, before → after (maker; the checker re-ran the after):
+      median top ÷ legend at zoom 5 — Europe, US East, Brazil 0.735 → 1.000, India 0.87 →
+      1.000, Japan 1.32 / 1.57 / 1.49 (clipped) → 1.000 on every channel; the same density
+      class 120° apart (Europe ↔ Harbin) 99/255 → 0/255; mid-Pacific sea pixels above base
+      12,781 → 0 of 95,014. First-pass PASS. Gate green: 498 tests, build, `qa:render
+      --quick` PASS in 416 s. `eval --check` moved only the two byte-size parameters.
+      Not verified: column SIDES (expected 0.72–0.86; LNGLAT side normals take deck's own
+      frame) — only tops and the ocean are measured; that the lights never lag a frame in a
+      long drag on a real GPU; the script's BEFORE numbers were not re-run by the checker.
+      Minor left open: `lighting_qa.mjs` waits fixed times before its ocean capture; the
+      measure is a median, so up to half the tops could be off and pass.)*
