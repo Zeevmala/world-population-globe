@@ -191,3 +191,17 @@ agent flagged the same thing it is listed once with all of them named.
 - [owner] by 2026-08-30 — a scheduled factory run never pushes to `main`; it works on a
   branch and merging stays with the owner — context: commit `eb353753`; `PROJECT_STATE.md`,
   "Iteration loop".
+- [owner] 2026-11-30, verbatim from the session: "Let the software engineering team to
+  perform a thorough code review and see if they can get better results in rendering and
+  tiling, so that the globe would, that the information would appear more smoothly. In
+  addition, let the data team to verify the information presented, and so it is up to date
+  and accurate. Let the design, Carto, UI UX team align with the concurrent cartographic
+  design of the factory, and last but not least, I want the globe to look better. Now it's
+  like shiny. I want it to look more real, to have maybe a shape that is more authentic.
+  meaning that it will be on an abstract level similar or mimicking a DTM or DEM model. try
+  to add to the local factory evaluation eval status to each state or each category of the
+  app. So you can have benchmarks, you can improve. So when you perform the review, grade
+  each of the parameters and see at the end how you can level up those parameters." —
+  context: the request that started Sprint 11. Two rulings in it: (1) the globe must not
+  look shiny — it should read as real terrain, an abstract DEM/DTM; (2) the factory gets a
+  graded evaluation per category of the app, kept as a benchmark to improve against.
