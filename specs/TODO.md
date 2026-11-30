@@ -316,8 +316,9 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       Gate: verify + verify:data + qa:render.
 
 - [ ] Antimeridian centroids — every tier's lng/lat gated against its H3 cell: measured
-      2026-11-30 (data audit): 31 cells at |lng| ≥ 179.46 (Fiji's Taveuni / Vanua Levu, one
-      in Chukotka; 18 in r4, 9 in r6, 4 in r8; 23,777 people) store a centroid up to
+      2026-11-30: 36 cells at |lng| ≥ 179.46 (Fiji's Taveuni / Vanua Levu, one
+      in Chukotka; 18 in r4, 9 in r6, 9 in r8 on a full scan — `npm run eval -- --only=data`;
+      the data audit sampled r8 and reported 4) store a centroid up to
       16,166 km from the cell — `ST_Centroid` of a polygon split across ±180° in EPSG:3857
       (`pipeline/kontur_common.py`). The tooltip prints those coordinates and the culled
       tiers cull by them, so the columns are expected to be missing over Fiji (inferred from
@@ -328,7 +329,7 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       `mid.parquet`, the affected r8 tiles — never by hand, and without the multi-GB Kontur
       download); `scripts/verify_data.mjs` asserts, for r4 / r6 / r8, stored lng/lat within
       one cell edge of h3-js `cellToLatLng` (every cell with |lng| > 170 plus a stride).
-      Accept: (a) the new check fails on the untouched tree with exactly 18 / 9 / 4 and
+      Accept: (a) the new check fails on the untouched tree with exactly 18 / 9 / 9 and
       passes after; (b) Σ-pop, counts, roll-ups, file sizes unchanged for every tier; only
       the expected files differ, and in them only those rows' lng/lat (show the diff
       count); (c) a test or script shows `849a5d1ffffffff` now reports ≈ 179.97° E and is
