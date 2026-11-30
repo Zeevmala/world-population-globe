@@ -173,6 +173,58 @@ agent flagged the same thing it is listed once with all of them named.
   suggest: start it as `python3 -m http.server PORT --directory DIR &` in the same shell
   and check `pgrep` after the kill.
 
+### 2026-11-30 · tick 16 · Factory eval scorecard — `npm run eval`
+
+- [wrong] (maker, checker 1, checker 2) the item's centroid bracket "18 r4 + 9 r6 + 4 r8 = 31"
+  — the data audit sampled r8 (|lng| > 170, |lat| > 60 or every 23rd cell); a full scan
+  gives 9 for r8, 36 in all — evidence: `npm run eval -- --only=data`, detail of
+  `data.centroid_off_edge` ("r8 9 of 32,957,699"); checker 1's independent
+  `parquetReadObjects` pass over every r8 tile
+  suggest: quote 36 (18 + 9 + 9); the queued centroid item was corrected in `4b9dd5a7`.
+- [wrong] (maker) the item's tooltip bracket 0.506 — r5's pentagon `85300003fffffff` is worse
+  (0.5053) than r4's (0.5064) — evidence: eval detail of `data.tooltip_area_ratio`.
+- [missing] (maker, checker 2) gzip figures differ by tool — Vite's build report prints
+  75.64 / 285.17 kB where Node zlib gives 74.8 / 283.0 for the same files, at any level —
+  evidence: `npm run build` output vs `scripts/eval/measures/delivery.mjs`
+  suggest: whoever quotes a chunk size says which tool measured it (`VISION.md`'s "~70 KB").
+- [missing] (maker) `src/` cannot be imported from plain Node without a resolve hook — it
+  mixes extensionless and `.ts` relative imports, so `scripts/bench/*` only work for files
+  whose import chains happen to use `.ts` — evidence: `src/lib/lod.ts` imports
+  `'./tierBands'`, `src/lib/tierPlan.ts` imports `'./footprint.ts'`;
+  `scripts/eval/ts-hooks.mjs`.
+- [missing] (checker 1) H3 edge length — the reviews used H3 v3's average edge table
+  (22.606 / 3.229 / 0.461 km for r4 / r6 / r8), h3-js v4 `getHexagonEdgeLengthAvg` returns
+  26.07 / 3.725 / 0.531; today's counts agree under both, but a "one cell edge" threshold
+  should name which — evidence: checker scratch `r8off.mjs`; `docs/evals.md` now states v4.
+- [missing] (maker, checker 1) the backdrop for any HUD contrast claim — HUD text sits over
+  the data, so contrast must be computed over the ramp's brightest colour (`inferno(1)`),
+  not the page background; the first cut read 6.26:1 where the design review measured
+  1.8–3.75:1 — evidence: `scripts/eval/measures/ui.mjs` before and after (6.26 → 1.03:1).
+- [missing] (maker, checker 2) HUD surfaces nest — `.hud-panel` (black/40) is overridden per
+  component (ShortcutsDialog `bg-black/70` over a `bg-black/55` scrim, FirstRunCue
+  `bg-black/60`), so a text's surface is its container's — evidence:
+  `src/components/ShortcutsDialog.tsx`, `FirstRunCue.tsx`, `src/index.css` `.hud-panel`
+  suggest: a rule for any measure: it must change when the thing its level-up names is
+  changed, proved by a test that edits the input.
+- [missing] (maker) the orchestrator commits `specs/TODO.md` while a maker is working, so
+  HEAD moves mid-tick — anything a maker keys on HEAD (a scorecard's commit, a report's
+  currency) shifts under it — evidence: `git log` of 2026-11-30, `6c1fddb3` → `4b9dd5a7`.
+- [missing] (checker 3) pentagons in the tiled tiers — `scripts/eval/measures/data.mjs`
+  skips r7/r8 for the tooltip factor on the claim that neither holds a pentagon; no
+  committed check enforces it — evidence: checker scratch `pent.mjs` (`getPentagons(7|8)`
+  → parent tile → membership): 0 and 0 on 2026-11-30
+  suggest: have `verify:data` assert it.
+- [missing] (checker 3) the eval's cold-cache runtime — "about four minutes" in
+  `docs/evals.md` was measured with a cached `verify:data` result
+  suggest: time `npm run eval -- --offline --full` on a fresh checkout and state it.
+- [missing] (checker 2) where `scripts/**/*.test.mjs` are run — the `include` in
+  `vitest.config.ts`; `npm test` picks them up.
+- [owner] 2026-11-30 open — the loop contract's "a second FAIL → BLOCKED, stop". In tick 16
+  the orchestrator sent a single narrow finding back a second time instead of blocking
+  (`specs/TODO.md`, Done note of tick 16). Not ruled on: should the contract allow a
+  third pass when every other criterion is met and the remaining finding is one defect
+  with a stated fix, or should it have stopped?
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

@@ -24,6 +24,7 @@ React 19 + TypeScript (strict) + Vite + Tailwind v4 · deck.gl 9 · Zustand · h
 | `npm run verify` | **The verifier** — `eslint .` → `vitest run` → `tsc -b && vite build`; exit 0 = green |
 | `npm test` | Unit tests (vitest, plain Node, ~20 s) over the pure render logic — LOD + cull, tier selection + the cap bound, density, scales, tiles, H3 column, deep-links |
 | `npm run gate` | **The factory gate** — path-scoped: queue lint + `verify` always; `qa:render --quick` if the browser loads what changed; `verify:data` if pipeline/data changed; every changed file < 100 MB |
+| `npm run eval` | **The scorecard** — a grade per category of the app (render, tiling, data, carto, ux, globe, delivery, factory) from Node-side measures + dated reviewer judgments (`evals/`, `docs/evals.md`; ~4 min; a benchmark, not part of the gate). `-- --check` fails on a regression against the committed scorecard, `-- --update` rewrites it |
 | `npm run queue -- <status\|next\|lint>` | The one parser of `specs/TODO.md` (first unchecked item, blocked state, format) |
 | `npm run check:freshness` | Is the shipped Kontur release still the newest? HEADs the source bucket for every later date, with the shipped release as a positive control (~25 s, needs the network, not part of the gate); exit 0 current · 1 newer · 2 inconclusive |
 | `npm run verify:live [url]` | Post-deploy E2E — fetch + parse the deployed manifest/tiers/tile, Σ-pop check |

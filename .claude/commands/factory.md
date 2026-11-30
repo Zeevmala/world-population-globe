@@ -80,6 +80,11 @@ otherwise gone when the session ends, and the next session asks again or guesses
 
 ## After the run
 
+Run `npm run eval -- --check` (what regressed against the committed scorecard), then
+`npm run eval -- --update`, and put the category grades — before and after the run — and the
+scorecard's "what to raise next" list into the sprint entry. A judged parameter whose paths
+changed is listed as stale: re-grade it in `evals/judgments.json` or say it is waiting.
+
 Append a sprint entry to `PROJECT_STATE.md` (what shipped, the measured evidence, what
 could not be verified and why), commit, push, and report: items done, items blocked,
 what is next in the queue, and how many entries are waiting in `knowledge/INBOX.md`

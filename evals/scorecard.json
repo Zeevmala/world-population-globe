@@ -1,0 +1,1029 @@
+{
+  "schema": "eval-scorecard/1",
+  "generatedAt": "2026-11-30T21:27:49.006Z",
+  "commit": "4b9dd5a7",
+  "dirty": true,
+  "offline": false,
+  "categories": {
+    "render": {
+      "grade": 26.58,
+      "graded": 4,
+      "ungraded": [
+        "render.gpu_smoothness"
+      ]
+    },
+    "tiling": {
+      "grade": 15.97,
+      "graded": 3,
+      "ungraded": [
+        "tiling.perceived_streaming"
+      ]
+    },
+    "data": {
+      "grade": 64.33,
+      "graded": 6,
+      "ungraded": []
+    },
+    "carto": {
+      "grade": 33.33,
+      "graded": 1,
+      "ungraded": [
+        "carto.capture_nonblank",
+        "carto.design"
+      ]
+    },
+    "ux": {
+      "grade": 10.87,
+      "graded": 2,
+      "ungraded": [
+        "ux.render_gate_errors",
+        "ux.interaction",
+        "ux.accessibility"
+      ]
+    },
+    "globe": {
+      "grade": null,
+      "graded": 0,
+      "ungraded": [
+        "globe.terrain_realism",
+        "globe.surface_material",
+        "globe.atmosphere_space"
+      ]
+    },
+    "delivery": {
+      "grade": 73.44,
+      "graded": 4,
+      "ungraded": []
+    },
+    "factory": {
+      "grade": 71.91,
+      "graded": 5,
+      "ungraded": []
+    }
+  },
+  "params": {
+    "render.geometry_60k_ms": {
+      "id": "render.geometry_60k_ms",
+      "category": "render",
+      "kind": "measured",
+      "title": "Geometry JS per re-cull, 60 k cells (warm boundary cache)",
+      "unit": "ms",
+      "levelUp": "Feed SolidPolygonLayer binary attributes built straight from the boundary cache (one 12-index template per hexagon) instead of path rows + the generic tesselator.",
+      "target": 50,
+      "noise": "noisy",
+      "direction": "lower",
+      "anchors": [
+        [
+          16,
+          100
+        ],
+        [
+          50,
+          80
+        ],
+        [
+          100,
+          50
+        ],
+        [
+          300,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=render",
+      "targetDisplay": "50 ms",
+      "tolerance": 0.75,
+      "status": "graded",
+      "value": 100.0046399999992,
+      "display": "100 ms",
+      "score": 50,
+      "detail": "median of 7: _getPaths 18.4 + tesselate 63.8 + elevation 2.1 + color 7.2 + picking 1.1 + fp64 split 7.4 ms"
+    },
+    "render.geometry_120k_ms": {
+      "id": "render.geometry_120k_ms",
+      "category": "render",
+      "kind": "measured",
+      "title": "Geometry JS per re-cull, 120 k cells (the cap)",
+      "unit": "ms",
+      "levelUp": "Same change as at 60 k; this is its cost at the 120 k cap.",
+      "target": 100,
+      "noise": "noisy",
+      "direction": "lower",
+      "anchors": [
+        [
+          16,
+          100
+        ],
+        [
+          50,
+          80
+        ],
+        [
+          100,
+          50
+        ],
+        [
+          300,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=render",
+      "targetDisplay": "100 ms",
+      "tolerance": 0.75,
+      "status": "graded",
+      "value": 225.73780099999567,
+      "display": "226 ms",
+      "score": 18.57,
+      "detail": "median of 7: _getPaths 41.6 + tesselate 150.4 + elevation 5.2 + color 15.0 + picking 2.1 + fp64 split 11.4 ms"
+    },
+    "render.recull_objects": {
+      "id": "render.recull_objects",
+      "category": "render",
+      "kind": "measured",
+      "title": "Per-cell JS objects a 120 k re-cull keeps (PolygonLayer._getPaths rows)",
+      "unit": "rows",
+      "levelUp": "Render the fill sublayer directly (SolidPolygonLayer with binary data) so no stroke-path row is built per cell for a layer that never strokes.",
+      "target": 0,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          120000,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=render",
+      "targetDisplay": "0",
+      "status": "graded",
+      "value": 120000,
+      "display": "120,000",
+      "score": 0,
+      "detail": "120,000 rows (each with a __source object) kept by PolygonLayer._getPaths for a 120,000-cell re-cull"
+    },
+    "render.tier_entry_mid_ms": {
+      "id": "render.tier_entry_mid_ms",
+      "category": "render",
+      "kind": "measured",
+      "title": "Tier-entry JS for mid on 1280×800 (first cull + cold boundaries, worst place)",
+      "unit": "ms",
+      "levelUp": "Build the tier's unit vectors in the decode worker and warm the boundary cache for the entry view before the switch.",
+      "target": 100,
+      "noise": "noisy",
+      "direction": "lower",
+      "anchors": [
+        [
+          16,
+          100
+        ],
+        [
+          50,
+          80
+        ],
+        [
+          100,
+          50
+        ],
+        [
+          400,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=render",
+      "targetDisplay": "100 ms",
+      "tolerance": 0.75,
+      "status": "graded",
+      "value": 173.58261900000798,
+      "display": "174 ms",
+      "score": 37.74,
+      "detail": "worst of 3 places, median of 5 each — India z5.99 41,684 cells: cull 59 + cold boundaries 88 ms; Tokyo z5.79 10,490 cells: cull 70 + cold boundaries 20 ms; Europe z5.49 54,236 cells: cull 61 + cold boundaries 112 ms"
+    },
+    "render.gpu_smoothness": {
+      "id": "render.gpu_smoothness",
+      "category": "render",
+      "kind": "judged",
+      "title": "Pan / zoom smoothness on a real GPU across every tier",
+      "unit": "score",
+      "levelUp": "Grade it on a real machine (frame times at 120 k cells; the tier crossings); see knowledge/verification-limits.md, \"Only a real machine can settle these\".",
+      "target": 80,
+      "targetDisplay": "80/100",
+      "status": "ungraded",
+      "reason": "judged — awaiting a grade in evals/judgments.json"
+    },
+    "tiling.flight_stream_start_ms": {
+      "id": "tiling.flight_stream_start_ms",
+      "category": "tiling",
+      "kind": "measured",
+      "title": "ms into a 1600 ms search flight before the destination tier streams (worst of Tokyo, Delhi, São Paulo, Cairo)",
+      "unit": "ms",
+      "levelUp": "Let the flight's destination tier stream its destination tiles from the start of the tween (they are known: flyTarget), not when the camera enters the band.",
+      "target": 400,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          400,
+          75
+        ],
+        [
+          1200,
+          25
+        ],
+        [
+          1600,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=tiling",
+      "targetDisplay": "400 ms",
+      "status": "graded",
+      "value": 1216.6666666666667,
+      "display": "1217 ms",
+      "score": 23.96,
+      "detail": "worst of 4 flights from the hero on 1280×800 — Tokyo → r8: wanted at 1200 ms, 28/7 tiles; Delhi → r8: wanted at 1200 ms, 15/6 tiles; São Paulo → r8: wanted at 1200 ms, 22/6 tiles; Cairo → r8: wanted at 1217 ms, 9/5 tiles"
+    },
+    "tiling.flight_overfetch_ratio": {
+      "id": "tiling.flight_overfetch_ratio",
+      "category": "tiling",
+      "kind": "measured",
+      "title": "Tiles requested during those flights ÷ tiles their destinations need",
+      "unit": "×",
+      "levelUp": "During a flight request only the destination view's tiles, not each intermediate cull key's.",
+      "target": 1.5,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          1,
+          100
+        ],
+        [
+          1.5,
+          75
+        ],
+        [
+          3,
+          25
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=tiling",
+      "targetDisplay": "1.50",
+      "status": "graded",
+      "value": 3.0833333333333335,
+      "display": "3.08",
+      "score": 23.96,
+      "detail": "Σ tiles requested in flight 74 ÷ Σ tiles the destinations need 24 — Tokyo → r8: wanted at 1200 ms, 28/7 tiles; Delhi → r8: wanted at 1200 ms, 15/6 tiles; São Paulo → r8: wanted at 1200 ms, 22/6 tiles; Cairo → r8: wanted at 1217 ms, 9/5 tiles"
+    },
+    "tiling.whole_tier_retry": {
+      "id": "tiling.whole_tier_retry",
+      "category": "tiling",
+      "kind": "measured",
+      "title": "A failed whole tier (r5 / mid) is requested again",
+      "unit": "yes/no",
+      "levelUp": "The queued item \"Retry a failed whole tier\" extracts the request / retry decision into a pure function with a test; when it lands, point this probe at a behavioural call of that function instead of the hook's source.",
+      "target": 1,
+      "noise": "deterministic",
+      "direction": "higher",
+      "anchors": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          100
+        ]
+      ],
+      "command": "npm run eval -- --only=tiling",
+      "targetDisplay": "yes",
+      "status": "graded",
+      "value": 0,
+      "display": "no",
+      "score": 0,
+      "detail": "useGlobeData.ts never re-requests a failed whole tier: no failure handler takes it out of `requested` (static probe of the hook)"
+    },
+    "tiling.perceived_streaming": {
+      "id": "tiling.perceived_streaming",
+      "category": "tiling",
+      "kind": "judged",
+      "title": "Tiles arrive without visible holes or popping in a real browser",
+      "unit": "score",
+      "levelUp": "Grade a real-browser session: search flights, long pans at r7/r8, a throttled network.",
+      "target": 80,
+      "targetDisplay": "80/100",
+      "status": "ungraded",
+      "reason": "judged — awaiting a grade in evals/judgments.json"
+    },
+    "data.verify_failures": {
+      "id": "data.verify_failures",
+      "category": "data",
+      "kind": "measured",
+      "title": "`verify:data` failures (Σ-pop, counts, CRS, roll-ups, sizes)",
+      "unit": "failures",
+      "levelUp": "Hold at zero; any failure is a P0 (CLAUDE.md invariants).",
+      "target": 0,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=data --full",
+      "targetDisplay": "0",
+      "status": "graded",
+      "value": 0,
+      "display": "0",
+      "score": 100,
+      "detail": "138 PASS, 0 FAIL (exit 0, cached result of 2026-11-30T20:07:46.012Z)"
+    },
+    "data.centroid_off_edge": {
+      "id": "data.centroid_off_edge",
+      "category": "data",
+      "kind": "measured",
+      "title": "Cells whose stored lng/lat is more than one cell edge from h3-js cellToLatLng (all tiers)",
+      "unit": "cells",
+      "levelUp": "Derive each cell's stored centroid from its H3 index in the pipeline instead of from the reprojected source geometry (the off cells sit on the antimeridian).",
+      "target": 0,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          10,
+          70
+        ],
+        [
+          100,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=data",
+      "targetDisplay": "0",
+      "status": "graded",
+      "value": 36,
+      "display": "36",
+      "score": 49.78,
+      "detail": "overview 18 of 71,283 (edge 26.07 km), r5 0 of 393,791 (edge 9.85 km), mid 9 of 2,016,971 (edge 3.72 km), r7 0 of 9,012,014 (edge 1.41 km), r8 9 of 32,957,699 (edge 0.53 km) — \"one cell edge\" is h3-js v4 getHexagonEdgeLengthAvg; every cell is scanned (the 2026-11-30 review's 31 sampled r8 and found 4 there)"
+    },
+    "data.legend_domain_ratio": {
+      "id": "data.legend_domain_ratio",
+      "category": "data",
+      "kind": "measured",
+      "title": "Legend domain max ÷ the densest r8 cell by true area",
+      "unit": "×",
+      "levelUp": "Publish the true-area density maximum in the manifest (pipeline: population / h3_cell_area) and derive the domain from it.",
+      "target": 1.05,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          1,
+          100
+        ],
+        [
+          1.05,
+          90
+        ],
+        [
+          1.5,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=data",
+      "targetDisplay": "1.050",
+      "status": "graded",
+      "value": 1.1878591192926646,
+      "display": "1.188",
+      "score": 62.43,
+      "detail": "legend domain max 55,163 people/km² (nominal area) ÷ the densest r8 cell by true area 46,439 (8810368097fffff)"
+    },
+    "data.tooltip_area_ratio": {
+      "id": "data.tooltip_area_ratio",
+      "category": "data",
+      "kind": "measured",
+      "title": "Worst tooltip density factor (true area ÷ nominal area, folded to ≤ 1) over the whole tiers",
+      "unit": "×",
+      "levelUp": "Show the hovered cell's density over its true area (one h3-js cellArea call at hover time).",
+      "target": 0.95,
+      "noise": "deterministic",
+      "direction": "higher",
+      "anchors": [
+        [
+          0.5,
+          0
+        ],
+        [
+          0.8,
+          50
+        ],
+        [
+          0.95,
+          90
+        ],
+        [
+          1,
+          100
+        ]
+      ],
+      "command": "npm run eval -- --only=data",
+      "targetDisplay": "0.950",
+      "status": "graded",
+      "value": 0.5052733616902122,
+      "display": "0.505",
+      "score": 0.88,
+      "detail": "worst true-area ÷ nominal-area over every cell of the whole tiers (r4–r6): 0.5053 at 85300003fffffff (r5); the tooltip's density is off by that factor there. r7/r8 not scanned (cost, see measures/data.mjs)"
+    },
+    "data.wpp_max_delta_pct": {
+      "id": "data.wpp_max_delta_pct",
+      "category": "data",
+      "kind": "measured",
+      "title": "Max |Δ| of ten island / country box sums on r6 against UN WPP 2022 (mid-2023)",
+      "unit": "%",
+      "levelUp": "Find the cause of the worst place's gap (box edge or source); if the source, record it in docs/data.md.",
+      "target": 1,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          1,
+          80
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=data",
+      "targetDisplay": "1.00 %",
+      "status": "graded",
+      "value": 1.3549855588072202,
+      "display": "1.35 %",
+      "score": 72.9,
+      "detail": "worst New Zealand -1.35 % — Iceland -0.02, New Zealand -1.35, Japan +0.06, Madagascar -0.00, Sri Lanka +0.00, Australia -0.01, Great Britain (+ Isle of Man) -0.11, Taiwan (main island) +0.38, Ireland (island) +0.94, Cuba +0.02"
+    },
+    "data.freshness": {
+      "id": "data.freshness",
+      "category": "data",
+      "kind": "measured",
+      "title": "The shipped Kontur release is the newest (`check:freshness`)",
+      "unit": "current",
+      "levelUp": "When a newer release appears, re-run the pipeline on it (npm run data:tiles && npm run data).",
+      "target": 1,
+      "noise": "deterministic",
+      "direction": "higher",
+      "anchors": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          100
+        ]
+      ],
+      "command": "npm run check:freshness",
+      "targetDisplay": "current",
+      "external": true,
+      "status": "graded",
+      "value": 1,
+      "display": "current",
+      "score": 100,
+      "detail": "CURRENT: no object dated after the shipped release (1125 dates probed)"
+    },
+    "carto.disclosures": {
+      "id": "carto.disclosures",
+      "category": "carto",
+      "kind": "measured",
+      "title": "Disclosures in the built app: OpenStreetMap credit, modelled-estimate statement, CC-BY",
+      "unit": "of 3",
+      "levelUp": "Credit OpenStreetMap / Nominatim beside the search results and say in the info panel that the counts are modelled estimates, not a census.",
+      "target": 3,
+      "noise": "deterministic",
+      "direction": "higher",
+      "anchors": [
+        [
+          0,
+          0
+        ],
+        [
+          3,
+          100
+        ]
+      ],
+      "command": "npm run eval -- --only=carto",
+      "targetDisplay": "3 of 3",
+      "status": "graded",
+      "value": 1,
+      "display": "1 of 3",
+      "score": 33.33,
+      "detail": "1 of 3 in the built JS/CSS/HTML: OpenStreetMap credit (search runs on OSM Nominatim) MISSING, modelled-estimate statement MISSING, CC-BY licence present"
+    },
+    "carto.capture_nonblank": {
+      "id": "carto.capture_nonblank",
+      "category": "carto",
+      "kind": "measured",
+      "title": "Render-gate captures that are not blank (last scripts/qa/out/render-qa.json)",
+      "unit": "share",
+      "levelUp": "Run `npm run qa:render` before `npm run eval -- --update` so the pixels are graded.",
+      "target": 1,
+      "noise": "deterministic",
+      "direction": "higher",
+      "anchors": [
+        [
+          0.5,
+          0
+        ],
+        [
+          1,
+          100
+        ]
+      ],
+      "command": "npm run qa:render && npm run eval -- --only=carto",
+      "targetDisplay": "1.00",
+      "external": true,
+      "status": "ungraded",
+      "reason": "stale report: the render paths have uncommitted changes, so render-qa.json of 2026-11-30T21:11:00.972Z (commit 4b9dd5a7, dirty) would not reproduce on a checkout — commit, then run `npm run qa:render`"
+    },
+    "carto.design": {
+      "id": "carto.design",
+      "category": "carto",
+      "kind": "judged",
+      "title": "Cartographic design: hierarchy (data > labels > basemap), ramp, legend legibility",
+      "unit": "score",
+      "levelUp": "Grade against the owner's brief (\"a cartographic benchmark\") with screenshots at each tier.",
+      "target": 80,
+      "targetDisplay": "80/100",
+      "status": "ungraded",
+      "reason": "judged — awaiting a grade in evals/judgments.json"
+    },
+    "ux.hud_min_contrast": {
+      "id": "ux.hud_min_contrast",
+      "category": "ux",
+      "kind": "measured",
+      "title": "Lowest WCAG contrast of a HUD text colour on its surface, over the ramp's brightest colour",
+      "unit": ":1",
+      "levelUp": "Give every HUD text a surface dark enough for ≥ 4.5:1 over the brightest data (a denser panel; a scrim under the credit line), starting with the faintest pair in the detail.",
+      "target": 4.5,
+      "noise": "deterministic",
+      "direction": "higher",
+      "anchors": [
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          30
+        ],
+        [
+          4.5,
+          70
+        ],
+        [
+          7,
+          100
+        ]
+      ],
+      "command": "npm run eval -- --only=ux",
+      "targetDisplay": "4.50:1",
+      "status": "graded",
+      "value": 1.0275363003427698,
+      "display": "1.03:1",
+      "score": 0.41,
+      "detail": "50 pairs over the ramp's brightest colour rgb(252,255,164); worst text-white/60 on the data (no panel) (src/components/Attribution.tsx) 1.03:1"
+    },
+    "ux.hud_pairs_below_aa": {
+      "id": "ux.hud_pairs_below_aa",
+      "category": "ux",
+      "kind": "measured",
+      "title": "HUD text / surface pairs below WCAG AA (4.5:1) over the ramp's brightest colour",
+      "unit": "pairs",
+      "levelUp": "Fix each pair the detail lists.",
+      "target": 0,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          5,
+          60
+        ],
+        [
+          50,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=ux",
+      "targetDisplay": "0",
+      "status": "graded",
+      "value": 34,
+      "display": "34",
+      "score": 21.33,
+      "detail": "text-white/60 on the data (no panel) 1.03:1 (src/components/Attribution.tsx); hover:text-white/90 on the data (no panel) 1.04:1 (src/components/Attribution.tsx); text-white/85 on hud-panel 2.59:1 (src/components/Controls.tsx); text-white/80 on hud-panel 2.47:1 (src/components/DataStatus.tsx); text-white/75 on hud-panel bg-black/60 4.18:1 (src/components/FirstRunCue.tsx); text-white/70 on hud-panel bg-black/60 3.87:1 (src/components/FirstRunCue.tsx); text-white/60 on hud-panel bg-black/60 3.29:1 (src/components/FirstRunCue.tsx); text-white/70 on hud-panel bg-black/60 3.87:1 (src/components/FirstRunCue.tsx); text-white/60 on hud-panel bg-black/60 3.29:1 (src/components/FirstRunCue.tsx); text-white/70 on hud-panel bg-black/60 3.87:1 (src/components/FirstRunCue.tsx); text-white/60 on hud-panel bg-black/60 3.29:1 (src/components/FirstRunCue.tsx); text-white/70 on hud-panel bg-black/60 3.87:1 (src/components/FirstRunCue.tsx); text-white on hud-panel 2.98:1 (src/components/Header.tsx); text-white/60 on hud-panel 2.02:1 (src/components/Header.tsx); text-white on bg-black/50 4.14:1 (src/components/InfoPanel.tsx); text-white/70 on bg-black/50 2.90:1 (src/components/InfoPanel.tsx); text-white/60 on bg-black/50 2.54:1 (src/components/InfoPanel.tsx); text-white/60 on bg-black/50 2.54:1 (src/components/InfoPanel.tsx); text-white/60 on bg-black/50 2.54:1 (src/components/InfoPanel.tsx); text-white/80 on bg-black/40 2.47:1 (src/components/Legend.tsx); text-white/60 on bg-black/40 2.02:1 (src/components/Legend.tsx); text-white/60 on bg-black/40 2.02:1 (src/components/Legend.tsx); text-white/60 on bg-black/40 2.02:1 (src/components/Legend.tsx); text-white/60 on hud-panel 2.02:1 (src/components/Search.tsx); text-white/90 on hud-panel 2.72:1 (src/components/Search.tsx); placeholder:text-white/55 on hud-panel 1.92:1 (src/components/Search.tsx); text-white/60 on hud-panel bg-black/70 4.36:1 (src/components/Search.tsx); text-white/60 on hud-panel bg-black/70 4.36:1 (src/components/Search.tsx); text-white/60 on hud-panel bg-black/70 4.36:1 (src/components/Search.tsx); text-white/60 on hud-panel bg-black/70 4.36:1 (src/components/Search.tsx); .hud-btn color on hud-panel 2.59:1 (src/index.css); .hud-btn:hover color on .hud-btn:hover background 2.62:1 (src/index.css); .hud-btn[aria-pressed=\"true\"] color on hud-panel 2.23:1 (src/index.css); .hud-kbd color on .hud-kbd background 2.42:1 (src/index.css)"
+    },
+    "ux.render_gate_errors": {
+      "id": "ux.render_gate_errors",
+      "category": "ux",
+      "kind": "measured",
+      "title": "Console + page errors in the last render-gate report",
+      "unit": "errors",
+      "levelUp": "Run `npm run qa:render` before `npm run eval -- --update` so this is graded; hold at zero.",
+      "target": 0,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "command": "npm run qa:render && npm run eval -- --only=ux",
+      "targetDisplay": "0",
+      "external": true,
+      "status": "ungraded",
+      "reason": "stale report: the render paths have uncommitted changes, so render-qa.json of 2026-11-30T21:11:00.972Z (commit 4b9dd5a7, dirty) would not reproduce on a checkout — commit, then run `npm run qa:render`"
+    },
+    "ux.interaction": {
+      "id": "ux.interaction",
+      "category": "ux",
+      "kind": "judged",
+      "title": "Interaction quality: search, controls, keyboard, touch, first-run cue",
+      "unit": "score",
+      "levelUp": "Grade a real-browser session on desktop and a phone.",
+      "target": 80,
+      "targetDisplay": "80/100",
+      "status": "ungraded",
+      "reason": "judged — awaiting a grade in evals/judgments.json"
+    },
+    "ux.accessibility": {
+      "id": "ux.accessibility",
+      "category": "ux",
+      "kind": "judged",
+      "title": "Accessibility beyond contrast: focus order, labels, reduced motion, screen reader",
+      "unit": "score",
+      "levelUp": "Grade with a keyboard-only and a screen-reader pass.",
+      "target": 80,
+      "targetDisplay": "80/100",
+      "status": "ungraded",
+      "reason": "judged — awaiting a grade in evals/judgments.json"
+    },
+    "globe.terrain_realism": {
+      "id": "globe.terrain_realism",
+      "category": "globe",
+      "kind": "judged",
+      "title": "The globe reads as real terrain (an abstract DEM / DTM), not a smooth ball",
+      "unit": "score",
+      "levelUp": "Owner ruling 2026-11-30 (knowledge/INBOX.md): give the surface relief that reads like a DEM.",
+      "target": 70,
+      "targetDisplay": "70/100",
+      "status": "ungraded",
+      "reason": "judged — awaiting a grade in evals/judgments.json"
+    },
+    "globe.surface_material": {
+      "id": "globe.surface_material",
+      "category": "globe",
+      "kind": "judged",
+      "title": "Surface and column material: matte, not shiny",
+      "unit": "score",
+      "levelUp": "Owner ruling 2026-11-30: \"Now it's like shiny\" — tone down the specular response.",
+      "target": 70,
+      "targetDisplay": "70/100",
+      "status": "ungraded",
+      "reason": "judged — awaiting a grade in evals/judgments.json"
+    },
+    "globe.atmosphere_space": {
+      "id": "globe.atmosphere_space",
+      "category": "globe",
+      "kind": "judged",
+      "title": "Atmosphere, limb and starfield read as a planet in space",
+      "unit": "score",
+      "levelUp": "Grade with screenshots at the hero, a continental view and a limb view.",
+      "target": 70,
+      "targetDisplay": "70/100",
+      "status": "ungraded",
+      "reason": "judged — awaiting a grade in evals/judgments.json"
+    },
+    "delivery.entry_gzip_kb": {
+      "id": "delivery.entry_gzip_kb",
+      "category": "delivery",
+      "kind": "measured",
+      "title": "Entry chunk, gzip",
+      "unit": "kB",
+      "levelUp": "Back to VISION.md's ~70 kB: move what the first paint does not need behind the Globe import.",
+      "target": 70,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          50,
+          100
+        ],
+        [
+          70,
+          80
+        ],
+        [
+          100,
+          40
+        ],
+        [
+          150,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=delivery",
+      "targetDisplay": "70.0 kB",
+      "status": "graded",
+      "value": 74.829,
+      "display": "74.8 kB",
+      "score": 73.56,
+      "detail": "assets/index-DAaciozj.js, gzip"
+    },
+    "delivery.globe_gzip_kb": {
+      "id": "delivery.globe_gzip_kb",
+      "category": "delivery",
+      "kind": "measured",
+      "title": "Globe chunk (deck.gl + h3-js + the render path), gzip",
+      "unit": "kB",
+      "levelUp": "Find what the Globe chunk carries that the hero does not need (a bundle analysis) and split it behind a later import.",
+      "target": 250,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          150,
+          100
+        ],
+        [
+          250,
+          70
+        ],
+        [
+          400,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=delivery",
+      "targetDisplay": "250.0 kB",
+      "status": "graded",
+      "value": 283.017,
+      "display": "283.0 kB",
+      "score": 54.59,
+      "detail": "assets/Globe-CNUujScG.js, gzip"
+    },
+    "delivery.overview_mb": {
+      "id": "delivery.overview_mb",
+      "category": "delivery",
+      "kind": "measured",
+      "title": "Overview tier file (the hero's data)",
+      "unit": "MB",
+      "levelUp": "Find what the overview file spends its bytes on (column sizes in its Parquet metadata) and cut the largest.",
+      "target": 1,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0.5,
+          100
+        ],
+        [
+          1,
+          80
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=delivery",
+      "targetDisplay": "1.00 MB",
+      "status": "graded",
+      "value": 1.1895,
+      "display": "1.19 MB",
+      "score": 72.42,
+      "detail": "data/overview.parquet as committed (1,189,500 B)"
+    },
+    "delivery.hero_total_mb": {
+      "id": "delivery.hero_total_mb",
+      "category": "delivery",
+      "kind": "measured",
+      "title": "Bytes before the hero view is complete (gzip estimate, first visit)",
+      "unit": "MB",
+      "levelUp": "Shrink the two largest items in the detail — the Globe chunk and the overview tier.",
+      "target": 1.5,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          1,
+          100
+        ],
+        [
+          2,
+          70
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=delivery",
+      "targetDisplay": "1.50 MB",
+      "status": "graded",
+      "value": 1.226315,
+      "display": "1.23 MB",
+      "score": 93.21,
+      "detail": "gzip of 8 build files + data/manifest.json, data/land.geojson, data/overview.parquet (whole tiers planned at the hero: overview)"
+    },
+    "factory.unit_tests": {
+      "id": "factory.unit_tests",
+      "category": "factory",
+      "kind": "measured",
+      "title": "Passing unit tests",
+      "unit": "tests",
+      "levelUp": "Every behaviour a Node test can hold, held by one — extract the decisions still inside hooks (useGlobeData's retry, Globe.tsx's tween).",
+      "target": 400,
+      "noise": "deterministic",
+      "direction": "higher",
+      "anchors": [
+        [
+          0,
+          0
+        ],
+        [
+          400,
+          80
+        ],
+        [
+          600,
+          100
+        ]
+      ],
+      "command": "npm test",
+      "targetDisplay": "400",
+      "status": "graded",
+      "value": 420,
+      "display": "420",
+      "score": 82,
+      "detail": "vitest run: 420 tests, all passing"
+    },
+    "factory.unit_seconds": {
+      "id": "factory.unit_seconds",
+      "category": "factory",
+      "kind": "measured",
+      "title": "Unit suite wall-clock",
+      "unit": "s",
+      "levelUp": "Trim the slow sweeps (specs/TODO.md Backlog: monotonicity sweep, area-model test).",
+      "target": 20,
+      "noise": "noisy",
+      "direction": "lower",
+      "anchors": [
+        [
+          10,
+          100
+        ],
+        [
+          20,
+          80
+        ],
+        [
+          60,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=factory",
+      "targetDisplay": "20.0 s",
+      "tolerance": 1,
+      "status": "graded",
+      "value": 28.223473582000008,
+      "display": "28.2 s",
+      "score": 63.55,
+      "detail": "median of 5 runs of `vitest run`: 28.9, 28.9, 28.2, 27.5, 27.0 s"
+    },
+    "factory.queue_lint": {
+      "id": "factory.queue_lint",
+      "category": "factory",
+      "kind": "measured",
+      "title": "`npm run queue -- lint` problems",
+      "unit": "problems",
+      "levelUp": "Hold at zero.",
+      "target": 0,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "command": "npm run queue -- lint",
+      "targetDisplay": "0",
+      "status": "graded",
+      "value": 0,
+      "display": "0",
+      "score": 100,
+      "detail": "npm run queue -- lint: clean"
+    },
+    "factory.inbox_waiting": {
+      "id": "factory.inbox_waiting",
+      "category": "factory",
+      "kind": "measured",
+      "title": "Entries waiting in knowledge/INBOX.md",
+      "unit": "entries",
+      "levelUp": "Run a curation pass (knowledge/README.md, \"How it is kept\").",
+      "target": 10,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          10,
+          60
+        ],
+        [
+          40,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=factory",
+      "targetDisplay": "10",
+      "external": true,
+      "status": "graded",
+      "value": 23,
+      "display": "23",
+      "score": 34,
+      "detail": "23 flags / owner rulings waiting to be curated in knowledge/INBOX.md"
+    },
+    "factory.real_machine_backlog": {
+      "id": "factory.real_machine_backlog",
+      "category": "factory",
+      "kind": "measured",
+      "title": "Backlog items marked \"to look at on a real machine\"",
+      "unit": "items",
+      "levelUp": "The owner looks at them on a real machine and rules (knowledge/verification-limits.md).",
+      "target": 0,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          5,
+          50
+        ],
+        [
+          10,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=factory",
+      "targetDisplay": "0",
+      "external": true,
+      "status": "graded",
+      "value": 2,
+      "display": "2",
+      "score": 80,
+      "detail": "Backlog items in specs/TODO.md marked \"(to look at on a real machine)\""
+    }
+  }
+}

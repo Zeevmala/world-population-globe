@@ -1,0 +1,5 @@
+{
+  "schema": "eval-judgments/1",
+  "about": "Dated reviewer grades for the judged parameters of the eval scorecard. Entry format and rules: docs/evals.md, \"Judged parameters\".",
+  "judgments": []
+}

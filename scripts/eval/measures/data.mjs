@@ -1,0 +1,205 @@
+/**
+ * data — integrity (verify:data), positional accuracy (stored centroids against h3-js),
+ * presented-number accuracy (legend domain, tooltip density, bounding-box sums against
+ * UN WPP) and freshness (check:freshness). Promoted from the 2026-11-30 data review's
+ * `audit.mjs` / `audit2.mjs`.
+ *
+ * Cost: every committed cell is read once (whole files, as the app reads them) and gets one
+ * h3-js `cellToLatLng`. The per-cell `cellArea` (~3–6 µs a call) is the expensive one:
+ * the r8 density maximum only calls it for cells that could beat the running maximum
+ * (true area is never below half the nominal area — the pentagon, H3's smallest cell),
+ * and the tooltip ratio calls it for every cell of the whole tiers only (r4–r6, 2.5 M
+ * cells). For r7/r8 that would be ~42 M calls (~2–4 min), which `npm run eval` cannot
+ * afford; neither tier holds a pentagon (verify:data / the review's audit), and the
+ * pentagons set the worst ratio.
+ */
+import { spawn, execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { ROOT, importSrc, readJson, readManifest, readParquet } from './io.mjs'
+
+const h3 = createRequire(path.join(ROOT, 'package.json'))('h3-js')
+const OUT_DIR = path.join(ROOT, 'scripts', 'eval', 'out')
+const VERIFY_JSON = path.join(OUT_DIR, 'verify-data.json')
+const R_KM = 6371.0088
+const RAD = Math.PI / 180
+
+function havKm(lat1, lng1, lat2, lng2) {
+  const a = Math.sin(((lat2 - lat1) * RAD) / 2) ** 2 + Math.cos(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.sin(((lng2 - lng1) * RAD) / 2) ** 2
+  return 2 * R_KM * Math.asin(Math.min(1, Math.sqrt(a)))
+}
+
+const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim()
+
+/**
+ * What a cached verify:data result is valid for: the committed data tree and checker, and
+ * no uncommitted change under either. Null when the tree is dirty there (never cached).
+ */
+function verifyFingerprint() {
+  try {
+    if (git(['status', '--porcelain', '--', 'public/data', 'scripts/verify_data.mjs'])) return null
+    const h = createHash('sha256')
+    h.update(git(['rev-parse', 'HEAD:public/data']))
+    h.update(git(['rev-parse', 'HEAD:scripts/verify_data.mjs']))
+    return h.digest('hex').slice(0, 16)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Start `verify:data` in a child process unless a result for this exact data exists in
+ * `scripts/eval/out/verify-data.json` (untracked) and `full` is not set. Returns a promise
+ * of `{ failures, exitCode, cached, durationMs, failLines }`. Started early by `eval.mjs`
+ * so its ~70 s overlaps the other deterministic measures.
+ */
+export function startVerifyData({ full = false } = {}) {
+  const fingerprint = verifyFingerprint()
+  if (!full && fingerprint && existsSync(VERIFY_JSON)) {
+    try {
+      const cached = JSON.parse(readFileSync(VERIFY_JSON, 'utf8'))
+      if (cached.fingerprint === fingerprint) return Promise.resolve({ ...cached, cached: true })
+    } catch {
+      /* unreadable cache: run it */
+    }
+  }
+  const t0 = Date.now()
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'verify_data.mjs')], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    child.stdout.on('data', (d) => (stdout += d))
+    child.stderr.on('data', (d) => (stdout += d))
+    child.on('close', (code) => {
+      const failLines = stdout.split('\n').filter((l) => l.startsWith('FAIL'))
+      const passed = stdout.split('\n').filter((l) => l.startsWith('PASS')).length
+      const result = { fingerprint, generatedAt: new Date().toISOString(), exitCode: code, failures: failLines.length, passed, failLines, durationMs: Date.now() - t0 }
+      // A non-zero exit with no FAIL line (a crash) is still a failure.
+      if (code !== 0 && !failLines.length) result.failures = 1
+      if (fingerprint) {
+        mkdirSync(OUT_DIR, { recursive: true })
+        writeFileSync(VERIFY_JSON, `${JSON.stringify(result, null, 2)}\n`)
+      }
+      resolve({ ...result, cached: false })
+    })
+  })
+}
+
+/** Run `check:freshness` (network). Resolves to its exit code: 0 current · 1 newer · 2 inconclusive. */
+export function runFreshness() {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'check_freshness.mjs')], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', (d) => (out += d))
+    child.stderr.on('data', (d) => (out += d))
+    child.on('close', (code) => resolve({ code, last: out.trim().split('\n').pop() }))
+    child.on('error', () => resolve({ code: 2, last: 'could not start check_freshness.mjs' }))
+  })
+}
+
+/** Inside any include box and no exclude box (strict bounds). */
+const inBoxes = (x, y, boxes) => boxes.some(([w, s, e, n]) => x > w && x < e && y > s && y < n)
+
+export async function measureData({ offline }) {
+  const manifest = await readManifest()
+  const { cellAreaKm2, densityDomainMax } = await importSrc('src/lib/density.ts')
+  const out = {}
+
+  // Positional: stored centroid vs h3-js cellToLatLng, every cell of every tier.
+  const offByTier = {}
+  let worstRatio = { r: Infinity }
+  let maxTrue = { d: 0 }
+  let mid = null
+  for (const entry of manifest.lods) {
+    const res = entry.h3Res
+    const edgeKm = h3.getHexagonEdgeLengthAvg(res, 'km')
+    const nominal = cellAreaKm2(res)
+    let off = 0
+    let cells = 0
+    const scan = (c, wholeTier) => {
+      const { h3: ids, lng, lat, population } = c
+      for (let i = 0; i < ids.length; i++) {
+        const [la, ln] = h3.cellToLatLng(ids[i])
+        if (havKm(la, ln, lat[i], lng[i]) > edgeKm) off++
+        if (wholeTier) {
+          const r = h3.cellArea(ids[i], 'km2') / nominal
+          const worst = Math.min(r, 1 / r)
+          if (worst < worstRatio.r) worstRatio = { r: worst, ratio: r, cell: ids[i], lod: entry.lod }
+        }
+        // r8 density maximum: true area ≥ half the nominal area, so a cell can beat the
+        // running maximum only if population / (nominal / 2) does.
+        if (res === 8 && population[i] / (0.5 * nominal) > maxTrue.d) {
+          const d = population[i] / h3.cellArea(ids[i], 'km2')
+          if (d > maxTrue.d) maxTrue = { d, cell: ids[i] }
+        }
+      }
+      cells += ids.length
+    }
+    if (entry.tiled) {
+      const index = await readJson(entry.indexFile)
+      for (const t of index.tiles) scan(await readParquet(t.file, ['h3', 'population', 'lng', 'lat']), false)
+    } else {
+      const c = await readParquet(entry.file, ['h3', 'population', 'lng', 'lat'])
+      scan(c, true)
+      if (entry.lod === 'mid') mid = c
+    }
+    offByTier[entry.lod] = { off, cells, edgeKm }
+  }
+  const offTotal = Object.values(offByTier).reduce((a, t) => a + t.off, 0)
+  out['data.centroid_off_edge'] = {
+    value: offTotal,
+    detail:
+      Object.entries(offByTier).map(([lod, t]) => `${lod} ${t.off} of ${t.cells.toLocaleString('en-US')} (edge ${t.edgeKm.toFixed(2)} km)`).join(', ') +
+      ' — "one cell edge" is h3-js v4 getHexagonEdgeLengthAvg; every cell is scanned (the 2026-11-30 review\'s 31 sampled r8 and found 4 there)',
+  }
+
+  // Presented numbers: the legend's top stop and the tooltip's nominal-area density.
+  const domainMax = densityDomainMax(manifest)
+  out['data.legend_domain_ratio'] = {
+    value: domainMax / maxTrue.d,
+    detail: `legend domain max ${Math.round(domainMax).toLocaleString('en-US')} people/km² (nominal area) ÷ the densest r8 cell by true area ${Math.round(maxTrue.d).toLocaleString('en-US')} (${maxTrue.cell})`,
+  }
+  out['data.tooltip_area_ratio'] = {
+    value: worstRatio.r,
+    detail: `worst true-area ÷ nominal-area over every cell of the whole tiers (r4–r6): ${worstRatio.ratio.toFixed(4)} at ${worstRatio.cell} (${worstRatio.lod}); the tooltip's density is off by that factor there. r7/r8 not scanned (cost, see measures/data.mjs)`,
+  }
+
+  // Bounding-box sums on r6 against UN WPP 2022 (mid-2023).
+  const ref = JSON.parse(readFileSync(path.join(ROOT, 'evals', 'reference', 'un-wpp-2022-mid2023.json'), 'utf8'))
+  const sums = ref.places.map(() => 0)
+  for (let i = 0; i < mid.population.length; i++) {
+    const x = mid.lng[i]
+    const y = mid.lat[i]
+    for (let k = 0; k < ref.places.length; k++) {
+      const p = ref.places[k]
+      if (inBoxes(x, y, p.include) && !inBoxes(x, y, p.exclude)) sums[k] += mid.population[i]
+    }
+  }
+  const deltas = ref.places.map((p, k) => ({ name: p.name, pct: (sums[k] / p.ref - 1) * 100 }))
+  const worst = deltas.reduce((a, d) => (Math.abs(d.pct) > Math.abs(a.pct) ? d : a))
+  out['data.wpp_max_delta_pct'] = {
+    value: Math.abs(worst.pct),
+    detail: `worst ${worst.name} ${worst.pct.toFixed(2)} % — ${deltas.map((d) => `${d.name} ${d.pct >= 0 ? '+' : ''}${d.pct.toFixed(2)}`).join(', ')}`,
+  }
+
+  // Freshness: needs the network; never a zero when it cannot be asked.
+  if (offline) {
+    out['data.freshness'] = { ungraded: '`--offline`: check:freshness needs the network' }
+  } else {
+    const f = await runFreshness()
+    if (f.code === 0 || f.code === 1) out['data.freshness'] = { value: f.code === 0 ? 1 : 0, detail: f.last }
+    else out['data.freshness'] = { ungraded: `check:freshness was inconclusive (exit ${f.code}): ${f.last}` }
+  }
+  return out
+}
+
+/** The verify:data parameter, from a `startVerifyData` result. */
+export function verifyDataParam(r) {
+  return {
+    'data.verify_failures': {
+      value: r.failures,
+      detail: `${r.passed} PASS, ${r.failures} FAIL (exit ${r.exitCode}${r.cached ? `, cached result of ${r.generatedAt}` : ''})${r.failLines.length ? ' — ' + r.failLines.slice(0, 3).join(' | ') : ''}`,
+    },
+  }
+}
