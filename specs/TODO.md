@@ -43,8 +43,83 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-(empty — the last queued item, the CI render gate, shipped in tick 15. Next items come from
-the **Backlog** once broken down; read `knowledge/README.md` first.)
+- [ ] Factory eval scorecard — `npm run eval`: the gate answers "is this change safe"; nothing
+      answers "how good is the app, per category, and is it getting better". The owner asked
+      (2026-11-30, `knowledge/INBOX.md`) for an eval status per category so there are
+      benchmarks to improve against. Three review teams graded the app that day and each
+      named, per parameter, the command and the number a script could read; their scratch
+      scripts are the starting material (outside the repo — promote what you use, do not
+      import from there): `<scratch>/swe/{tess_bench,flight_sim,entry,misc,stream_sim}.mjs`
+      (+ `reg.mjs`, the loader they ran under) and `<scratch>/data/{audit,audit2}.mjs`, where
+      `<scratch>` = `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad`.
+      Build, under `scripts/eval/` with `npm run eval`:
+      (1) A registry of CATEGORIES → PARAMETERS. Categories: `render` (rendering smoothness),
+      `tiling` (tile streaming), `data` (integrity + positional + presented-number accuracy +
+      freshness), `carto` (cartography), `ux` (UI/UX + accessibility), `globe` (globe realism),
+      `delivery` (payload / first paint), `factory` (tests, queue, knowledge inbox). A
+      parameter is `measured` (a function that returns a number from the committed tree) or
+      `judged` (a dated reviewer grade). Each has: id, title, unit, the command that
+      reproduces it, score anchors (value → 0–100, piecewise-linear, direction explicit), a
+      `target` (the value of the next level) and a one-line `levelUp` (the change that gets
+      there). A measured parameter is `deterministic` (counts, bytes, ratios — compared
+      exactly) or `noisy` (wall-clock ms — median of ≥ 5 runs, compared with a stated
+      tolerance, never the only parameter of a category).
+      (2) Measured parameters, at least these, each printing today's value (the numbers in
+      brackets are what the reviews measured on 2026-11-30 — reproduce them, and if one does
+      not reproduce say so rather than tuning toward it):
+      render — geometry JS per re-cull at 60 k and 120 k cells, warm boundary cache
+      [≈ 90 / 218 ms], per-cell JS objects retained by a re-cull [120,000 via
+      `PolygonLayer._getPaths`], tier-entry JS for mid on 1280×800 (first cull + cold
+      boundaries) [61–92 + 29–154 ms];
+      tiling — for hero → Tokyo, Delhi, São Paulo, Cairo flights on 1280×800: ms into a
+      1600 ms flight before the destination tier's stream is first wanted [1200], tiles
+      requested ÷ tiles the destination needs [28/7, 15/6, 22/6, 9/5], whether a failed whole
+      tier is ever re-requested [no];
+      data — `verify:data` failures [0] (read a JSON result, do not re-run it if a fresh one
+      exists; `--full` forces), cells whose stored lng/lat is more than one cell edge from
+      h3-js `cellToLatLng` [18 r4 + 9 r6 + 4 r8 = 31], legend domain max ÷ the maximum true
+      density (population ÷ h3-js `cellArea`) over r8 [55,163 / 46,439 ≈ 1.19], worst
+      tooltip-density ratio nominal ÷ true area over populated cells [0.506], max |Δ| of ten
+      island/country bounding-box sums on r6 against a committed UN WPP 2022 mid-2023 table
+      [1.35 %], freshness (`check:freshness` exit code — `ungraded` when the network is
+      unavailable or `--offline` is passed, never a zero);
+      delivery — entry chunk gzip kB [75.6; `VISION.md` says ~70], Globe chunk gzip kB
+      [285], overview tier bytes, total bytes before the hero is complete;
+      carto / ux — what Node can read without a browser: WCAG contrast of every text/background
+      token pair the HUD uses, the disclosure strings present in the built `dist/`
+      ("OpenStreetMap", a modelled-estimate statement, "CC-BY") [1 of 3]; anything that needs
+      pixels is read from the last render-gate report if one exists
+      (`scripts/qa/out/render-qa.json`) and is otherwise `ungraded`;
+      factory — unit tests (count, seconds), entries waiting in `knowledge/INBOX.md`,
+      Backlog lines marked "to look at on a real machine".
+      (3) Judged parameters live in `evals/judgments.json`: `{param, score, reviewer, date,
+      evidence, levelUp, paths}`. A judgment is shown `stale` when any file under its `paths`
+      changed after its date's commit; stale grades still count but are listed for re-review.
+      Seed the file EMPTY of grades except a schema example in the docs — the orchestrator
+      enters the three reviews' grades.
+      (4) Output: a category grade = the mean of its graded parameters (ungraded ones are
+      listed, never averaged as zero); `evals/scorecard.json` (machine) and
+      `evals/SCORECARD.md` (a table per category: value, score, target, Δ against the
+      previous committed scorecard, level-up line; then the five lowest parameters as "what to
+      raise next"). `npm run eval` prints and writes nothing tracked; `-- --update` writes the
+      two files; `-- --check` exits 1 when a deterministic parameter scores lower than in the
+      committed scorecard or a noisy one drops past its tolerance, and names them.
+      (5) `docs/evals.md`: what each category means, how a parameter is added, why timings
+      here are Node-side only (`knowledge/verification-limits.md`), and that the scorecard is
+      a benchmark and not a gate — it is not wired into `npm run gate`.
+      Not in this item: fixing anything the scorecard shows. Commit the baseline as measured.
+      Accept: (a) `npm run eval -- --offline` finishes in < 6 min without a browser, prints
+      every category, and its baseline values are the measured ones (list each against the
+      bracketed number; explain any that differ); (b) unit tests (vitest picks up
+      `scripts/**/*.test.mjs`? — check how `scripts/factory/queue.test.mjs` is run and follow
+      it) cover: anchor scoring in both directions incl. clamping, a category mean that skips
+      ungraded parameters, judgment staleness, `--check` failing on a deterministic drop and
+      on a noisy drop past tolerance but not within it; (c) running `--check` right after
+      `--update` exits 0, twice in a row (noise tolerance holds); (d) no per-cell loop in the
+      data measures is slower than needed to keep (a) — typed arrays, the whole-file reads
+      the app uses, no range reads; (e) `evals/scorecard.json` + `evals/SCORECARD.md` are
+      committed as the baseline, with the judged parameters listed as awaiting grades.
+      Gate: verify.
 
 ## Backlog (needs breakdown before queueing)
 
