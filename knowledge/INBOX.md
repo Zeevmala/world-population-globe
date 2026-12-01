@@ -305,6 +305,36 @@ agent flagged the same thing it is listed once with all of them named.
   context: `specs/TODO.md`, Done note of tick 19; `HERO_RAIL_CLEARANCE_PX` in
   `src/lib/hero.ts`.
 
+### 2026-12-01 · tick 20 · Binary geometry for the population layer — skip earcut and `_getPaths`
+
+- [wrong] (maker, checker) the item's "one index template for 7-vertex hexagon rings" —
+  the H3 cells that contain a pole wrap every longitude, are not convex in [lng, lat], and
+  deck's earcut triangulates them differently (r4 `84f2939ffffffff`: stock
+  `5,0,1,2,3,4,4,5,1,1,2,4`) — evidence: `src/lib/columnGeometry.test.ts`, "leaves the pole
+  cells … to earcut"; the checker's fuzz of 1.92 M real hexagons (0 counterexamples among
+  convex ones)
+  suggest: any precomputed triangulation is held to the stock tesselator on pole and
+  antimeridian cells; say "strictly convex CCW hexagons in [lng, lat]; earcut otherwise".
+- [missing] (maker) deck internals are reachable only by filesystem path —
+  `@deck.gl/layers` exports only ".", so `getSurfaceIndices`, `PolygonTesselator` and
+  `h3-utils` can be imported by tests and benches via `node_modules/...` but not cleanly by
+  app code — evidence: `node -e "console.log(require('./node_modules/@deck.gl/layers/package.json').exports)"`
+  suggest: an item that names a deck internal plans for it.
+- [missing] (checker) feeding `SolidPolygonLayer` binary data is a supported deck 9.3 path —
+  `data.attributes.getPolygon = {value: Float64Array, size: 2}` with `_normalize: false`
+  and `attributes.indices`; the size-2 accessor overrides the attribute's size 3; the
+  tesselator adds `vertexPositions` to `data.attributes`; `DataColumn.getBounds()` returns
+  null for it — evidence: `node_modules/@deck.gl/core/dist/utils/tesselator.js`,
+  `dist/lib/attribute/data-column.js`, `dist/lib/layer.js` (`_setModelAttributes`)
+  suggest: one entry in the render-path notes.
+- [stale] (maker, checker) the render-path description — `docs/architecture.md` (four
+  places) still says `PolygonLayer`; `scripts/qa/zoom_rebuild.mjs`'s header says "fill
+  sublayer"; `populationLayer.ts`'s doc comment says "the fixed directional sun"
+  (`CLAUDE.md`'s first line was corrected in this tick's commit).
+- [stale] (maker) the eval `--check` baseline — `evals/scorecard.json` is pinned before
+  ticks 17–19, so the delivery byte-size parameters fail `--check` for every tick until
+  the scorecard is updated at the end of the run.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

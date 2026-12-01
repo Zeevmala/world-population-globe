@@ -1,10 +1,11 @@
 import type { Color, Layer, PickingInfo } from '@deck.gl/core'
-import { PolygonLayer } from '@deck.gl/layers'
+import { SolidPolygonLayer } from '@deck.gl/layers'
 
 import { inferno } from '../lib/colorRamp'
+import { buildColumnGeometry } from '../lib/columnGeometry'
 import { cellAreaKm2, makeDensityNorm } from '../lib/density'
 import { MATTE_MATERIAL } from '../lib/lighting'
-import { BoundaryCache, HI_WORD, LO_WORD, h3Words } from '../lib/h3Boundary'
+import { BoundaryCache, h3Words } from '../lib/h3Boundary'
 import type { HoverInfo, LodData } from '../types'
 
 type AccessorInfo = { index: number }
@@ -18,48 +19,78 @@ export const POPULATION_MATERIAL = MATTE_MATERIAL
 let sessionBoundaries: BoundaryCache | null = null
 const boundaries = () => (sessionBoundaries ??= new BoundaryCache())
 
-type DataContainer = { length: number }
+/**
+ * deck.gl's binary data for one (tier, cull): the cell count, each cell's vertex start, and
+ * the geometry as external buffers (`lib/columnGeometry.ts`). With `_normalize: false`
+ * `SolidPolygonLayer` reads no polygon and runs no earcut: `attributes.getPolygon` becomes the
+ * `vertexPositions` attribute as is, `attributes.indices` the index buffer. Typed arrays and a
+ * handful of wrapper objects — nothing per cell.
+ */
+export type DataContainer = {
+  length: number
+  startIndices: Uint32Array
+  attributes: {
+    getPolygon: { value: Float64Array; size: 2 }
+    indices: { value: Uint32Array; size: 1 }
+  }
+}
 
-// deck.gl diffs `data` by reference: a new container is a full data change — every
-// boundary fetched and tessellated again, every attribute rebuilt. The layer is rebuilt
-// on every zoom frame (new `elevationScale`) and drag start/stop (new `pickable`), so the
-// container must outlive the instance: one per (tier object, cull indices), which are
-// exactly what the geometry depends on. A new cull, an r8 tile merge (new `LodData`) or a
-// tier switch gets a new container, hence a data change; nothing else does. Restyles (the
-// density domain) go through `updateTriggers`. Weak on both keys: a container never keeps
-// a tier or a cull alive once the app has dropped it.
+// deck.gl diffs `data` by reference: a new container is a full data change — geometry
+// re-uploaded, every attribute rebuilt. The layer is rebuilt on every zoom frame (new
+// `elevationScale`) and drag start/stop (new `pickable`), so the container must outlive the
+// instance: one per (tier object, cull indices), which are exactly what the geometry depends
+// on, and it carries that geometry, built once. A new cull, an r8 tile merge (new `LodData`)
+// or a tier switch gets a new container, hence a data change; nothing else does. Restyles (the
+// density domain) go through `updateTriggers`. Weak on both keys: a container never keeps a
+// tier or a cull alive once the app has dropped it. The whole-tier container (the overview,
+// alive all session) is held through a `WeakRef`, so its geometry goes once no layer draws it.
 const containers = new WeakMap<
   LodData,
-  { whole: DataContainer | null; culled: WeakMap<Uint32Array, DataContainer> }
+  { whole: WeakRef<DataContainer> | null; culled: WeakMap<Uint32Array, DataContainer> }
 >()
 
-function dataContainer(data: LodData, indices: Uint32Array | null): DataContainer {
+function makeContainer(data: LodData, indices: Uint32Array | null, cache: BoundaryCache): DataContainer {
+  const count = indices ? indices.length : data.population.length
+  const g = buildColumnGeometry(h3Words(data.h3.packed), indices, count, cache)
+  return {
+    length: count,
+    startIndices: g.startIndices,
+    attributes: { getPolygon: { value: g.positions, size: 2 }, indices: { value: g.indices, size: 1 } },
+  }
+}
+
+function dataContainer(data: LodData, indices: Uint32Array | null, cache: BoundaryCache): DataContainer {
   let byTier = containers.get(data)
   if (!byTier) containers.set(data, (byTier = { whole: null, culled: new WeakMap() }))
-  if (!indices) return (byTier.whole ??= { length: data.population.length })
+  if (!indices) {
+    let c = byTier.whole?.deref()
+    if (!c) byTier.whole = new WeakRef((c = makeContainer(data, null, cache)))
+    return c
+  }
   let c = byTier.culled.get(indices)
-  if (!c) byTier.culled.set(indices, (c = { length: indices.length }))
+  if (!c) byTier.culled.set(indices, (c = makeContainer(data, indices, cache)))
   return c
 }
 
 /**
- * The population columns: one extruded `PolygonLayer` with each cell's true H3 geometry.
+ * The population columns: one extruded `SolidPolygonLayer` with each cell's true H3 geometry,
+ * fed deck.gl's binary data path.
  *
- * It replaces the `H3HexagonLayer` wrapper with the layer that wrapper rendered for us:
- * on a `_GlobeView` its `highPrecision: 'auto'` always resolves to the per-cell polygon
- * path (`viewport.resolution` is set), never to the instanced `ColumnLayer`. What is the
- * same: the sublayer class (`PolygonLayer`), the geometry (bit-identical rings), and every
- * prop the wrapper forwarded (`_normalize: false`, `_windingOrder: 'CCW'`,
- * `positionFormat: 'XY'`, extrusion, `elevationScale`, material, accessors). What had to
- * be compensated: the depth bias, which deck.gl derives from the layer's position in the
- * layer tree rather than from any prop (see `getPolygonOffset` below). What changed on
- * purpose: `getPolygon` serves boundaries from a bounded LRU ({@link BoundaryCache})
- * instead of a fresh `cellToBoundary` on each of the three `getPolygon` calls per cell
- * (`PolygonLayer._getPaths`, then the tesselator's two passes) on every re-cull.
- * Rendering the sublayer directly also drops `H3HexagonLayer`'s `_calculateH3DataProps`
- * pass (`getResolution` + `isPentagon` per cell), whose only use is choosing between the
- * two paths. `populationLayer.test.ts` holds this layer to the props, geometry and
- * effective polygon offset the `H3HexagonLayer` tree produced.
+ * Lineage: `H3HexagonLayer` on a `_GlobeView` always took its per-cell polygon path
+ * (`highPrecision: 'auto'` with `viewport.resolution` set), i.e. a `PolygonLayer` whose
+ * extruded fill sublayer is this `SolidPolygonLayer`; that `PolygonLayer` was then rendered
+ * directly (boundaries from a cache); now its fill is. What is the same as that tree: the
+ * drawing layer class and every prop it received (`_normalize: false`, `_windingOrder:
+ * 'CCW'`, `positionFormat: 'XY'`, extrusion, `elevationScale`, material, accessors), and the
+ * geometry — positions, triangle indices and `vertexValid` equal the stock tesselator's
+ * (`lib/columnGeometry.test.ts`). What had to be compensated: the depth bias, which deck.gl
+ * derives from the layer's position in the layer tree rather than from any prop (see
+ * `getPolygonOffset` below). What changed on purpose: no `PolygonLayer._getPaths` (one
+ * `{path, __source}` row per cell that an extruded layer never draws) and no per-cell
+ * `getPolygon` + earcut in the tesselator — the geometry is built once per (tier, cull) from
+ * the {@link BoundaryCache} into typed arrays (see `dataContainer`).
+ * `populationLayer.test.ts` holds this layer to the props, picking and effective polygon
+ * offset the `H3HexagonLayer` tree produced.
  *
  * Keep the per-cell true geometry. The instanced ColumnLayer (`highPrecision: false`)
  * gives every hexagon prism the same face orientation; lit by the fixed directional sun
@@ -84,18 +115,16 @@ export function buildPopulationLayer(
   const areaKm2 = cellAreaKm2(h3Res)
   const normAt = (i: number) => norm(population[i] / areaKm2)
   const srcOf = (renderIndex: number) => (indices ? indices[renderIndex] : renderIndex)
-  // The packed index column as uint32 word pairs — the cache key, no strings built.
-  const words = h3Words(h3.packed)
 
-  // Non-iterable data ({length}) + index-based accessors: deck.gl iterates
-  // indices without materializing per-cell objects, so 2M-cell tiers stay cheap.
-  // The container is stable per (tier, cull) — see `dataContainer`. The accessors and
+  // Non-iterable binary data ({length, startIndices, attributes}) + index-based accessors:
+  // deck.gl iterates indices without materializing per-cell objects, so 2M-cell tiers stay
+  // cheap. The container is stable per (tier, cull) — see `dataContainer`. The accessors and
   // `onHover` below are fresh closures every build, which is safe: deck.gl's prop diff
   // ignores accessor and callback identity (it only reads the current instance's), and
   // they close over the same `data` / `indices` the container is keyed on.
-  return new PolygonLayer({
+  return new SolidPolygonLayer({
     id: 'population',
-    data: dataContainer(data, indices),
+    data: dataContainer(data, indices, cache),
     extruded: true,
     // Off while dragging: a pickable layer re-renders the picking buffer on every
     // pointermove, doubling per-frame GPU work during a pan. Hover resumes on release.
@@ -105,25 +134,22 @@ export function buildPopulationLayer(
     // single attribute buffer.
     elevationScale,
     material: POPULATION_MATERIAL,
-    // What H3HexagonLayer's hi-fi path sets on its PolygonLayer: the boundary is already
-    // a closed, longitude-normalized CCW ring of flat [lng, lat] pairs.
+    // What H3HexagonLayer's hi-fi path set on its PolygonLayer, which passed them to this
+    // fill: the rings are already closed, longitude-normalized CCW rings of flat [lng, lat]
+    // pairs. `_normalize: false` is also what lets deck take the binary geometry as is.
     // Depth bias: deck.gl's default `getPolygonOffset` is `[0, -layerIndex * 100]`, and
     // `layerIndexResolver` (core/passes/layers-pass.js) numbers EVERY layer in the
-    // flattened tree, composites included. Under the old wrapper the fill sublayer sat
-    // three levels deep (H3HexagonLayer → PolygonLayer → fill); here it is two, so its
-    // layerIndex is exactly 1 lower and it would be pulled toward the camera 100 units
+    // flattened tree, composites included. Under the old wrapper the fill sat three levels
+    // deep (H3HexagonLayer → PolygonLayer → fill); here it is the top level, so its
+    // layerIndex is exactly 2 lower and it would be pulled toward the camera 200 units
     // less — enough for a few near-coplanar column slivers to lose the depth test to the
-    // land fill. `layerIndex + 1` restores the old offset exactly. It is tied to the tree
+    // land fill. `layerIndex + 2` restores the old offset exactly. It is tied to the tree
     // shape: revisit it if a layer is inserted or removed around this one, or the layer
     // is nested differently (populationLayer.test.ts pins the effective value).
-    getPolygonOffset: ({ layerIndex }: { layerIndex: number }) => [0, -(layerIndex + 1) * 100],
+    getPolygonOffset: ({ layerIndex }: { layerIndex: number }) => [0, -(layerIndex + 2) * 100],
     _normalize: false,
     _windingOrder: 'CCW',
     positionFormat: 'XY',
-    getPolygon: (_: unknown, info: AccessorInfo) => {
-      const i = srcOf(info.index)
-      return cache.polygon(words[2 * i + LO_WORD], words[2 * i + HI_WORD])
-    },
     getElevation: (_: unknown, info: AccessorInfo) => normAt(srcOf(info.index)),
     getFillColor: (_: unknown, info: AccessorInfo): Color => {
       const [r, g, b] = inferno(normAt(srcOf(info.index)))

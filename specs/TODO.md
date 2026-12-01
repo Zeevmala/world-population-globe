@@ -43,38 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Binary geometry for the population layer — skip earcut and `_getPaths`: measured
-      2026-11-30 in Node (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/tess_bench.mjs`, run as `node --import ./reg.mjs` from
-      that directory; promote it to `scripts/bench/`): with a warm boundary cache a re-cull
-      of mid costs 50 / 90 / 218 ms of main-thread JS at 30 k / 60 k / 120 k cells — deck's
-      `PolygonTesselator` 36 / 62 / 143 ms, `PolygonLayer._getPaths` 5 / 12 / 42 ms (it
-      builds one `{path, __source}` object per cell that nothing consumes when `extruded`:
-      up to 120 k per-cell JS objects on the capped path, against the invariant's intent).
-      Real windows hold 17–70 k cells and a screen-width pan re-culls 10–12 times: 0.34–1.6 s
-      of blocked JS per pan. The reviewer's prototype fed deck's binary path
-      (`_normalize: false`, `data.startIndices`, `data.attributes = {getPolygon: {value:
-      Float64Array, size: 2}, indices}`) — `getGeometryFromBuffer` then skips `getPolygon`
-      and earcut — and got positions, indices and `vertexValid` bit-identical to the stock
-      tesselator's on mid and r5 at 30 / 60 / 120 k, in 5.9+5.2 / 11.2+2.5 / 20.2+4.7 ms.
-      Read in deck 9.3 source and run in Node only: the `AttributeManager` / GPU side was
-      not executed.
-      Change: `src/layers/populationLayer.ts` renders `SolidPolygonLayer` directly with
-      binary attributes built from the `BoundaryCache` slab, once per (tier, cull) container
-      (the existing `WeakMap`); one index template for 7-vertex hexagon rings, deck's own
-      `getSurfaceIndices` for every other ring (pentagons, distortion-vertex cells); the
-      depth bias re-pinned for the new tree depth (the existing test pattern); elevation,
-      colour and picking unchanged in meaning. Geometry stays per-cell true H3 — never the
-      instanced `ColumnLayer` (`docs/architecture.md`, "Instancing — tried and reverted").
-      Accept: (a) test: positions, indices and `vertexValid` equal the stock tesselator's on
-      samples of every committed whole tier and one r7 and one r8 tile, including all 12
-      pentagons' resolutions that are populated and cells on the antimeridian; (b) the
-      committed bench shows ≥ 3× less geometry JS at 60 k and 120 k, before and after
-      printed; no per-cell object is retained by a re-cull; (c) hover picks the same cell
-      (index → h3) and the effective polygon offset equals the old one (tests); (d) the
-      orchestrator's render gate shows no blank or changed-tier screenshots — say in the
-      report which screenshots to compare by eye; (e) `npm run eval` (if present) reflects it.
-      Gate: verify + qa:render.
-
 - [ ] Stream a flight's destination from take-off: measured 2026-11-30 in Node
       (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/flight_sim.mjs`; promote to `scripts/bench/`): on a 1.6 s search flight from
       the hero on 1280×800 the destination tier's stream is first wanted 1200 ms in
@@ -1522,3 +1490,68 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       hero" — the desktop hero now has ~340 km columns (about 0.7× as long on screen) and
       the phone hero sits at the 800 km cap with tips reaching the rail; `hero.ts` says its
       clamp is tested against the committed manifest, the test uses the fixture.)*
+
+- [x] Binary geometry for the population layer — skip earcut and `_getPaths`: measured
+      2026-11-30 in Node (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/tess_bench.mjs`, run as `node --import ./reg.mjs` from
+      that directory; promote it to `scripts/bench/`): with a warm boundary cache a re-cull
+      of mid costs 50 / 90 / 218 ms of main-thread JS at 30 k / 60 k / 120 k cells — deck's
+      `PolygonTesselator` 36 / 62 / 143 ms, `PolygonLayer._getPaths` 5 / 12 / 42 ms (it
+      builds one `{path, __source}` object per cell that nothing consumes when `extruded`:
+      up to 120 k per-cell JS objects on the capped path, against the invariant's intent).
+      Real windows hold 17–70 k cells and a screen-width pan re-culls 10–12 times: 0.34–1.6 s
+      of blocked JS per pan. The reviewer's prototype fed deck's binary path
+      (`_normalize: false`, `data.startIndices`, `data.attributes = {getPolygon: {value:
+      Float64Array, size: 2}, indices}`) — `getGeometryFromBuffer` then skips `getPolygon`
+      and earcut — and got positions, indices and `vertexValid` bit-identical to the stock
+      tesselator's on mid and r5 at 30 / 60 / 120 k, in 5.9+5.2 / 11.2+2.5 / 20.2+4.7 ms.
+      Read in deck 9.3 source and run in Node only: the `AttributeManager` / GPU side was
+      not executed.
+      Change: `src/layers/populationLayer.ts` renders `SolidPolygonLayer` directly with
+      binary attributes built from the `BoundaryCache` slab, once per (tier, cull) container
+      (the existing `WeakMap`); one index template for 7-vertex hexagon rings, deck's own
+      `getSurfaceIndices` for every other ring (pentagons, distortion-vertex cells); the
+      depth bias re-pinned for the new tree depth (the existing test pattern); elevation,
+      colour and picking unchanged in meaning. Geometry stays per-cell true H3 — never the
+      instanced `ColumnLayer` (`docs/architecture.md`, "Instancing — tried and reverted").
+      Accept: (a) test: positions, indices and `vertexValid` equal the stock tesselator's on
+      samples of every committed whole tier and one r7 and one r8 tile, including all 12
+      pentagons' resolutions that are populated and cells on the antimeridian; (b) the
+      committed bench shows ≥ 3× less geometry JS at 60 k and 120 k, before and after
+      printed; no per-cell object is retained by a re-cull; (c) hover picks the same cell
+      (index → h3) and the effective polygon offset equals the old one (tests); (d) the
+      orchestrator's render gate shows no blank or changed-tier screenshots — say in the
+      report which screenshots to compare by eye; (e) `npm run eval` (if present) reflects it.
+      Gate: verify + qa:render.
+      *(Done 2026-12-01, factory tick 20. What shipped: `src/lib/columnGeometry.ts`
+      (`startIndices`, XY positions and triangle indices built from the `BoundaryCache` slab
+      via the new `writeRing`; the fixed 12-index template only for hexagons that are
+      strictly convex and CCW in [lng, lat], `earcut` for every other ring);
+      `populationLayer.ts` renders an extruded `SolidPolygonLayer` on deck's binary data
+      path, one container per (tier, cull); depth bias re-pinned to `-(layerIndex + 2)·100`;
+      `scripts/bench/geometry_bench.mjs`. First-pass PASS. Gate green: 527 tests, build,
+      `qa:render --quick` PASS in 479 s. Measured (Node, mid tier, warm cache; checker's
+      run): geometry JS per re-cull 36.8 → 8.3 ms at 30 k, 84.3 → 19.5 ms at 60 k (4.3×),
+      183.9 → 26.8 ms at 120 k (6.9×); objects retained per re-cull 360,001 → 7. Output
+      held bit-identical to deck's stock tesselator on samples of every whole tier (every
+      pentagon, every |lng| > 179 cell, every distortion cell), all of three tiles (r7
+      Fiji, r7 pentagon, r8 Tokyo) and the pole cells. Pixels: seven canvas-only views
+      before / after differ by 0 pixels each (hero, India z4.3 and z5.5, Europe z5.5, Fiji
+      z6, Tokyo z7.5 and z9); the checker confirmed the new layer was live and re-captured
+      two of them identical. Hover resolves the same r8 cell in the browser.
+      The item was wrong in one place: "one index template for 7-vertex hexagon rings" —
+      the cells containing a pole are not convex in [lng, lat] and earcut triangulates them
+      differently; the maker's first cut failed its own test there. The checker fuzzed
+      1.92 M real hexagons: no convex one differs from stock earcut.
+      One addition the item did not call for, accepted: `earcut ^2.2.4` declared in
+      `package.json` — `@deck.gl/layers` exports only "." so `getSurfaceIndices` cannot be
+      imported by app code; it is the copy deck already installs (one lockfile line, no
+      new package, Globe chunk 366 B gzip smaller).
+      The container restarted mid-tick; the maker was resumed from its transcript, its
+      before-captures had survived and the after-captures were redone.
+      Not verified: GPU frame time and upload cost (SwiftShader); `scripts/qa/
+      zoom_rebuild.mjs` after its one-line fix (not run); the night-lights basemap with the
+      new layer (only relief was captured).
+      Minor left open: `docs/architecture.md` still describes a `PolygonLayer` in four
+      places and `zoom_rebuild.mjs`'s header says "fill sublayer"; with a size-2 position
+      buffer deck's `layer.getBounds()` returns null (nothing calls it today);
+      `populationLayer.ts`'s doc comment still mentions "the fixed directional sun".)*

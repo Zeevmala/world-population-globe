@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { _GlobeViewport as GlobeViewport } from '@deck.gl/core'
+import { _GlobeViewport as GlobeViewport, createIterable } from '@deck.gl/core'
 import type { Layer } from '@deck.gl/core'
 import { H3HexagonLayer } from '@deck.gl/geo-layers'
-import { PolygonLayer } from '@deck.gl/layers'
+import { SolidPolygonLayer } from '@deck.gl/layers'
 import { cellToLatLng, gridDisk, latLngToCell } from 'h3-js'
 
 // deck.gl's own layer-index resolver (not a package export) — what the draw pass feeds
@@ -18,6 +18,7 @@ import { maxColumnHeightM } from '../lib/scales'
 import { rng } from '../test/fixtures'
 import type { LodData } from '../types'
 import { POPULATION_MATERIAL, buildPopulationLayer } from './populationLayer'
+import type { DataContainer } from './populationLayer'
 
 type Info = { index: number }
 type Accessor = (o: unknown, info: Info) => unknown
@@ -52,15 +53,16 @@ function h3Lod(): LodData {
 }
 
 /**
- * What this layer replaced: `H3HexagonLayer` exactly as `useGlobeLayers` configured it,
- * and the `PolygonLayer` it renders on a GlobeView — the reference for every assertion.
+ * What this layer replaced: `H3HexagonLayer` exactly as `useGlobeLayers` configured it, the
+ * `PolygonLayer` it renders on a GlobeView, and that layer's extruded fill — the
+ * `SolidPolygonLayer` that drew the columns. The reference for every assertion.
  */
-function stockSublayer(mine: Layer, data: LodData, indices: Uint32Array | null) {
+function stockTree(mine: Layer, data: LodData, indices: Uint32Array | null) {
   const srcOf = (r: number) => (indices ? indices[r] : r)
   const p = mine.props as unknown as Props
   const stock = new H3HexagonLayer({
     id: 'population',
-    data: p.data as { length: number },
+    data: { length: (p.data as DataContainer).length },
     extruded: true,
     pickable: p.pickable as boolean,
     highPrecision: 'auto',
@@ -84,11 +86,75 @@ function stockSublayer(mine: Layer, data: LodData, indices: Uint32Array | null) 
   }
   internals.context = { viewport: new GlobeViewport({ width: 1280, height: 800, longitude: 77, latitude: 20, zoom: 3 }) }
   internals.state = { resolution: 6, hasPentagon: false, hasMultipleRes: false }
+  const hifi = internals._renderPolygonLayer()
+  ;(hifi as unknown as { parent: Layer }).parent = stock as unknown as Layer
+  // The PolygonLayer renders its fill iff it holds paths; extruded, it renders no stroke.
+  ;(hifi as unknown as { state: unknown }).state = { paths: [{}], pathsDiff: null }
+  const subs = [(hifi as unknown as { renderLayers(): unknown }).renderLayers()].flat(Infinity).filter(Boolean) as Layer[]
+  for (const sub of subs) (sub as unknown as { parent: Layer }).parent = hifi
   return {
     wrapper: stock as unknown as Layer,
     usesPolygonPath: internals._shouldUseHighPrecision(),
-    sublayer: internals._renderPolygonLayer(),
+    hifi,
+    subs,
+    fill: subs[0],
   }
+}
+
+type Tess = InstanceType<typeof PolygonTesselator>
+const VIEWPORT = new GlobeViewport({ width: 1280, height: 800, longitude: 77, latitude: 20, zoom: 3 })
+const newTesselator = (): Tess =>
+  new PolygonTesselator({ preproject: VIEWPORT.projectFlat.bind(VIEWPORT), fp64: true, IndexType: Uint32Array })
+
+/** Run `SolidPolygonLayer.updateGeometry` — the real one — on `layer` with a fresh tesselator. */
+function tesselate(layer: Layer): Tess {
+  const t = newTesselator()
+  const internals = layer as unknown as {
+    context: unknown
+    state: Record<string, unknown>
+    setState(s: Record<string, unknown>): void
+    updateGeometry(p: unknown): void
+  }
+  internals.context = { viewport: VIEWPORT }
+  internals.state = { polygonTesselator: t }
+  internals.setState = (s) => Object.assign(internals.state, s)
+  internals.updateGeometry({ props: layer.props, oldProps: {}, changeFlags: { dataChanged: true } })
+  return t
+}
+
+/** The external buffers a tesselator was handed (a protected field in deck's typings). */
+const buffersOf = (t: Tess) =>
+  (t as unknown as { buffers: Record<string, { value: Float64Array | Uint32Array; size: number }> }).buffers
+const got = (t: Tess, name: 'indices' | 'positions' | 'vertexValid') => t.get(name) as Float64Array | Uint32Array | Uint16Array
+
+/** Two tesselators drew the same vertices, triangles and side-wall mask. */
+function expectSameGeometry(ours: Tess, theirs: Tess) {
+  const nV = theirs.instanceCount
+  expect(ours.instanceCount).toBe(nV)
+  expect(Array.from(ours.vertexStarts)).toEqual(Array.from(theirs.vertexStarts))
+  expect(ours.vertexCount).toBe(theirs.vertexCount)
+  expect(Array.from(buffersOf(ours).indices.value)).toEqual(Array.from(got(theirs, 'indices')))
+  const pos = got(theirs, 'positions')
+  const xy = buffersOf(ours).vertexPositions
+  expect(xy.size).toBe(2)
+  const theirsXY = Array.from({ length: 2 * nV }, (_, i) => pos[3 * (i >> 1) + (i & 1)])
+  expect(Array.from(xy.value)).toEqual(theirsXY)
+  for (let v = 0; v < nV; v++) expect(pos[3 * v + 2]).toBe(0)
+  expect(Array.from(got(ours, 'vertexValid').subarray(0, nV))).toEqual(Array.from(got(theirs, 'vertexValid').subarray(0, nV)))
+}
+
+/** JS objects reachable from `root`; a typed array counts as one. */
+function countObjects(root: unknown): number {
+  const seen = new Set<object>()
+  const stack = [root]
+  while (stack.length) {
+    const o = stack.pop()
+    if (o === null || typeof o !== 'object' || seen.has(o)) continue
+    seen.add(o)
+    if (ArrayBuffer.isView(o)) continue
+    for (const v of Object.values(o)) stack.push(v)
+  }
+  return seen.size
 }
 
 describe('population layer', () => {
@@ -98,24 +164,23 @@ describe('population layer', () => {
   const make = (cache: BoundaryCache, idx: Uint32Array | null = indices, setHover = vi.fn()) =>
     buildPopulationLayer(data, idx, 'mid:3:9:2.50|9', true, 4000, 120_000, setHover, cache)
 
-  it('is the PolygonLayer H3HexagonLayer renders on a GlobeView, with the same props', () => {
+  it('is the SolidPolygonLayer the H3HexagonLayer tree drew the columns with, with the same props', () => {
     const mine = make(new BoundaryCache(1024))
-    const { usesPolygonPath, sublayer } = stockSublayer(mine, data, indices)
+    const { usesPolygonPath, subs, fill } = stockTree(mine, data, indices)
     expect(usesPolygonPath).toBe(true) // 'auto' on a GlobeView is always the per-cell path
-    expect(mine).toBeInstanceOf(PolygonLayer)
-    expect(sublayer.constructor).toBe(mine.constructor)
+    expect(subs.map((l) => l.id)).toEqual(['population-hexagon-cell-hifi-fill']) // extruded: no stroke
+    expect(mine).toBeInstanceOf(SolidPolygonLayer)
+    expect(fill.constructor).toBe(mine.constructor)
 
-    const theirs = sublayer.props as unknown as Props
+    const theirs = fill.props as unknown as Props
     const ours = mine.props as unknown as Props
-    // Every prop the PolygonLayer reads, defaults included — except the ones that are
-    // meant to differ: the id (one level up now), the boundary accessor (cached), its
-    // trigger (same key, one level less wrapped), hover (was on the parent layer), and
-    // `coverage`, an H3 prop that `_getForwardProps` passes along but nothing in
-    // PolygonLayer or its sublayers reads — its effect lives inside `h3ToPolygon`, and at
-    // the default 1 the geometry test below already covers it. `getPolygonOffset` differs
-    // on purpose (it compensates for the missing wrapper level); its effective value is
-    // pinned by the depth-bias test below.
-    const SKIP = new Set(['id', 'getPolygon', 'updateTriggers', 'onHover', 'coverage', 'getPolygonOffset'])
+    // Every prop the SolidPolygonLayer reads, defaults included — except the ones that are
+    // meant to differ: the id (two levels up now), the data and the boundary accessor (binary
+    // geometry instead of a per-cell `getPolygon`; the geometry tests below hold it to the
+    // stock tesselation), the triggers (same keys, unwrapped), hover (was on the top layer).
+    // `getPolygonOffset` differs on purpose (it compensates for the missing wrapper levels);
+    // its effective value is pinned by the depth-bias test below.
+    const SKIP = new Set(['id', 'data', 'getPolygon', 'updateTriggers', 'onHover', 'getPolygonOffset'])
     const keys = new Set<string>()
     for (let o: object | null = theirs; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
       for (const k of Object.keys(o)) keys.add(k)
@@ -131,46 +196,43 @@ describe('population layer', () => {
       getFillColor: 'mid:3:9:2.50|9',
     })
     // Same trigger semantics: both change exactly when the cull/style key does.
-    expect(theirs.updateTriggers.getPolygon).toEqual({ getHexagon: 'mid:3:9:2.50|9', coverage: 1 })
+    expect(theirs.updateTriggers).toMatchObject({
+      getPolygon: { getHexagon: 'mid:3:9:2.50|9', coverage: 1 },
+      getElevation: 'mid:3:9:2.50|9',
+      getFillColor: 'mid:3:9:2.50|9',
+    })
   })
 
-  it('hands the tesselator the same cells, vertices and order, cache cold and warm', () => {
+  it('draws the geometry the stock tree tesselated, culled and whole, cache cold and warm', () => {
     const cache = new BoundaryCache(1024)
-    const mine = make(cache)
-    const { sublayer } = stockSublayer(mine, data, indices)
-    const theirs = (sublayer.props as unknown as Props).getPolygon as Accessor
-    const ours = (mine.props as unknown as Props).getPolygon as Accessor
-    const want = Array.from({ length: indices.length }, (_, r) =>
-      Array.from(theirs(null, { index: r }) as Float64Array),
-    )
-    // Two passes per rebuild, as the tesselator makes them: cold, then all hits.
-    for (const pass of ['cold', 'warm']) {
-      const got = Array.from({ length: indices.length }, (_, r) => ours(null, { index: r }))
-      expect([pass, got]).toEqual([pass, want])
+    for (const idx of [indices, null, indices.slice().reverse()]) {
+      const mine = make(cache, idx)
+      const { fill } = stockTree(mine, data, idx)
+      // deck's real updateGeometry on both: ours takes the binary path, theirs the accessor.
+      const ours = tesselate(mine)
+      const theirs = tesselate(fill)
+      expectSameGeometry(ours, theirs)
+      // Ours never read a polygon: deck takes the positions as the vertex attribute itself.
+      const container = mine.props.data as DataContainer
+      expect(buffersOf(ours).vertexPositions).toBe(container.attributes.getPolygon)
     }
-    expect(cache.misses).toBe(new Set(indices).size)
-    expect(cache.hits).toBe(2 * indices.length - cache.misses)
-    // A re-cull with the warm cache, over the whole tier: still identical.
-    const whole = make(cache, null)
-    const { sublayer: wholeStock } = stockSublayer(whole, data, null)
-    const w = (whole.props as unknown as Props).getPolygon as Accessor
-    const s = (wholeStock.props as unknown as Props).getPolygon as Accessor
-    for (let r = 0; r < data.h3.length; r++) {
-      expect(w(null, { index: r })).toEqual(Array.from(s(null, { index: r }) as Float64Array))
-    }
+    // One boundary per distinct cell was computed; every other lookup was a hit.
+    expect(cache.misses).toBe(data.h3.length)
+  })
+
+  it('keeps no per-cell JS object: a container is a fixed handful of objects at any size', () => {
+    const cache = new BoundaryCache(1024)
+    const small = make(cache, indices.subarray(0, 10)).props.data
+    const culled = make(cache, indices).props.data
+    const whole = make(cache, null).props.data
+    expect(countObjects(culled)).toBe(countObjects(small))
+    expect(countObjects(whole)).toBe(countObjects(small))
+    expect(countObjects(whole)).toBeLessThanOrEqual(8)
   })
 
   it('keeps the depth bias the H3HexagonLayer tree gave the column fill', () => {
-    /** Render a composite's sublayers the way the LayerManager would, parent linked. */
-    const children = (parent: Layer): Layer[] => {
-      const internals = parent as unknown as { state: unknown; renderLayers(): unknown }
-      internals.state = { paths: [{}], pathsDiff: null } // PolygonLayer renders 'fill' iff paths
-      const subs = [internals.renderLayers()].flat(Infinity).filter(Boolean) as Layer[]
-      for (const sub of subs) (sub as unknown as { parent: Layer }).parent = parent
-      return subs
-    }
-    /** The fill's [layerIndex, polygon offset] in a flattened tree, as the draw pass resolves them. */
-    const fillOffset = (tree: Layer[]): [number, number[]] => {
+    /** The drawing layer's [layerIndex, polygon offset] in a flattened tree, as the draw pass resolves them. */
+    const fillOffset = (tree: Layer[], drawn: Layer): [number, number[]] => {
       // The globe's earlier layers: sphere, land (composite), land fill + stroke.
       const land = { id: 'earth-land', parent: null, props: {} }
       const prefix = [
@@ -183,20 +245,18 @@ describe('population layer', () => {
       let index = -1
       // In a draw pass every visible layer counts as drawn, composites included.
       for (const layer of [...prefix, ...tree]) index = resolve(layer, true)
-      const fill = tree[tree.length - 1]
-      expect(fill.id.endsWith('-fill')).toBe(true)
-      const offset = (fill.props as unknown as { getPolygonOffset(u: { layerIndex: number }): number[] })
+      expect(tree[tree.length - 1]).toBe(drawn)
+      const offset = (drawn.props as unknown as { getPolygonOffset(u: { layerIndex: number }): number[] })
         .getPolygonOffset({ layerIndex: index })
       return [index, offset]
     }
 
     const mine = make(new BoundaryCache(16))
-    const { wrapper, sublayer: hifi } = stockSublayer(mine, data, indices)
-    ;(hifi as unknown as { parent: Layer }).parent = wrapper
-    const [oldIndex, oldOffset] = fillOffset([wrapper, hifi, ...children(hifi)])
-    const [newIndex, newOffset] = fillOffset([mine, ...children(mine)])
-    // One wrapper level fewer → the fill's index is exactly one lower …
-    expect(newIndex).toBe(oldIndex - 1)
+    const { wrapper, hifi, fill } = stockTree(mine, data, indices)
+    const [oldIndex, oldOffset] = fillOffset([wrapper, hifi, fill], fill)
+    const [newIndex, newOffset] = fillOffset([mine], mine)
+    // Two composite levels fewer → the drawing layer's index is exactly two lower …
+    expect(newIndex).toBe(oldIndex - 2)
     // … and the compensated offset is exactly what the old tree produced.
     expect(newOffset).toEqual(oldOffset)
     expect(oldOffset).toEqual([0, -oldIndex * 100]) // deck's default, under the wrapper
@@ -205,6 +265,20 @@ describe('population layer', () => {
   it('reports the hovered cell through the cull indices', () => {
     const setHover = vi.fn()
     const mine = make(new BoundaryCache(16), indices, setHover)
+    // What deck encodes in the picking colours: SolidPolygonLayer's accessor encodes
+    // `object.__source.index` if the row has one, else the iteration index. The old fill's
+    // rows were `_getPaths` rows whose `__source.index` was the render index; ours iterate
+    // as `null` objects at the render index. Same index either way, and `getPickingInfo`
+    // leaves it as decoded (it remaps only when `data[0].__source` exists).
+    const container = mine.props.data as DataContainer & Record<number, unknown>
+    const { iterable, objectInfo } = createIterable(container)
+    const seen: [unknown, number][] = []
+    for (const object of iterable) {
+      objectInfo.index++
+      seen.push([object, objectInfo.index])
+    }
+    expect(seen).toEqual(Array.from({ length: indices.length }, (_, k) => [undefined, k]))
+    expect(container[0]).toBeUndefined()
     const onHover = (mine.props as unknown as Props).onHover as (info: { index: number }) => void
     onHover({ index: 5 })
     expect(setHover).toHaveBeenLastCalledWith(
@@ -217,47 +291,36 @@ describe('population layer', () => {
 
 /**
  * What deck.gl does with each new population layer instance, minus the GPU: its own prop
- * diff (`diffProps`), then the real `PolygonLayer.updateState` (→ `_getPaths`) and, on the
- * fill sublayer it renders, the real `SolidPolygonLayer.updateGeometry` (→ the
- * `PolygonTesselator`). Those are every place `getPolygon` is called on an update, so a
- * spy on the boundary cache counts exactly the boundary work a frame pays.
+ * diff (`diffProps`), then the real `SolidPolygonLayer.updateGeometry` (→ the
+ * `PolygonTesselator`, whose runs are counted). The boundaries are read when the layer is
+ * built — once per (tier, cull) container — so a spy on the boundary cache counts exactly
+ * the boundary work a frame pays.
  */
 function deckUpdater(viewport: InstanceType<typeof GlobeViewport>) {
   type Internals = {
     props: Record<string, unknown>
     state: Record<string, unknown>
     context: unknown
-    renderLayers(): unknown
-    updateState(p: unknown): void
+    setState(s: Record<string, unknown>): void
     updateGeometry(p: unknown): void
   }
   let prev: Internals | null = null
-  let prevFill: Internals | null = null
-  return (layer: Layer) => {
-    const top = layer as unknown as Internals
-    top.context = { viewport }
-    top.state = prev ? prev.state : {} // `_transferState`: the state moves to the new instance
-    const flags = diffProps(top.props, prev ? prev.props : null)
-    top.updateState({ props: top.props, oldProps: prev?.props ?? {}, changeFlags: flags, context: top.context })
-    const fill = ([top.renderLayers()].flat(Infinity) as (Internals & { id: string })[]).find((l) =>
-      Boolean(l) && l.id.endsWith('-fill'),
-    )!
-    fill.context = { viewport }
-    fill.state = prevFill
-      ? prevFill.state
-      : {
-          polygonTesselator: new PolygonTesselator({
-            preproject: viewport.projectFlat.bind(viewport),
-            fp64: false,
-            IndexType: Uint32Array,
-          }),
-        }
-    const fillFlags = diffProps(fill.props, prevFill ? prevFill.props : null)
-    fill.updateGeometry({ props: fill.props, oldProps: prevFill?.props ?? {}, changeFlags: fillFlags })
-    prev = top
-    prevFill = fill
-    return { flags, fillFlags }
-  }
+  const tesselator = new PolygonTesselator({ preproject: viewport.projectFlat.bind(viewport), fp64: true, IndexType: Uint32Array })
+  const runs = vi.spyOn(tesselator, 'updateGeometry')
+  return Object.assign(
+    (layer: Layer) => {
+      const top = layer as unknown as Internals
+      top.context = { viewport }
+      // `_transferState`: the state moves to the new instance.
+      top.state = prev ? prev.state : { polygonTesselator: tesselator }
+      top.setState = (st) => Object.assign(top.state, st)
+      const flags = diffProps(top.props, prev ? prev.props : null)
+      top.updateGeometry({ props: top.props, oldProps: prev?.props ?? {}, changeFlags: flags })
+      prev = top
+      return { flags }
+    },
+    { runs },
+  )
 }
 
 describe('population layer updates (deck.gl prop diff)', () => {
@@ -329,30 +392,37 @@ describe('population layer updates (deck.gl prop diff)', () => {
     expect(setHover).toHaveBeenLastCalledWith(expect.objectContaining({ h3: data.h3.at(cullA.indices[7]) }))
   })
 
-  it('(d) a 30-frame zoom inside one cull key fetches no boundary after the first build', () => {
+  it('(d) a 30-frame zoom inside one cull key reads no boundary and re-tesselates nothing after the first build', () => {
     const viewport = new GlobeViewport({ width: 1280, height: 800, longitude: 77, latitude: 28, zoom: 3 })
     for (const cull of [cullA, { key: 'mid:all', indices: null }]) {
+      // A tier object no earlier test built a container for (containers are per tier object).
+      const lod: LodData = { ...data }
       const cache = new BoundaryCache(1024)
+      const ring = vi.spyOn(cache, 'writeRing')
       const polygon = vi.spyOn(cache, 'polygon')
       const update = deckUpdater(viewport)
       const cells = cull.indices ? cull.indices.length : data.h3.length
-      const first = update(build(data, cull, { zoom: 2.9, cache }))
+      const first = update(build(lod, cull, { zoom: 2.9, cache }))
       expect(first.flags.dataChanged).toBeTruthy()
-      expect(polygon).toHaveBeenCalledTimes(3 * cells) // `_getPaths` + the tesselator's two passes
+      expect(update.runs).toHaveBeenCalledTimes(1)
+      expect(ring).toHaveBeenCalledTimes(cells) // once per cell, when the container is built
+      expect(polygon).toHaveBeenCalledTimes(cells) // … each a miss in a fresh cache
+      ring.mockClear()
       polygon.mockClear()
       for (let f = 1; f <= 30; f++) {
         const zoom = 2.9 + (0.2 * f) / 30 // inside the key's ±0.125 zoom bucket
-        const { flags, fillFlags } = update(build(data, cull, { zoom, pickable: f % 7 !== 0, cache }))
-        expect([f, flags.dataChanged, fillFlags.dataChanged]).toEqual([f, false, false])
-        expect([f, triggersHit(flags), triggersHit(fillFlags)]).toEqual([f, [], []])
+        const { flags } = update(build(lod, cull, { zoom, pickable: f % 7 !== 0, cache }))
+        expect([f, flags.dataChanged, triggersHit(flags)]).toEqual([f, false, []])
       }
-      // Before the stable container: 30 × 3 × cells (13,500 for the culled 150).
+      expect(ring).toHaveBeenCalledTimes(0)
       expect(polygon).toHaveBeenCalledTimes(0)
+      expect(update.runs).toHaveBeenCalledTimes(1)
       if (cull.indices) {
         // The next re-cull through the same updater is a full geometry update again.
-        const recut = update(build(data, cullB, { zoom: 3.1, cache }))
+        const recut = update(build(lod, cullB, { zoom: 3.1, cache }))
         expect(recut.flags.dataChanged).toBeTruthy()
-        expect(polygon).toHaveBeenCalledTimes(3 * cullB.indices.length)
+        expect(ring).toHaveBeenCalledTimes(cullB.indices.length)
+        expect(update.runs).toHaveBeenCalledTimes(2)
       }
     }
   })
