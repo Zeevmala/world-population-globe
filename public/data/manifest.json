@@ -17,7 +17,7 @@
       "maxPopulation": 22732636.0,
       "maxDensity": 11050.82,
       "sumPopulation": 8031924025.0,
-      "bytes": 1189500
+      "bytes": 1189303
     },
     {
       "lod": "r5",
@@ -43,7 +43,7 @@
       "maxPopulation": 1949226.0,
       "maxDensity": 46158.94,
       "sumPopulation": 8031924024.0,
-      "bytes": 31277924
+      "bytes": 31212977
     },
     {
       "lod": "r7",

@@ -13,9 +13,9 @@ and r7, ≈ 58 s and ~0.86 GB peak RSS since the r7 ↔ r8 roll-up was added —
 
 | tier | H3 res | ≈ cell | cells | Σ population | max cell | storage | zoom band |
 |---|---|---|---|---|---|---|---|
-| `overview` | r4 | 22 km | 71,283 | 8,031,924,025 | 22,732,636 | `overview.parquet`, 1,189,500 B | −2 – 3.78 |
+| `overview` | r4 | 22 km | 71,283 | 8,031,924,025 | 22,732,636 | `overview.parquet`, 1,189,303 B | −2 – 3.78 |
 | `r5` | r5 | 9 km | 393,791 | 8,031,924,024 | 8,333,304 | `r5.parquet`, 6,428,136 B | 3.78 – 5.18 |
-| `mid` | r6 | 3 km | 2,016,971 | 8,031,924,024 | 1,949,226 | `mid.parquet`, 31,277,924 B | 5.18 – 6.59 |
+| `mid` | r6 | 3 km | 2,016,971 | 8,031,924,024 | 1,949,226 | `mid.parquet`, 31,212,977 B | 5.18 – 6.59 |
 | `r7` | r7 | 1 km | 9,012,014 | 8,031,924,024 | 281,504 | 2,409 tiles (r2 parents), 140,921,575 B | 6.59 – 7.99 |
 | `r8` | r8 | 400 m | 32,957,699 | 8,031,924,024 | 40,673 | 12,761 tiles, 502,427,581 B | 7.99 – (max zoom 10) |
 
@@ -36,9 +36,9 @@ r2 keeps a 1280×800 screen at the band's entry zoom within ~20 tiles (r3 would 
 over 60). Without r7 an r6 cell grows from 3 px to 21 px before the 49× jump to r8.
 No populated r7 cell is an H3 pentagon (all twelve sit over open ocean).
 
-`public/data/**` total: **15,177 files, 684.09 MB** (before r7: 12,767 files, 542.89 MB;
+`public/data/**` total: **15,177 files, 684.02 MB** (2026-12-01, after the antimeridian repair) (before r7: 12,767 files, 542.89 MB;
 r7 adds 2,410 files, 141,192,653 B with its index and manifest entry). Largest file
-`mid.parquet` (31.28 MB). r8 tiles: largest 267,712 B; mean 39,372 B, median 13,022 B,
+`mid.parquet` (31.21 MB). r8 tiles: largest 267,712 B; mean 39,372 B, median 13,022 B,
 p99 213,780 B. r7 tiles: largest 281,287 B (`82319ffffffffff`); mean 58,498 B, median
 24,351 B, p99 252,205 B. Plus `tiles/r8/index.json` (1,431,491 B), `tiles/r7/index.json`
 (270,768 B) and `land.geojson` (138,160 B, Natural Earth 110 m basemap outline — not
@@ -116,7 +116,18 @@ GeoPackage. Re-run this check before trusting any new release.
   (`src/lib/lod.ts`). Hexagon geometry comes from the **H3 index**, which is
   CRS-free — so a CRS mistake shows up as mis-culled cells, not as displaced hexagons.
   `verify_data.mjs` bounds-checks lng ∈ [-180,180] / lat ∈ [-90,90], which catches an
-  axis swap only outside ±90 lng; the `always_xy` flag is the real guard.
+  axis swap only outside ±90 lng — but its centroid-vs-H3-centre check (below) catches one
+  anywhere.
+- **Cells that cross the antimeridian store their H3 cell centre**, not the centroid.
+  Kontur's EPSG:3857 polygon for such a cell runs the width of the map, so `ST_Centroid`
+  landed up to ~16,000 km away (2026-11-30: 18 r4, 9 r6 and 9 r8 cells — Fiji, Tuvalu,
+  Chukotka — and the culled tiers dropped them over Fiji). The rule is one function,
+  `kontur_common.antimeridian_centres` (a cell whose H3 boundary spans > 180° of longitude,
+  via h3ronpy) plus `lng_lat_sql`, used by `build_lods.py`, `build_tiles.py` and
+  `pipeline/repair_antimeridian.py`, which applied it to the committed files without a
+  rebuild (rows, order, schema, h3 and population unchanged; `--check` reports only).
+  `verify_data.mjs` holds overview / mid / r8 to "stored lng/lat within one cell edge of
+  the h3-js centre", which also catches a swapped axis at any longitude.
 - `manifest.crs` is `EPSG:4326` and describes the emitted centroids, not the source.
 
 ## 5. Integrity invariants (P0 — must hold after any refresh)

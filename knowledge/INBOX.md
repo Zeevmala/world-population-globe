@@ -405,6 +405,37 @@ agent flagged the same thing it is listed once with all of them named.
   construction) — evidence: `scripts/eval/measures/data.mjs`
   suggest: measure the hover path (`buildPopulationLayer`'s `onHover`) or retire it.
 
+### 2026-12-01 · tick 23 · Antimeridian centroids — every tier's lng/lat gated against its H3 cell
+
+- [stale] (maker, checker) `knowledge/verification-limits.md`, "`verify:data`'s bounds check
+  does not catch a swapped lng/lat axis inside ±90° longitude … check: none" — now covered:
+  every overview / mid cell, the r8 cells of the 234 tiles reaching |lng| > 169° plus every
+  16th elsewhere, and r5 / r7 (1e-4°) are held to their h3-js centre; a systematic swap is
+  caught at any longitude except near lat ≈ lng — evidence: `node scripts/verify_data.mjs
+  --public=<a copy of HEAD's data>` → 3 FAILs (18 / 9 / 9)
+  suggest: retitle the entry to the remaining gap (r8 is strided; the eval's
+  `data.centroid_off_edge` is the all-cell scan) with `check: verify_data.mjs "stored
+  lng/lat within one cell edge of its H3 centre"`.
+- [wrong] (maker, checker) the item's cull example — `849a5d1ffffffff` is r4 at −9.21°, and
+  the overview (71 k ≤ the 120 k cap) is never culled (`cullForView` returns `indices:
+  null`), so r4 columns were never dropped; the cull drops misplaced cells only in mid and
+  in tiled sets — evidence: `src/lib/lod.ts` `cullForView`; `scripts/antimeridian.test.mjs`
+  suggest: tie a cull claim to a tier above the cap, e.g. `869b436f7ffffff`.
+- [wrong] (maker) the tick brief's "the committed files were written by DuckDB v2.0.0" — the
+  Kontur-sourced tiers say v1.5.3; only r5 / r7 say v2.0.0 — evidence: `SELECT created_by
+  FROM parquet_file_metadata(...)` on HEAD's files.
+- [missing] (maker) DuckDB 2.x `COPY (SELECT … FROM read_parquet(…)) TO … (FORMAT PARQUET)`
+  writes columns REQUIRED when the statistics show no NULLs; every committed tier declares
+  them OPTIONAL — go through an Arrow table to keep the schema, as `build_parents.py` and
+  `repair_antimeridian.py` do — evidence: `parquet_schema` of such a COPY.
+- [missing] (checker) a LEFT JOIN in a DuckDB COPY does not preserve insertion order (a
+  plain scan does), so a lookup join in the builds makes rebuild bytes non-reproducible —
+  evidence: the checker's scratch `order.py` (plain True, joined False, 3/3)
+  suggest: an ORDER BY on a scan row number in `build_lods.py` / `build_tiles.py`; record
+  it in `docs/data.md`.
+- [stale] (maker) the eval's level-up line for `data.centroid_off_edge` still says to derive
+  centroids from the H3 index now that the value is 0.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

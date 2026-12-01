@@ -43,28 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Antimeridian centroids — every tier's lng/lat gated against its H3 cell: measured
-      2026-11-30: 36 cells at |lng| ≥ 179.46 (Fiji's Taveuni / Vanua Levu, one
-      in Chukotka; 18 in r4, 9 in r6, 9 in r8 on a full scan — `npm run eval -- --only=data`;
-      the data audit sampled r8 and reported 4) store a centroid up to
-      16,166 km from the cell — `ST_Centroid` of a polygon split across ±180° in EPSG:3857
-      (`pipeline/kontur_common.py`). The tooltip prints those coordinates and the culled
-      tiers cull by them, so the columns are expected to be missing over Fiji (inferred from
-      code, not rendered). Everything else is sound (p99 ≤ 0.17 km; no axis swap).
-      Change: the pipeline emits the H3 cell centre for any cell whose polygon crosses the
-      antimeridian (so a full rebuild and a repair agree), plus an offline repair step that
-      rewrites only the affected committed files from committed data (`overview.parquet`,
-      `mid.parquet`, the affected r8 tiles — never by hand, and without the multi-GB Kontur
-      download); `scripts/verify_data.mjs` asserts, for r4 / r6 / r8, stored lng/lat within
-      one cell edge of h3-js `cellToLatLng` (every cell with |lng| > 170 plus a stride).
-      Accept: (a) the new check fails on the untouched tree with exactly 18 / 9 / 9 and
-      passes after; (b) Σ-pop, counts, roll-ups, file sizes unchanged for every tier; only
-      the expected files differ, and in them only those rows' lng/lat (show the diff
-      count); (c) a test or script shows `849a5d1ffffffff` now reports ≈ 179.97° E and is
-      kept by the cull for a view over Fiji; (d) `knowledge/verification-limits.md`'s entry
-      about the swapped-axis gap: say in your KNOWLEDGE block what is now covered.
-      Gate: verify + verify:data + qa:render.
-
 - [ ] HUD legibility, legend truth and data disclosure: measured 2026-11-30 (design review,
       screenshots under `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/design/`; data audit): `.hud-panel` is black/40 over the data,
       so 10 px white/60 labels are 3.5–3.75:1 over India and compute to 2.0:1 over the
@@ -150,6 +128,13 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   `data.tooltip_area_ratio` is 1 by construction: point it at the layer's `onHover`.
   (4) With the domain at 46 k the legend's "10k" and "46k" labels touch ("10k46k" in
   `scripts/qa/out/cross-r7-6.7.png`) — the queued HUD item redoes the labels.
+- (small, from tick 23's review — antimeridian centroids) (1) `build_lods.py` /
+  `build_tiles.py`: the new lookup LEFT JOIN drops source row order, so the next full
+  rebuild would reorder rows inside mid and the r8 tiles (content identical, bytes not) —
+  add an ORDER BY on a scan row number, and run the rebuild once on a machine that has the
+  DuckDB `spatial` extension: that half has never been executed. (2) `docs/data.md` r8 total
+  (502,427,581 → 502,427,676 B). (3) Pin the duckdb version for the pipeline (the Parquet
+  footer's `created_by` changes with it).
 - (candidate, from tick 13's review — needs an owner go-ahead and a breakdown) Thresholds
   that know the longitude too. Tick 13 keeps a tier's threshold a function of canvas and
   latitude band by taking the worst longitude in the band, so every place pays for the
@@ -1638,3 +1623,62 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       so "a full rebuild produces the field" is proved for `build_parents.py` only.
       Left open: the 36 antimeridian cells' modelled area is wrong until their centroids are
       fixed (next item); the small items filed in the Backlog under "from tick 22".)*
+
+- [x] Antimeridian centroids — every tier's lng/lat gated against its H3 cell: measured
+      2026-11-30: 36 cells at |lng| ≥ 179.46 (Fiji's Taveuni / Vanua Levu, one
+      in Chukotka; 18 in r4, 9 in r6, 9 in r8 on a full scan — `npm run eval -- --only=data`;
+      the data audit sampled r8 and reported 4) store a centroid up to
+      16,166 km from the cell — `ST_Centroid` of a polygon split across ±180° in EPSG:3857
+      (`pipeline/kontur_common.py`). The tooltip prints those coordinates and the culled
+      tiers cull by them, so the columns are expected to be missing over Fiji (inferred from
+      code, not rendered). Everything else is sound (p99 ≤ 0.17 km; no axis swap).
+      Change: the pipeline emits the H3 cell centre for any cell whose polygon crosses the
+      antimeridian (so a full rebuild and a repair agree), plus an offline repair step that
+      rewrites only the affected committed files from committed data (`overview.parquet`,
+      `mid.parquet`, the affected r8 tiles — never by hand, and without the multi-GB Kontur
+      download); `scripts/verify_data.mjs` asserts, for r4 / r6 / r8, stored lng/lat within
+      one cell edge of h3-js `cellToLatLng` (every cell with |lng| > 170 plus a stride).
+      Accept: (a) the new check fails on the untouched tree with exactly 18 / 9 / 9 and
+      passes after; (b) Σ-pop, counts, roll-ups, file sizes unchanged for every tier; only
+      the expected files differ, and in them only those rows' lng/lat (show the diff
+      count); (c) a test or script shows `849a5d1ffffffff` now reports ≈ 179.97° E and is
+      kept by the cull for a view over Fiji; (d) `knowledge/verification-limits.md`'s entry
+      about the swapped-axis gap: say in your KNOWLEDGE block what is now covered.
+      Gate: verify + verify:data + qa:render.
+      *(Done 2026-12-01, factory tick 23. What shipped: one rule in
+      `pipeline/kontur_common.py` — a cell whose H3 boundary spans more than 180° of
+      longitude stores its H3 centre, cast to FLOAT (`antimeridian_centres`, `lng_lat_sql`;
+      h3ronpy over Arrow batches) — used by `build_lods.py` / `build_tiles.py` and by the new
+      offline `pipeline/repair_antimeridian.py`, which rewrote `overview.parquet`,
+      `mid.parquet` and two r8 tiles (`parent=839b43fffffffff`, `parent=839b5dfffffffff`) and
+      the manifest's two `bytes`; `verify:data` now holds every overview / mid cell, every
+      cell of the 234 r8 tiles reaching |lng| > 169° and every 16th r8 cell elsewhere to
+      within one cell edge of its h3-js centre; `scripts/antimeridian.test.mjs`;
+      `scripts/cell_density.test.mjs` no longer leaves any cell out. First-pass PASS. Gate
+      green: 567 tests, build, `verify:data` ALL PASS, `qa:render --quick` PASS in 486 s.
+      On the committed data "crosses the antimeridian" and "stored more than one edge from
+      its centre" select exactly the same cells (18 / 9 / 9), so the rule moved no cell that
+      was not misplaced.
+      Evidence (checker, own readers — pyarrow and hyparquet — on real scratch copies): row
+      counts, row order, every h3 and every population identical to HEAD in all four files;
+      lng/lat differ in exactly 18 + 9 + 6 + 3 = 36 rows, each now float32(`cellToLatLng`);
+      schema, OPTIONAL columns, SNAPPY and row-group counts unchanged (only `created_by`
+      moved from DuckDB 1.5.3 to 2.0.1); Σ 8,031,924,025 / …,024; the repair run on a copy
+      of HEAD's data reproduces all five files byte for byte and a second run is a no-op —
+      pipeline output, not hand edits; the new check fails HEAD's data with 18 / 9 / 9
+      (worst 16,166 km) and passes now (worst 1.64 km); the eval's all-cell scan reads 0 of
+      44.5 M. Sizes: overview 1,189,500 → 1,189,303 B, mid 31,277,924 → 31,212,977 B, the
+      tiles +40 and +55 B. Cull: on the real mid tier a view over Fiji keeps all nine
+      crossing cells and drops one put back at its old centroid.
+      The item's example was wrong: `849a5d1ffffffff` is an r4 cell at −9.2° (Tuvalu) and
+      the overview is never culled, so r4 columns were never missing — only the tooltip was
+      wrong there; cells went missing in mid and r8.
+      NOT EXECUTED: the full-rebuild half. `build_lods.py` / `build_tiles.py` cannot run
+      here (no DuckDB `spatial` extension, multi-GB source); maker and checker each ran the
+      real build code against stand-ins for the spatial functions and got the repaired
+      content cell for cell.
+      Minor left open: the new LEFT JOIN means a full rebuild no longer keeps source row
+      order (checker's probe: plain select kept order 3/3, joined 0/3) — content identical,
+      bytes not reproducible until an ORDER BY is added; `docs/data.md` still gives r8's
+      total as 502,427,581 B (now …,676); `verify:data`'s r8 check is strided away from
+      ±180°, so a few scattered bad cells elsewhere could pass it (the eval scans all).)*

@@ -26,6 +26,7 @@ from pathlib import Path
 import duckdb
 
 from kontur_common import (
+    ANTIMERIDIAN_VIEW,
     ATTRIBUTION,
     CACHE,
     DATA_DATE,
@@ -33,10 +34,12 @@ from kontur_common import (
     OUT,
     ROOT,
     S3,
+    antimeridian_centres,
     centroid_4326,
     decompress,
     detect_columns,
     download,
+    lng_lat_sql,
     log,
 )
 from tiers import TIER_BY_LOD, apply_bands, bands
@@ -88,13 +91,25 @@ def build_tier(con: duckdb.DuckDBPyConnection, tier: Tier) -> dict:
     src = tier.gpkg_path.as_posix()
     OUT.mkdir(parents=True, exist_ok=True)
 
+    where = f'WHERE src."{pop_col}" IS NOT NULL AND src."{pop_col}" > 0'
+    h3_expr = f'CAST(src."{h3_col}" AS VARCHAR)'
+    # Cells whose polygon crosses ±180° get their H3 centre, not the split polygon's
+    # centroid (kontur_common.antimeridian_centres — the repair step's rule too).
+    con.register(
+        ANTIMERIDIAN_VIEW,
+        antimeridian_centres(
+            con.sql(f"SELECT {h3_expr} AS h3 FROM ST_Read('{src}') AS src {where}").to_arrow_reader(1 << 21)
+        ),
+    )
+    centroid = centroid_4326(geom_col, table="src")
+    join, lng, lat = lng_lat_sql(h3_expr, f"ST_X({centroid})", f"ST_Y({centroid})")
     select = f"""
-        SELECT CAST("{h3_col}" AS VARCHAR)                  AS h3,
-               CAST("{pop_col}" AS FLOAT)                    AS population,
-               CAST(ST_X({centroid_4326(geom_col)}) AS FLOAT) AS lng,
-               CAST(ST_Y({centroid_4326(geom_col)}) AS FLOAT) AS lat
-        FROM ST_Read('{src}')
-        WHERE "{pop_col}" IS NOT NULL AND "{pop_col}" > 0
+        SELECT {h3_expr}                          AS h3,
+               CAST(src."{pop_col}" AS FLOAT)     AS population,
+               {lng}                              AS lng,
+               {lat}                              AS lat
+        FROM ST_Read('{src}') AS src {join}
+        {where}
     """
     con.execute(
         f"COPY ({select}) TO '{tier.out_path.as_posix()}' (FORMAT PARQUET, COMPRESSION SNAPPY)"

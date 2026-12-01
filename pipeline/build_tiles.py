@@ -27,14 +27,17 @@ from pathlib import Path
 import duckdb
 
 from kontur_common import (
+    ANTIMERIDIAN_VIEW,
     CACHE,
     OUT,
     ROOT,
     S3,
+    antimeridian_centres,
     centroid_4326,
     decompress,
     detect_columns,
     download,
+    lng_lat_sql,
     log,
 )
 from tiers import TIER_BY_LOD, apply_bands, bands
@@ -78,18 +81,27 @@ def main() -> int:
         log(TAG, f"r8 populated cells: {total:,}")
         return 0
 
-    parent_expr = (
-        f"h3_h3_to_string(h3_cell_to_parent("
-        f"h3_string_to_h3(CAST(\"{h3_col}\" AS VARCHAR)), {pres}))"
+    h3_expr = f'CAST(src."{h3_col}" AS VARCHAR)'
+    where = f'WHERE src."{pop_col}" IS NOT NULL AND src."{pop_col}" > 0'
+    parent_expr = f"h3_h3_to_string(h3_cell_to_parent(h3_string_to_h3({h3_expr}), {pres}))"
+    # Cells whose polygon crosses ±180° get their H3 centre, not the split polygon's
+    # centroid (kontur_common.antimeridian_centres — the repair step's rule too).
+    con.register(
+        ANTIMERIDIAN_VIEW,
+        antimeridian_centres(
+            con.sql(f"SELECT {h3_expr} AS h3 FROM ST_Read('{src}') AS src {where}").to_arrow_reader(1 << 21)
+        ),
     )
+    centroid = centroid_4326(geom_col, table="src")
+    join, lng, lat = lng_lat_sql(h3_expr, f"ST_X({centroid})", f"ST_Y({centroid})")
     base = f"""
-        SELECT CAST("{h3_col}" AS VARCHAR)                  AS h3,
-               CAST("{pop_col}" AS FLOAT)                    AS population,
-               CAST(ST_X({centroid_4326(geom_col)}) AS FLOAT) AS lng,
-               CAST(ST_Y({centroid_4326(geom_col)}) AS FLOAT) AS lat,
-               {parent_expr}                                 AS parent
-        FROM ST_Read('{src}')
-        WHERE "{pop_col}" IS NOT NULL AND "{pop_col}" > 0
+        SELECT {h3_expr}                          AS h3,
+               CAST(src."{pop_col}" AS FLOAT)     AS population,
+               {lng}                              AS lng,
+               {lat}                              AS lat,
+               {parent_expr}                      AS parent
+        FROM ST_Read('{src}') AS src {join}
+        {where}
     """
 
     if TILES_DIR.exists():

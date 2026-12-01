@@ -6,11 +6,11 @@
  * tests cannot read files (no Node types there), so the real-data half lives here; the
  * synthetic r4–r8 half is `src/lib/cellDensity.test.ts`.
  *
- * Cells whose STORED centroid is more than one cell edge from their H3 centre are left out
- * and counted: the model places a cell by its stored lng/lat (the cull's unit vectors), and
- * 27 cells of these tiers store a centroid on the wrong side of the antimeridian (Fiji,
- * Chukotka — the queued "Antimeridian centroids" item; e.g. 849b5d7ffffffff stored at
- * 21.5° E, its centre at 179.98° E, modelled 23 % off). That item's fix makes this count 0.
+ * The model places a cell by its stored lng/lat (the cull's unit vectors), so every cell's
+ * STORED centroid must also be within one cell edge of its H3 centre — no cell is left out.
+ * Until 2026-12, 27 cells of these tiers stored a centroid on the wrong side of the
+ * antimeridian (Fiji, Chukotka; e.g. 849b5d7ffffffff at 21.5° E, its centre at 179.98° E,
+ * modelled 23 % off) — `pipeline/repair_antimeridian.py`, `scripts/antimeridian.test.mjs`.
  */
 import { readFileSync } from 'node:fs'
 import { cellArea, cellToLatLng, getHexagonEdgeLengthAvg, getPentagons } from 'h3-js'
@@ -26,8 +26,6 @@ import { unitVectors } from '../src/lib/lod.ts'
 const manifest = JSON.parse(readFileSync(new URL('../public/data/manifest.json', import.meta.url), 'utf8'))
 const SAMPLE = 10_000
 const NEAR_VERTEX_DEG = 3
-/** Cells per tier known to store an antimeridian-split centroid (2026-11-30 data audit). */
-const KNOWN_OFF = { overview: 18, r5: 0, mid: 9 }
 
 async function readTier(entry) {
   const b = readFileSync(new URL(`../public/${entry.file}`, import.meta.url))
@@ -85,7 +83,8 @@ describe('the column density on the committed whole tiers', () => {
         if (!ok) off++
         return ok
       }
-      const idx = Uint32Array.from([...pick].filter((i) => data.population[i] > 0 && placed(i)))
+      for (let i = 0; i < n; i++) placed(i)
+      const idx = Uint32Array.from([...pick].filter((i) => data.population[i] > 0))
       const d = cellDensities(data.population, u, h3Words(data.h3.packed), idx, idx.length, cellAreaKm2(entry.h3Res))
       let worst = { err: 0, h3: '' }
       idx.forEach((i, k) => {
@@ -93,9 +92,9 @@ describe('the column density on the committed whole tiers', () => {
         const err = Math.abs(d[k] / exact - 1)
         if (err > worst.err) worst = { err, h3: ids[i] }
       })
-      console.log(`${entry.lod}: ${idx.length} cells (${nearVertex} within ${NEAR_VERTEX_DEG}° of a vertex; ${off} left out, stored centroid off its cell), worst |model ÷ exact − 1| = ${(worst.err * 100).toFixed(3)} % at ${worst.h3}`)
+      console.log(`${entry.lod}: ${idx.length} cells (${nearVertex} within ${NEAR_VERTEX_DEG}° of a vertex; ${off} of ${n} stored off their cell), worst |model ÷ exact − 1| = ${(worst.err * 100).toFixed(3)} % at ${worst.h3}`)
       expect(nearVertex).toBeGreaterThan(0)
-      expect(off).toBeLessThanOrEqual(KNOWN_OFF[entry.lod])
+      expect(off).toBe(0)
       expect(worst.err).toBeLessThan(0.02)
     }, 60_000)
   }

@@ -65,9 +65,82 @@ def detect_columns(con: duckdb.DuckDBPyConnection, gpkg: Path) -> tuple[str, str
     return h3_col, pop_col, geom_col
 
 
-def centroid_4326(geom_col: str) -> str:
+def centroid_4326(geom_col: str, table: str | None = None) -> str:
     """SQL expression: cell centroid reprojected EPSG:3857 -> EPSG:4326 (lng/lat).
 
     Kontur geometry is stored in Web Mercator; always_xy keeps output (lng, lat).
+    Wrong for a cell whose polygon crosses the antimeridian — see
+    :func:`antimeridian_centres`, which :func:`lng_lat_sql` puts in front of it.
     """
-    return f"ST_Transform(ST_Centroid(\"{geom_col}\"), 'EPSG:3857', 'EPSG:4326', always_xy := true)"
+    col = f'{table}."{geom_col}"' if table else f'"{geom_col}"'
+    return f"ST_Transform(ST_Centroid({col}), 'EPSG:3857', 'EPSG:4326', always_xy := true)"
+
+
+#: A cell "crosses the antimeridian" when its H3 boundary's vertex longitudes span more
+#: than this many degrees: no cell is that wide, so the span is the ±180° wrap. (A cell
+#: over a pole would qualify too; its H3 centre is the right answer there as well.)
+ANTIMERIDIAN_SPAN_DEG = 180.0
+#: Name of the DuckDB relation :func:`lng_lat_sql` joins (columns ``h3, lng, lat``).
+ANTIMERIDIAN_VIEW = "antimeridian_centres"
+
+
+def antimeridian_centres(batches) -> "pa.Table":
+    """The cells among ``batches`` whose H3 polygon crosses the antimeridian, with their
+    H3 cell centre: ``(h3 VARCHAR as given, lng DOUBLE, lat DOUBLE)``.
+
+    Kontur's EPSG:3857 polygon for such a cell runs the width of the map, so its
+    ``ST_Centroid`` lands up to ~16,000 km away (2026-11-30: 18 r4, 9 r6 and 9 r8 cells
+    around Fiji, Tuvalu and Chukotka, and exactly those). Its H3 centre is what r5 / r7
+    already store (``build_parents.py``) and what the client's tooltip and cull expect.
+
+    ``batches`` is any iterable of Arrow record batches with an ``h3`` string column (a
+    DuckDB ``to_arrow_reader``). Vectorized: ``h3ronpy`` bounds and centres over each
+    whole batch; only the (few) crossing cells are kept. The full rebuild
+    (``build_lods.py``, ``build_tiles.py``) and the offline repair
+    (``repair_antimeridian.py``) both call this, so they agree cell for cell; the stored
+    FLOAT is ``CAST(<this DOUBLE> AS FLOAT)`` in both (:func:`lng_lat_sql`), as for r5 / r7.
+    """
+    import h3ronpy
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    from h3ronpy.vector import cells_bounds_arrays, cells_to_coordinates
+
+    parts = []
+    for batch in batches:
+        if batch.num_rows == 0:
+            continue
+        ids = batch.column("h3")
+        bounds = cells_bounds_arrays(h3ronpy.cells_parse(ids))
+        span = pc.subtract(pa.array(bounds["maxx"]), pa.array(bounds["minx"]))
+        hit = pc.greater(span, ANTIMERIDIAN_SPAN_DEG)
+        if not pc.any(hit).as_py():
+            continue
+        crossing = ids.filter(hit)
+        centre = cells_to_coordinates(h3ronpy.cells_parse(crossing))
+        parts.append(
+            pa.table(
+                {
+                    "h3": crossing.cast(pa.string()),
+                    "lng": pa.array(centre["lng"], pa.float64()),
+                    "lat": pa.array(centre["lat"], pa.float64()),
+                }
+            )
+        )
+    schema = pa.schema([("h3", pa.string()), ("lng", pa.float64()), ("lat", pa.float64())])
+    return pa.concat_tables(parts) if parts else schema.empty_table()
+
+
+def lng_lat_sql(h3_expr: str, lng_expr: str, lat_expr: str) -> tuple[str, str, str]:
+    """``(join, lng, lat)`` SQL for the published ``lng`` / ``lat`` FLOAT columns: the
+    cell's H3 centre where :data:`ANTIMERIDIAN_VIEW` lists it, else ``lng_expr`` /
+    ``lat_expr``. ``join`` goes after the source in the FROM clause; qualify every
+    source column (the view has ``h3, lng, lat`` too). One rule for the full rebuild
+    and the repair. A join does not keep the source's row order: add an ORDER BY where
+    that matters (the repair does).
+    """
+    join = f"LEFT JOIN {ANTIMERIDIAN_VIEW} am ON am.h3 = {h3_expr}"
+    return (
+        join,
+        f"CAST(COALESCE(am.lng, {lng_expr}) AS FLOAT)",
+        f"CAST(COALESCE(am.lat, {lat_expr}) AS FLOAT)",
+    )
