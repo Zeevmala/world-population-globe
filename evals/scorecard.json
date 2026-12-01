@@ -1,53 +1,47 @@
 {
   "schema": "eval-scorecard/1",
-  "generatedAt": "2026-11-30T21:50:02.221Z",
-  "commit": "2b9a71e8",
+  "generatedAt": "2026-12-01T06:07:06.104Z",
+  "commit": "86f6a82b",
   "dirty": true,
-  "offline": true,
+  "offline": false,
   "categories": {
     "render": {
-      "grade": 35.69,
+      "grade": 68.08,
       "graded": 5,
       "ungraded": []
     },
     "tiling": {
-      "grade": 26.98,
-      "graded": 4,
+      "grade": 94,
+      "graded": 5,
       "ungraded": []
     },
     "data": {
-      "grade": 57.2,
-      "graded": 5,
-      "ungraded": [
-        "data.freshness"
-      ]
+      "grade": 95.48,
+      "graded": 6,
+      "ungraded": []
     },
     "carto": {
-      "grade": 43.67,
-      "graded": 2,
-      "ungraded": [
-        "carto.capture_nonblank"
-      ]
+      "grade": 90,
+      "graded": 3,
+      "ungraded": []
     },
     "ux": {
-      "grade": 35.94,
-      "graded": 4,
-      "ungraded": [
-        "ux.render_gate_errors"
-      ]
+      "grade": 83.04,
+      "graded": 5,
+      "ungraded": []
     },
     "globe": {
-      "grade": 31.67,
+      "grade": 61.33,
       "graded": 3,
       "ungraded": []
     },
     "delivery": {
-      "grade": 73.44,
+      "grade": 72.61,
       "graded": 4,
       "ungraded": []
     },
     "factory": {
-      "grade": 67.03,
+      "grade": 65.85,
       "graded": 5,
       "ungraded": []
     }
@@ -85,10 +79,10 @@
       "targetDisplay": "50 ms",
       "tolerance": 0.75,
       "status": "graded",
-      "value": 81.40437800000655,
-      "display": "81 ms",
-      "score": 61.16,
-      "detail": "median of 7: _getPaths 18.8 + tesselate 47.5 + elevation 2.0 + color 7.0 + picking 1.1 + fp64 split 5.1 ms"
+      "value": 32.69579199998407,
+      "display": "33 ms",
+      "score": 90.18,
+      "detail": "median of 7: binary build 16.4 + tesselate 2.0 + elevation 1.8 + color 6.0 + picking 1.6 + fp64 split 4.8 ms"
     },
     "render.geometry_120k_ms": {
       "id": "render.geometry_120k_ms",
@@ -122,10 +116,10 @@
       "targetDisplay": "100 ms",
       "tolerance": 0.75,
       "status": "graded",
-      "value": 201.79768099998182,
-      "display": "202 ms",
-      "score": 24.55,
-      "detail": "median of 7: _getPaths 36.8 + tesselate 131.8 + elevation 5.0 + color 14.7 + picking 2.0 + fp64 split 11.5 ms"
+      "value": 89.70631299998786,
+      "display": "90 ms",
+      "score": 56.18,
+      "detail": "median of 7: binary build 50.2 + tesselate 6.5 + elevation 6.2 + color 15.5 + picking 2.8 + fp64 split 8.6 ms"
     },
     "render.recull_objects": {
       "id": "render.recull_objects",
@@ -150,10 +144,10 @@
       "command": "npm run eval -- --only=render",
       "targetDisplay": "0",
       "status": "graded",
-      "value": 120000,
-      "display": "120,000",
-      "score": 0,
-      "detail": "120,000 rows (each with a __source object) kept by PolygonLayer._getPaths for a 120,000-cell re-cull"
+      "value": 8,
+      "display": "8",
+      "score": 99.99,
+      "detail": "8 JS objects reachable from the layer's data container for a 120,000-cell re-cull (the container, its attribute descriptors and typed arrays; no per-cell object, no _getPaths rows)"
     },
     "render.tier_entry_mid_ms": {
       "id": "render.tier_entry_mid_ms",
@@ -187,10 +181,10 @@
       "targetDisplay": "100 ms",
       "tolerance": 0.75,
       "status": "graded",
-      "value": 173.48289399998612,
-      "display": "173 ms",
-      "score": 37.75,
-      "detail": "worst of 3 places, median of 5 each — India z5.99 41,684 cells: cull 55 + cold boundaries 80 ms; Tokyo z5.79 10,490 cells: cull 64 + cold boundaries 20 ms; Europe z5.49 54,236 cells: cull 61 + cold boundaries 112 ms"
+      "value": 207.66371699998854,
+      "display": "208 ms",
+      "score": 32.06,
+      "detail": "worst of 3 places, median of 5 each — India z5.99 41,684 cells: cull 75 + cold boundaries 91 ms; Tokyo z5.79 10,490 cells: cull 61 + cold boundaries 21 ms; Europe z5.49 54,236 cells: cull 74 + cold boundaries 134 ms"
     },
     "render.gpu_smoothness": {
       "id": "render.gpu_smoothness",
@@ -198,23 +192,24 @@
       "kind": "judged",
       "title": "Pan / zoom smoothness on a real GPU across every tier",
       "unit": "score",
-      "levelUp": "binary column geometry, then warm the next tier in idle time; a cross-fade needs an eye on a real GPU",
+      "levelUp": "warm the next tier's unit vectors + boundary cache in idle time before the switch; then judge a cross-fade on a real GPU",
       "target": 80,
       "targetDisplay": "80/100",
       "status": "graded",
-      "value": 55,
-      "score": 55,
-      "display": "55.0/100 (engineering review, 2026-11-30)",
-      "detail": "Encoding is continuous across a tier switch, but the switch is a hard swap in one frame behind 230-360 ms of JS (first cull + cold boundaries + tessellation at mid entry, 1280x800); per-frame churn is already low (4 us selection). No GPU frame time was measured - only a real machine can.",
+      "value": 62,
+      "score": 62,
+      "display": "62.0/100 (sprint 11 re-grade, 2026-12-01)",
+      "detail": "Geometry JS per re-cull 61/98/252 -> 13/14/36 ms at 30k/60k/120k (geometry_bench), 8 objects kept. Tier entry still 234 ms JS at mid (cull 108 + cold boundaries 126) and a one-frame hard swap (headless: r5 9,700 -> mid 36,268 cells in one state change); no warm, no fade. No GPU frame time measured - capped.",
       "judgment": {
-        "date": "2026-11-30",
+        "date": "2026-12-01",
         "reviewers": [
-          "engineering review"
+          "sprint 11 re-grade"
         ],
         "paths": [
           "src/layers",
           "src/lib/lod.ts",
           "src/lib/h3Boundary.ts",
+          "src/lib/columnGeometry.ts",
           "src/components/Globe.tsx"
         ]
       },
@@ -252,10 +247,10 @@
       "command": "npm run eval -- --only=tiling",
       "targetDisplay": "400 ms",
       "status": "graded",
-      "value": 1216.6666666666667,
-      "display": "1217 ms",
-      "score": 23.96,
-      "detail": "worst of 4 flights from the hero on 1280×800 — Tokyo → r8: wanted at 1200 ms, 28/7 tiles; Delhi → r8: wanted at 1200 ms, 15/6 tiles; São Paulo → r8: wanted at 1200 ms, 22/6 tiles; Cairo → r8: wanted at 1217 ms, 9/5 tiles"
+      "value": 0,
+      "display": "0 ms",
+      "score": 100,
+      "detail": "worst of 4 1600 ms flights from the hero on 1280×800 — Tokyo → r8 z9.09: first served at 0 ms; keys served in flight 1, at landing 0; tiles requested 7, destination needs 7 (extra 0, missing 0); crossed bands: nothing; Delhi → r8 z9.17: first served at 0 ms; keys served in flight 1, at landing 0; tiles requested 6, destination needs 6 (extra 0, missing 0); crossed bands: nothing; São Paulo → r8 z9.32: first served at 0 ms; keys served in flight 1, at landing 0; tiles requested 6, destination needs 6 (extra 0, missing 0); crossed bands: nothing; Cairo → r8 z9.11: first served at 0 ms; keys served in flight 1, at landing 0; tiles requested 5, destination needs 5 (extra 0, missing 0); crossed bands: nothing"
     },
     "tiling.flight_overfetch_ratio": {
       "id": "tiling.flight_overfetch_ratio",
@@ -288,10 +283,38 @@
       "command": "npm run eval -- --only=tiling",
       "targetDisplay": "1.50",
       "status": "graded",
-      "value": 3.0833333333333335,
-      "display": "3.08",
-      "score": 23.96,
-      "detail": "Σ tiles requested in flight 74 ÷ Σ tiles the destinations need 24 — Tokyo → r8: wanted at 1200 ms, 28/7 tiles; Delhi → r8: wanted at 1200 ms, 15/6 tiles; São Paulo → r8: wanted at 1200 ms, 22/6 tiles; Cairo → r8: wanted at 1217 ms, 9/5 tiles"
+      "value": 1,
+      "display": "1.00",
+      "score": 100,
+      "detail": "Σ tiles requested in flight 24 ÷ Σ tiles the destinations need 24 — Tokyo → r8 z9.09: first served at 0 ms; keys served in flight 1, at landing 0; tiles requested 7, destination needs 7 (extra 0, missing 0); crossed bands: nothing; Delhi → r8 z9.17: first served at 0 ms; keys served in flight 1, at landing 0; tiles requested 6, destination needs 6 (extra 0, missing 0); crossed bands: nothing; São Paulo → r8 z9.32: first served at 0 ms; keys served in flight 1, at landing 0; tiles requested 6, destination needs 6 (extra 0, missing 0); crossed bands: nothing; Cairo → r8 z9.11: first served at 0 ms; keys served in flight 1, at landing 0; tiles requested 5, destination needs 5 (extra 0, missing 0); crossed bands: nothing"
+    },
+    "tiling.nudge_uncovered_frames": {
+      "id": "tiling.nudge_uncovered_frames",
+      "category": "tiling",
+      "kind": "measured",
+      "title": "Frames a +/− zoom nudge leaves the tier on screen not covering the camera (Σ over in, out and into r8 at Tokyo, Delhi, São Paulo, Cairo)",
+      "unit": "frames",
+      "levelUp": "Hold at zero: a stream that serves the tier on screen any key but the camera's publishes a smaller settled set at once, and the tier drops to the one below (docs/architecture.md §3b).",
+      "target": 0,
+      "noise": "deterministic",
+      "direction": "lower",
+      "anchors": [
+        [
+          0,
+          100
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "command": "npm run eval -- --only=tiling",
+      "targetDisplay": "0",
+      "status": "graded",
+      "value": 0,
+      "display": "0",
+      "score": 100,
+      "detail": "12 nudges on 1280×800, the tiles of every served key published at once — Tokyo in z9.09→9.79 (r8 on screen): uncovered 0/26 frames; Tokyo out z9.09→8.39 (r8 on screen): uncovered 0/26 frames; Tokyo into r8 z8.24→8.94 (r7 on screen): uncovered 0/26 frames; Delhi in z9.17→9.87 (r8 on screen): uncovered 0/26 frames; Delhi out z9.17→8.47 (r8 on screen): uncovered 0/26 frames; Delhi into r8 z8.32→9.02 (r7 on screen): uncovered 0/26 frames; São Paulo in z9.32→10.00 (r8 on screen): uncovered 0/26 frames; São Paulo out z9.32→8.62 (r8 on screen): uncovered 0/26 frames; São Paulo into r8 z8.47→9.17 (r7 on screen): uncovered 0/26 frames; Cairo in z9.11→9.81 (r8 on screen): uncovered 0/26 frames; Cairo out z9.11→8.41 (r8 on screen): uncovered 0/26 frames; Cairo into r8 z8.26→8.96 (r7 on screen): uncovered 0/26 frames"
     },
     "tiling.whole_tier_retry": {
       "id": "tiling.whole_tier_retry",
@@ -299,7 +322,7 @@
       "kind": "measured",
       "title": "A failed whole tier (r5 / mid) is requested again",
       "unit": "yes/no",
-      "levelUp": "The queued item \"Retry a failed whole tier\" extracts the request / retry decision into a pure function with a test; when it lands, point this probe at a behavioural call of that function instead of the hook's source.",
+      "levelUp": "Hold at yes: the probe drives the app's WholeTierLoader (src/data/wholeTiers.ts) on a fake clock — a tier that fails once is re-requested at the backoff and loads, and a dead one costs one burst per cool-down with one error per burst.",
       "target": 1,
       "noise": "deterministic",
       "direction": "higher",
@@ -316,10 +339,10 @@
       "command": "npm run eval -- --only=tiling",
       "targetDisplay": "yes",
       "status": "graded",
-      "value": 0,
-      "display": "no",
-      "score": 0,
-      "detail": "useGlobeData.ts never re-requests a failed whole tier: no failure handler takes it out of `requested` (static probe of the hook)"
+      "value": 1,
+      "display": "yes",
+      "score": 100,
+      "detail": "WholeTierLoader on a fake clock (src/data/wholeTiers.ts): fail once → not re-requested before the 2000 ms backoff, 2 attempts by its end, loaded, 1 error(s); dead for 10 min → 51 attempts (bound 63), 17 error(s) for 17 burst(s)"
     },
     "tiling.perceived_streaming": {
       "id": "tiling.perceived_streaming",
@@ -327,23 +350,24 @@
       "kind": "judged",
       "title": "Tiles arrive without visible holes or popping in a real browser",
       "unit": "score",
-      "levelUp": "stream the destination from take-off; retry whole tiers; keep tiles off the worker decoding a whole tier",
+      "levelUp": "request a small covering whole tier (r5) at take-off as the landing fallback; grade on a throttled real browser",
       "target": 80,
       "targetDisplay": "80/100",
       "status": "graded",
-      "value": 60,
-      "score": 60,
-      "display": "60.0/100 (engineering review, 2026-11-30)",
-      "detail": "First views are small (5-9 tiles, 0.4-2 MB) and the prefetch ring had 0 misses when given time, but a search flight lands on 22 km cells because streaming starts 1.2 s into a 1.6 s flight, and a whole tier that fails once is never retried.",
+      "value": 70,
+      "score": 70,
+      "display": "70.0/100 (sprint 11 re-grade, 2026-12-01)",
+      "detail": "flight_sim: served at 0 ms, 1 key, requested = needed for 4 cities; nudges 0 uncovered frames; whole-tier retry yes. Headless: r7 loading starts mid-nudge, 112,717 cells publish at once (no holes, hard swap); 1.5 deg pan at r7 covered at 400 ms. A flyTo landing drew the 22 km overview at z9 while r8 loaded. Real-network timing unknown - capped.",
       "judgment": {
-        "date": "2026-11-30",
+        "date": "2026-12-01",
         "reviewers": [
-          "engineering review"
+          "sprint 11 re-grade"
         ],
         "paths": [
           "src/data",
           "src/lib/lod.ts",
-          "src/lib/tiles.ts"
+          "src/lib/tiles.ts",
+          "src/lib/flight.ts"
         ]
       },
       "stale": false,
@@ -375,7 +399,7 @@
       "value": 0,
       "display": "0",
       "score": 100,
-      "detail": "138 PASS, 0 FAIL (exit 0, cached result of 2026-11-30T20:07:46.012Z)"
+      "detail": "151 PASS, 0 FAIL (exit 0, cached result of 2026-12-01T04:20:50.192Z)"
     },
     "data.centroid_off_edge": {
       "id": "data.centroid_off_edge",
@@ -404,10 +428,10 @@
       "command": "npm run eval -- --only=data",
       "targetDisplay": "0",
       "status": "graded",
-      "value": 36,
-      "display": "36",
-      "score": 49.78,
-      "detail": "overview 18 of 71,283 (edge 26.07 km), r5 0 of 393,791 (edge 9.85 km), mid 9 of 2,016,971 (edge 3.72 km), r7 0 of 9,012,014 (edge 1.41 km), r8 9 of 32,957,699 (edge 0.53 km) — \"one cell edge\" is h3-js v4 getHexagonEdgeLengthAvg; every cell is scanned (the 2026-11-30 review's 31 sampled r8 and found 4 there)"
+      "value": 0,
+      "display": "0",
+      "score": 100,
+      "detail": "overview 0 of 71,283 (edge 26.07 km), r5 0 of 393,791 (edge 9.85 km), mid 0 of 2,016,971 (edge 3.72 km), r7 0 of 9,012,014 (edge 1.41 km), r8 0 of 32,957,699 (edge 0.53 km) — \"one cell edge\" is h3-js v4 getHexagonEdgeLengthAvg; every cell is scanned (the 2026-11-30 review's 31 sampled r8 and found 4 there)"
     },
     "data.legend_domain_ratio": {
       "id": "data.legend_domain_ratio",
@@ -436,16 +460,16 @@
       "command": "npm run eval -- --only=data",
       "targetDisplay": "1.050",
       "status": "graded",
-      "value": 1.1878591192926646,
-      "display": "1.188",
-      "score": 62.43,
-      "detail": "legend domain max 55,163 people/km² (nominal area) ÷ the densest r8 cell by true area 46,439 (8810368097fffff)"
+      "value": 1.0000000477690874,
+      "display": "1.000",
+      "score": 100,
+      "detail": "legend domain max 46,439 people/km² (the manifest's maxDensity, src/lib/density.ts) ÷ the densest r8 cell by true area 46,439 (8810368097fffff)"
     },
     "data.tooltip_area_ratio": {
       "id": "data.tooltip_area_ratio",
       "category": "data",
       "kind": "measured",
-      "title": "Worst tooltip density factor (true area ÷ nominal area, folded to ≤ 1) over the whole tiers",
+      "title": "Worst tooltip density factor (the area the tooltip divides by ÷ true area, folded to ≤ 1) over the whole tiers",
       "unit": "×",
       "levelUp": "Show the hovered cell's density over its true area (one h3-js cellArea call at hover time).",
       "target": 0.95,
@@ -472,10 +496,10 @@
       "command": "npm run eval -- --only=data",
       "targetDisplay": "0.950",
       "status": "graded",
-      "value": 0.5052733616902122,
-      "display": "0.505",
-      "score": 0.88,
-      "detail": "worst true-area ÷ nominal-area over every cell of the whole tiers (r4–r6): 0.5053 at 85300003fffffff (r5); the tooltip's density is off by that factor there. r7/r8 not scanned (cost, see measures/data.mjs)"
+      "value": 1,
+      "display": "1.000",
+      "score": 100,
+      "detail": "worst (area the tooltip divides by — src/lib/cellDensity.ts trueCellAreaKm2) ÷ (h3-js cellArea), folded ≤ 1, over every cell of the whole tiers (r4–r6): 1.0000 at 84f3a6dffffffff (overview). The columns' modelled area (cellDensities) is within 0.29 % of it at worst (8408001ffffffff, overview; 0 cells with a misplaced stored centroid left out). r7/r8 not scanned (cost, see measures/data.mjs)"
     },
     "data.wpp_max_delta_pct": {
       "id": "data.wpp_max_delta_pct",
@@ -532,8 +556,11 @@
       "command": "npm run check:freshness",
       "targetDisplay": "current",
       "external": true,
-      "status": "ungraded",
-      "reason": "`--offline`: check:freshness needs the network"
+      "status": "graded",
+      "value": 1,
+      "display": "current",
+      "score": 100,
+      "detail": "CURRENT: no object dated after the shipped release (1126 dates probed)"
     },
     "carto.disclosures": {
       "id": "carto.disclosures",
@@ -558,10 +585,10 @@
       "command": "npm run eval -- --only=carto",
       "targetDisplay": "3 of 3",
       "status": "graded",
-      "value": 1,
-      "display": "1 of 3",
-      "score": 33.33,
-      "detail": "1 of 3 in the built JS/CSS/HTML: OpenStreetMap credit (search runs on OSM Nominatim) MISSING, modelled-estimate statement MISSING, CC-BY licence present"
+      "value": 3,
+      "display": "3 of 3",
+      "score": 100,
+      "detail": "3 of 3 in the built JS/CSS/HTML: OpenStreetMap credit (search runs on OSM Nominatim) present, modelled-estimate statement present, CC-BY licence present"
     },
     "carto.capture_nonblank": {
       "id": "carto.capture_nonblank",
@@ -586,8 +613,11 @@
       "command": "npm run qa:render && npm run eval -- --only=carto",
       "targetDisplay": "1.00",
       "external": true,
-      "status": "ungraded",
-      "reason": "stale report: render-qa.json of 2026-11-30T21:36:25.675Z (commit 4b9dd5a7, dirty) predates the last commit to the render paths — run `npm run qa:render`"
+      "status": "graded",
+      "value": 1,
+      "display": "1.00",
+      "score": 100,
+      "detail": "3 of 3 captures not blank — render-qa.json of 2026-12-01T05:25:22.444Z (commit 86f6a82b)"
     },
     "carto.design": {
       "id": "carto.design",
@@ -595,24 +625,25 @@
       "kind": "judged",
       "title": "Cartographic design: hierarchy (data > labels > basemap), ramp, legend legibility",
       "unit": "score",
-      "levelUp": "view-attached matte lighting (tops = legend), then the legend pass; the low-density question is an owner decision",
+      "levelUp": "resolve the low-density decision: no cell darker than the land it stands on (ramp floor, or outline/translucent below it)",
       "target": 80,
       "targetDisplay": "80/100",
       "status": "graded",
-      "value": 54,
-      "score": 54,
-      "display": "54.0/100 (design review, 2026-11-30)",
-      "detail": "Mean of four graded aspects: data-ink hierarchy 55 (52 % of overview cells are darker than the land they stand on), legend truth 60 (true log positions, but 10k/55k collide, no 0, no approx sign, no exaggeration note), colour integrity 40 (rendered / legend = 0.735 over Europe, clipped to yellow over Japan - the world-fixed light), typography 60 (eight font sizes, two panel recipes, no tokens).",
+      "value": 70,
+      "score": 70,
+      "display": "70.0/100 (sprint 11 re-grade, 2026-12-01)",
+      "detail": "Mean of four aspects: colour integrity 82 (tops = legend; Cairo core true Inferno yellow, sides unmeasured), legend truth 78 (0/1/10/100/1k/10k ticks, exact max, exaggeration note, true cell area; 0-1 tight, 224 px bar in a wider panel), typography 70 (5 sizes, one panel recipe), hierarchy 52 (black sub-land cells still speckle Sahara/Tibet/Andes).",
       "judgment": {
-        "date": "2026-11-30",
+        "date": "2026-12-01",
         "reviewers": [
-          "design review"
+          "sprint 11 re-grade"
         ],
         "paths": [
           "src/components",
           "src/layers",
           "src/lib/colorRamp.ts",
           "src/lib/density.ts",
+          "src/lib/legendTicks.ts",
           "src/index.css"
         ]
       },
@@ -650,10 +681,10 @@
       "command": "npm run eval -- --only=ux",
       "targetDisplay": "4.50:1",
       "status": "graded",
-      "value": 1.0275363003427698,
-      "display": "1.03:1",
-      "score": 0.41,
-      "detail": "50 pairs over the ramp's brightest colour rgb(252,255,164); worst text-white/60 on the data (no panel) (src/components/Attribution.tsx) 1.03:1"
+      "value": 4.932715875203065,
+      "display": "4.93:1",
+      "score": 75.19,
+      "detail": "54 pairs over the ramp's brightest colour rgb(252,255,164); worst text-white/60 on hud-panel (src/components/FirstRunCue.tsx) 4.93:1"
     },
     "ux.hud_pairs_below_aa": {
       "id": "ux.hud_pairs_below_aa",
@@ -682,10 +713,10 @@
       "command": "npm run eval -- --only=ux",
       "targetDisplay": "0",
       "status": "graded",
-      "value": 34,
-      "display": "34",
-      "score": 21.33,
-      "detail": "text-white/60 on the data (no panel) 1.03:1 (src/components/Attribution.tsx); hover:text-white/90 on the data (no panel) 1.04:1 (src/components/Attribution.tsx); text-white/85 on hud-panel 2.59:1 (src/components/Controls.tsx); text-white/80 on hud-panel 2.47:1 (src/components/DataStatus.tsx); text-white/75 on hud-panel bg-black/60 4.18:1 (src/components/FirstRunCue.tsx); text-white/70 on hud-panel bg-black/60 3.87:1 (src/components/FirstRunCue.tsx); text-white/60 on hud-panel bg-black/60 3.29:1 (src/components/FirstRunCue.tsx); text-white/70 on hud-panel bg-black/60 3.87:1 (src/components/FirstRunCue.tsx); text-white/60 on hud-panel bg-black/60 3.29:1 (src/components/FirstRunCue.tsx); text-white/70 on hud-panel bg-black/60 3.87:1 (src/components/FirstRunCue.tsx); text-white/60 on hud-panel bg-black/60 3.29:1 (src/components/FirstRunCue.tsx); text-white/70 on hud-panel bg-black/60 3.87:1 (src/components/FirstRunCue.tsx); text-white on hud-panel 2.98:1 (src/components/Header.tsx); text-white/60 on hud-panel 2.02:1 (src/components/Header.tsx); text-white on bg-black/50 4.14:1 (src/components/InfoPanel.tsx); text-white/70 on bg-black/50 2.90:1 (src/components/InfoPanel.tsx); text-white/60 on bg-black/50 2.54:1 (src/components/InfoPanel.tsx); text-white/60 on bg-black/50 2.54:1 (src/components/InfoPanel.tsx); text-white/60 on bg-black/50 2.54:1 (src/components/InfoPanel.tsx); text-white/80 on bg-black/40 2.47:1 (src/components/Legend.tsx); text-white/60 on bg-black/40 2.02:1 (src/components/Legend.tsx); text-white/60 on bg-black/40 2.02:1 (src/components/Legend.tsx); text-white/60 on bg-black/40 2.02:1 (src/components/Legend.tsx); text-white/60 on hud-panel 2.02:1 (src/components/Search.tsx); text-white/90 on hud-panel 2.72:1 (src/components/Search.tsx); placeholder:text-white/55 on hud-panel 1.92:1 (src/components/Search.tsx); text-white/60 on hud-panel bg-black/70 4.36:1 (src/components/Search.tsx); text-white/60 on hud-panel bg-black/70 4.36:1 (src/components/Search.tsx); text-white/60 on hud-panel bg-black/70 4.36:1 (src/components/Search.tsx); text-white/60 on hud-panel bg-black/70 4.36:1 (src/components/Search.tsx); .hud-btn color on hud-panel 2.59:1 (src/index.css); .hud-btn:hover color on .hud-btn:hover background 2.62:1 (src/index.css); .hud-btn[aria-pressed=\"true\"] color on hud-panel 2.23:1 (src/index.css); .hud-kbd color on .hud-kbd background 2.42:1 (src/index.css)"
+      "value": 0,
+      "display": "0",
+      "score": 100,
+      "detail": "all 54 pairs ≥ 4.5:1"
     },
     "ux.render_gate_errors": {
       "id": "ux.render_gate_errors",
@@ -710,8 +741,11 @@
       "command": "npm run qa:render && npm run eval -- --only=ux",
       "targetDisplay": "0",
       "external": true,
-      "status": "ungraded",
-      "reason": "stale report: render-qa.json of 2026-11-30T21:36:25.675Z (commit 4b9dd5a7, dirty) predates the last commit to the render paths — run `npm run qa:render`"
+      "status": "graded",
+      "value": 0,
+      "display": "0",
+      "score": 100,
+      "detail": "console errors + uncaught page errors — render-qa.json of 2026-12-01T05:25:22.444Z (commit 86f6a82b)"
     },
     "ux.interaction": {
       "id": "ux.interaction",
@@ -719,23 +753,25 @@
       "kind": "judged",
       "title": "Interaction quality: search, controls, keyboard, touch, first-run cue",
       "unit": "score",
-      "levelUp": "hero sized to the viewport; search error state; dock the first-run cue",
+      "levelUp": "phone: one-line docked cue, larger hero disc, readout clear of the rail",
       "target": 80,
       "targetDisplay": "80/100",
       "status": "graded",
-      "value": 57,
-      "score": 57,
-      "display": "57.0/100 (design review, 2026-11-30)",
-      "detail": "Mean of first impression 45 (366 px disc on a 1280x800 window, cropped on 390x844, first-run cue over the globe), mobile layout 60 (44 px targets, no overflow), states and microcopy 65 (honest loader; a geocoder failure reads as \"No places match\"; no retry on the error screen).",
+      "value": 66,
+      "score": 66,
+      "display": "66.0/100 (sprint 11 re-grade, 2026-12-01)",
+      "detail": "Mean of first impression 62 (desktop 608 px disc; cue still over its lower third; phone disc 238 px on 390x844, half hidden by the cue on first run), mobile layout 58 (44 px targets, no overflow; 200 px bottom stack; tap readout covers zoom-out and help), states 78 (honest search error + OSM credit, About the data, retry status).",
       "judgment": {
-        "date": "2026-11-30",
+        "date": "2026-12-01",
         "reviewers": [
-          "design review"
+          "sprint 11 re-grade"
         ],
         "paths": [
           "src/components",
           "src/store/useGlobeStore.ts",
-          "src/App.tsx"
+          "src/App.tsx",
+          "src/lib/hero.ts",
+          "src/lib/searchState.ts"
         ]
       },
       "stale": false,
@@ -747,22 +783,23 @@
       "kind": "judged",
       "title": "Accessibility beyond contrast: focus order, labels, reduced motion, screen reader",
       "unit": "score",
-      "levelUp": "denser HUD panel + panel under the credit line; a centre-reticle readout for keyboard panning",
+      "levelUp": "centre-reticle readout with a polite live region for keyboard panning; label or remove the deck root tab stop",
       "target": 80,
       "targetDisplay": "80/100",
       "status": "graded",
-      "value": 65,
-      "score": 65,
-      "display": "65.0/100 (design review, 2026-11-30)",
-      "detail": "Keyboard path, dialog focus trap, focus rings and reduced motion are good; HUD text contrast fails over data (3.5-3.75:1 measured over India), a cell value cannot be read without a pointer (WCAG 2.1.1), attribution links are 84x12 px on phone.",
+      "value": 74,
+      "score": 74,
+      "display": "74.0/100 (sprint 11 re-grade, 2026-12-01)",
+      "detail": "HUD text >= 7.08:1 measured from pixels over India z5.6 (was 3.5-3.75); phone targets all >= 44x44; dialog trap + Escape fine; search error in role=status. Still: no keyboard route to a cell value (WCAG 2.1.1), first Tab stop is unlabelled div.deck-events-root, About region precedes its button in the DOM, 10 px ladder labels. No screen-reader pass.",
       "judgment": {
-        "date": "2026-11-30",
+        "date": "2026-12-01",
         "reviewers": [
-          "design review"
+          "sprint 11 re-grade"
         ],
         "paths": [
           "src/components",
-          "src/index.css"
+          "src/index.css",
+          "src/App.tsx"
         ]
       },
       "stale": false,
@@ -774,23 +811,25 @@
       "kind": "judged",
       "title": "The globe reads as real terrain (an abstract DEM / DTM), not a smooth ball",
       "unit": "score",
-      "levelUp": "baked shaded relief from a real DEM as the default basemap (queued)",
+      "levelUp": "let the land show: no opaque cells darker than the land, then re-encode the relief louder toward the 0.050 ceiling",
       "target": 70,
       "targetDisplay": "70/100",
       "status": "graded",
-      "value": 30,
-      "score": 30,
-      "display": "30.0/100 (design review, 2026-11-30)",
-      "detail": "Land is one flat fill (24,34,50) with no relief; on the default hero the ocean (3,7,12) has contrast 1.00 against the page (5,7,13), so the globe has no body; at r8 over Cairo the flat basemap shows a straight-edged black wedge.",
+      "value": 50,
+      "score": 50,
+      "display": "50.0/100 (sprint 11 re-grade, 2026-12-01)",
+      "detail": "Real DEM baked; ocean (6,14,27) vs page (5,7,13) gives the globe body; Cairo wedge gone; sea floor reads as terrain at z4.5 (Peru-Chile trench). But hero ocean varies +-3 levels, Sahara 23,32,47 -> 27,36,52, imperceptible on the 238 px phone disc; Tibet, Andes, Alps are under cells; city zoom is a smooth blur.",
       "judgment": {
-        "date": "2026-11-30",
+        "date": "2026-12-01",
         "reviewers": [
-          "design review"
+          "sprint 11 re-grade"
         ],
         "paths": [
           "src/layers",
           "src/lib/basemap.ts",
-          "public/basemap"
+          "src/lib/colorRamp.ts",
+          "public/basemap",
+          "scripts/texture/encode_relief.py"
         ]
       },
       "stale": false,
@@ -802,23 +841,24 @@
       "kind": "judged",
       "title": "Surface and column material: matte, not shiny",
       "unit": "score",
-      "levelUp": "zero-specular materials and lights attached to the view (queued)",
+      "levelUp": "a stronger top/side split so columns read as solids at regional zoom - judge it on a real GPU",
       "target": 70,
       "targetDisplay": "70/100",
       "status": "graded",
-      "value": 35,
-      "score": 35,
-      "display": "35.0/100 (design review, 2026-11-30)",
-      "detail": "Specular glare on the ocean sphere (deck default material: a grey blob (29,38,53) on a (8,17,31) sea), specular on column tops (+0.17 grey near the sub-solar point), unlit flat land on a lit glossy sphere - the owner: \"like shiny\".",
+      "value": 72,
+      "score": 72,
+      "display": "72.0/100 (sprint 11 re-grade, 2026-12-01)",
+      "detail": "Zero specular, view-attached lights (ambient 0.72, headlight 0.28, rim 0.14): the mid-Pacific glare blob is gone, tops are true Inferno, night mode consistent. Sides only slightly darker than tops: soft fur at the limb, a flat hexagon mosaic top-down at regional and city zoom; sides judged by eye, not measured; hero columns ~0.7x as long.",
       "judgment": {
-        "date": "2026-11-30",
+        "date": "2026-12-01",
         "reviewers": [
-          "design review"
+          "sprint 11 re-grade"
         ],
         "paths": [
           "src/layers",
           "src/components/Globe.tsx",
-          "src/lib/lighting.ts"
+          "src/lib/lighting.ts",
+          "src/lib/scales.ts"
         ]
       },
       "stale": false,
@@ -830,23 +870,24 @@
       "kind": "judged",
       "title": "Atmosphere, limb and starfield read as a planet in space",
       "unit": "score",
-      "levelUp": "take the radius from the closed form in lib/footprint.ts, behind the canvas, a thin rim (queued)",
+      "levelUp": "inner limb shading on the sphere (Fresnel-style tint over the last ~6% of the radius) and a rim near alpha 0.3",
       "target": 70,
       "targetDisplay": "70/100",
       "status": "graded",
-      "value": 30,
-      "score": 30,
-      "display": "30.0/100 (design review, 2026-11-30)",
-      "detail": "The glow is drawn at 442 px where the limb is 183 px (1280x800), 597 vs 190 px on 1920x1080, off screen on phone: a blue ring around empty space. The starfield is fine.",
+      "value": 62,
+      "score": 62,
+      "display": "62.0/100 (sprint 11 re-grade, 2026-12-01)",
+      "detail": "Rim sits on the true limb at 1280x800 and 390x844 (2x crop: thin blue falloff), behind the canvas; the ring around empty space is gone; starfield intact. Still a thin uniform halo (alpha 0.22) round a disc: no limb shading on the sphere, no day side; in night mode the ocean is near page black and the rim is the disc's only edge.",
       "judgment": {
-        "date": "2026-11-30",
+        "date": "2026-12-01",
         "reviewers": [
-          "design review"
+          "sprint 11 re-grade"
         ],
         "paths": [
           "src/components/Atmosphere.tsx",
           "src/components/Starfield.tsx",
-          "src/lib/footprint.ts"
+          "src/lib/footprint.ts",
+          "src/lib/hero.ts"
         ]
       },
       "stale": false,
@@ -883,10 +924,10 @@
       "command": "npm run eval -- --only=delivery",
       "targetDisplay": "70.0 kB",
       "status": "graded",
-      "value": 74.829,
-      "display": "74.8 kB",
-      "score": 73.56,
-      "detail": "assets/index-DAaciozj.js, gzip"
+      "value": 77.16,
+      "display": "77.2 kB",
+      "score": 70.45,
+      "detail": "assets/index-6ywzVgkz.js, gzip"
     },
     "delivery.globe_gzip_kb": {
       "id": "delivery.globe_gzip_kb",
@@ -915,10 +956,10 @@
       "command": "npm run eval -- --only=delivery",
       "targetDisplay": "250.0 kB",
       "status": "graded",
-      "value": 283.017,
-      "display": "283.0 kB",
-      "score": 54.59,
-      "detail": "assets/Globe-CNUujScG.js, gzip"
+      "value": 283.427,
+      "display": "283.4 kB",
+      "score": 54.4,
+      "detail": "assets/Globe-BCFRLha-.js, gzip"
     },
     "delivery.overview_mb": {
       "id": "delivery.overview_mb",
@@ -947,10 +988,10 @@
       "command": "npm run eval -- --only=delivery",
       "targetDisplay": "1.00 MB",
       "status": "graded",
-      "value": 1.1895,
+      "value": 1.189303,
       "display": "1.19 MB",
-      "score": 72.42,
-      "detail": "data/overview.parquet as committed (1,189,500 B)"
+      "score": 72.43,
+      "detail": "data/overview.parquet as committed (1,189,303 B)"
     },
     "delivery.hero_total_mb": {
       "id": "delivery.hero_total_mb",
@@ -979,9 +1020,9 @@
       "command": "npm run eval -- --only=delivery",
       "targetDisplay": "1.50 MB",
       "status": "graded",
-      "value": 1.226315,
+      "value": 1.227712,
       "display": "1.23 MB",
-      "score": 93.21,
+      "score": 93.17,
       "detail": "gzip of 8 build files + data/manifest.json, data/land.geojson, data/overview.parquet (whole tiers planned at the hero: overview)"
     },
     "factory.unit_tests": {
@@ -1011,10 +1052,10 @@
       "command": "npm test",
       "targetDisplay": "400",
       "status": "graded",
-      "value": 420,
-      "display": "420",
-      "score": 82,
-      "detail": "vitest run: 420 tests, all passing"
+      "value": 599,
+      "display": "599",
+      "score": 99.9,
+      "detail": "vitest run: 599 tests, all passing"
     },
     "factory.unit_seconds": {
       "id": "factory.unit_seconds",
@@ -1044,10 +1085,10 @@
       "targetDisplay": "20.0 s",
       "tolerance": 1,
       "status": "graded",
-      "value": 28.41316328600001,
-      "display": "28.4 s",
-      "score": 63.17,
-      "detail": "median of 5 runs of `vitest run`: 27.9, 28.4, 28.6, 27.5, 28.6 s"
+      "value": 35.33052780400001,
+      "display": "35.3 s",
+      "score": 49.34,
+      "detail": "median of 5 runs of `vitest run`: 37.1, 34.4, 34.5, 35.3, 35.3 s"
     },
     "factory.queue_lint": {
       "id": "factory.queue_lint",
@@ -1105,10 +1146,10 @@
       "targetDisplay": "10",
       "external": true,
       "status": "graded",
-      "value": 35,
-      "display": "35",
-      "score": 10,
-      "detail": "35 flags / owner rulings waiting to be curated in knowledge/INBOX.md"
+      "value": 83,
+      "display": "83",
+      "score": 0,
+      "detail": "83 flags / owner rulings waiting to be curated in knowledge/INBOX.md"
     },
     "factory.real_machine_backlog": {
       "id": "factory.real_machine_backlog",

@@ -43,7 +43,9 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-(empty)
+(empty — Sprint 11's ten items shipped in ticks 16–25. Next items come from the **Backlog**
+once broken down — start with the owner decisions; `PROJECT_STATE.md`, Sprint 11, "Level-up
+plan" orders them. Read `knowledge/README.md` first.)
 
 ## Backlog (needs breakdown before queueing)
 
@@ -111,6 +113,19 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   luminance of 0.037 of the 0.050 the encoder allows (the data's midpoint is 0.140); it is
   subtle at the hero and clear at regional zooms. Louder is a constant in
   `scripts/texture/encode_relief.py` and a re-encode.
+- (from the Sprint 11 re-grade, 2026-12-01 — regressions and gaps nobody had flagged; each
+  measured from the reviewer's screenshots) (1) **Phone tap readout covers the zoom-out and
+  help buttons**: it sits in the bottom grid (`src/App.tsx`), and the taller stack from
+  tick 24 pushes it to y ≈ 515–628, over the rail. (2) The phone's bottom HUD stack is
+  ~200 px, 24 % of the screen (the credit panel alone is 98 px: two 44 px rows) — tighten
+  it without shrinking the targets. (3) The legend's ramp is a fixed 224 px inside a
+  ~290 px panel, with dead space on the right. (4) A flight requests no whole tier, so a
+  landing whose tiles are late draws the 22 km overview at zoom 9: request the coarsest
+  covering whole tier (r5) at take-off (`streamView`, `wholeTiers.ts`). (5) Tier entry is
+  still ~230 ms of JS and a one-frame swap (r5 9,700 → mid 36,268 cells in one state
+  change): warm the next tier's unit vectors and boundary cache in idle time. (6) The first
+  Tab stop is deck's unlabelled `div.deck-events-root`; a cell value has no keyboard route
+  (WCAG 2.1.1) — a centre-reticle readout through a polite live region.
 - (candidate, from tick 13's review — needs an owner go-ahead and a breakdown) Thresholds
   that know the longitude too. Tick 13 keeps a tier's threshold a function of canvas and
   latitude band by taking the worst longitude in the band, so every place pays for the
