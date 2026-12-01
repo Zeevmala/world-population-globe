@@ -1,6 +1,7 @@
 import { wantedTier } from '../lib/tierBands'
 import { flightTier, pendingWholeTier, planView } from '../lib/tierPlan'
 import { useGlobeStore } from '../store/useGlobeStore'
+import { wholeTierMessage } from '../data/wholeTiers'
 
 /** Nominal cell edge as a human label: 22 → "22 km", 0.4 → "400 m". */
 function cellLabel(km: number): string {
@@ -29,6 +30,9 @@ export function DataStatus() {
   // The tier the camera wants right now, and the one a flight under way will end on.
   const wantedLod = useGlobeStore((s) => wantedTier(s.viewState, s.selectionCanvas, s.manifest)?.lod ?? '')
   const flight = useGlobeStore((s) => flightTier(s.flyTarget, s.selectionCanvas, s.manifest))
+  // The pending whole tier's failure state, if it has failed: never "Loading" for a tier
+  // that is not loading, never silence for one that cannot load.
+  const pendingState = useGlobeStore((s) => s.wholeTierStates[pendingLod])
 
   if (!manifest) return null
 
@@ -50,13 +54,9 @@ export function DataStatus() {
   const shown = byLod(activeLod) ?? manifest.lods[0]
 
   const pending = pendingWhole ?? pendingTiles
-  const message = pendingWhole
-    ? `Loading ${cellLabel(pendingWhole.approxKm)} detail${
-        pendingWhole.bytes ? ` · ${Math.round(pendingWhole.bytes / 1e6)} MB` : ''
-      }`
-    : pendingTiles
-      ? `Streaming ${cellLabel(pendingTiles.approxKm)} tiles`
-      : ''
+  const { text: message, busy } = pendingWhole
+    ? wholeTierMessage(cellLabel(pendingWhole.approxKm), pendingWhole.bytes, pendingState)
+    : { text: pendingTiles ? `Streaming ${cellLabel(pendingTiles.approxKm)} tiles` : '', busy: true }
 
   return (
     <>
@@ -67,7 +67,7 @@ export function DataStatus() {
       {pending && status !== 'loading' ? (
         <div className="hud-panel hud-fade mx-auto mt-1.5 w-fit px-2.5 py-1.5" role="status" aria-live="polite">
           <p className="text-[11px] leading-none text-white/80">{message}</p>
-          <div className="hud-bar mt-1.5" aria-hidden="true" />
+          {busy ? <div className="hud-bar mt-1.5" aria-hidden="true" /> : null}
         </div>
       ) : null}
     </>

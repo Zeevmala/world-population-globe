@@ -188,6 +188,8 @@ src/
     h3Column.ts         # packed BigUint64 H3 indices + lazy string materialization
     parquet.ts          # hyparquet column reader (subpath import; inline-fallback path)
     useGlobeData.ts     # eager overview + lazy r5 / mid as the view (or flight) needs them (wholeTiersFor)
+    wholeTiers.ts       # r5 / mid request + bounded retry decision (planWholeTierRequests, WholeTierLoader)
+    retryPolicy.ts      # the burst / backoff / cool-down shared by tiles and whole tiers
     tileStream.ts       # one tiled tier's tile cache: LRU eviction, dedupe, merge, bounded retry
     useTileStreaming.ts # every tiled tier: tile key → selectParents → tileStream, retry timer, idle ring prefetch
     useBasemapTexture.ts # relief + night-lights textures: fetched when the store says (after first paint / on the first "on"), sized to MAX_TEXTURE_SIZE
@@ -268,6 +270,17 @@ src/
     296 ms · lng 163 ms · lat 164 ms · **h3 1,817 ms**) — and it used to run on the main
     thread the instant the camera crossed into its band (then zoom 2.2), freezing the app mid-gesture. The worker
     fetches and decodes, then **transfers** the buffers, so the main thread pays a postMessage.
+    Routing (`decodePool.ts` `pickSlot`): a whole tier passes its manifest `bytes` as a cost
+    hint, and a job goes to the slot holding the fewest bytes of large jobs (≥ 2 MB), then the
+    fewest pending — so tiles never queue behind mid's decode while the other slot is free, and
+    with r5 and mid both in flight they queue behind r5. With no large job in flight it is the
+    plain least-pending choice.
+  - **A failed whole tier is retried** (`data/wholeTiers.ts`) on the tiles' policy
+    (`retryPolicy.ts`: 2 s / 4 s backoff, 3 attempts per burst, 30 s cool-down), but always
+    waits out its backoff (each attempt re-downloads the whole file — 31 MB for mid) and only
+    while `wholeTiersFor` still wants it. One `console.error` per burst (the tier below keeps
+    the screen: a fault the user sees), and `DataStatus` says "Retrying …" in a burst and
+    "Couldn’t load … · will try again" once it is spent — never "Loading" for ever.
   - **H3 indices travel packed.** An H3 index is a 64-bit integer whose canonical string is
     its lowercase hex — always 15 digits (mode-1 sets bit 59). So the column is a
     `BigUint64Array` (transferable, 16 MB for the mid tier vs ~80 MB of JS strings) and the

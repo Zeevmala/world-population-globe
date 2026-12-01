@@ -43,24 +43,7 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Retry a failed whole tier; keep tiles off the worker decoding one: by reading
-      (`src/data/useGlobeData.ts`: the tier is added to `requested` before `loadLod` and
-      the `.catch` only logs) a 31 MB `mid.parquet` fetch that drops once is never retried
-      — r5 is drawn through mid's band for the session and `DataStatus` says "Loading" for
-      ever. Measured 2026-11-30 with the real `DecodePool` and fake workers
-      (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/entry.mjs`): with r5 and mid in flight, 8 tiles route `w0 w1 w0 w1 …`, so
-      half queue behind mid's ~2 s decode. And `useTileStreaming.ts` can leave a tile set's
-      status at `loading` after a same-key retry fails again.
-      Change: the whole-tier request / retry decision as a pure function with the burst +
-      cool-down shape of `tileStream.ts` (injectable clock); `decodePool.ts` routes by a
-      cost hint (manifest bytes) so small jobs avoid a slot holding a large one; the
-      skip-publish comparison fixed. Whole-file fetches stay (invariant).
-      Accept: (a) Node test: a tier that fails once is re-requested after the backoff and
-      loads; attempts are bounded; one `console.error` per burst; (b) fake-worker test: with
-      a large decode in flight, N tiles all go to the other slot, and with both slots idle
-      routing is unchanged; (c) test: after a failed same-key retry the published status is
-      `ready`; (d) no timer or listener outlives the hook (cleanup test).
-      Gate: verify + qa:render.
+(empty)
 
 ## Backlog (needs breakdown before queueing)
 
@@ -111,6 +94,23 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   the panel grew. (2) Search shows "No places match" for ~350 ms while the debounce runs:
   give `searchState` a pending input and show "Searching…". (3) Put the "About the data"
   region after its button in the DOM so Tab reaches its link.
+- **OWNER DECISION (2026-12-01, tick 25) — the retry cost of a dead whole tier.** Whole tiers
+  now retry on the tiles' policy: 3 attempts per burst, a 30 s cool-down, for as long as
+  the view wants the tier — up to ~3 × 31 MB per ~36 s if `mid.parquet` keeps failing late
+  in its download. Keep it, or give whole tiers a longer cool-down / fewer attempts
+  (`src/data/retryPolicy.ts`).
+- **OWNER DECISION (2026-12-01, tick 21) — what a search flight shows on the way.** Flights
+  no longer stream the ground they cross, so one that starts in a tiled tier shows a whole
+  tier during the pan (mid instead of r7 for ~35 frames, Tokyo → Delhi) in exchange for
+  the landing arriving sooner with a quarter of the requests. Keep, or let the departure
+  tier follow the camera as well.
+- **OWNER DECISION (2026-12-01, tick 19) — the phone hero.** Clear of the control rail (a
+  238 px disc on 390×844, as shipped) or larger and partly under it (≈ 296 px):
+  `HERO_RAIL_CLEARANCE_PX` in `src/lib/hero.ts`.
+- **OWNER DECISION (2026-12-01, tick 18) — how loud the relief is.** It uses a maximum
+  luminance of 0.037 of the 0.050 the encoder allows (the data's midpoint is 0.140); it is
+  subtle at the hero and clear at regional zooms. Louder is a constant in
+  `scripts/texture/encode_relief.py` and a re-encode.
 - (candidate, from tick 13's review — needs an owner go-ahead and a breakdown) Thresholds
   that know the longitude too. Tick 13 keeps a tier's threshold a function of canvas and
   latitude band by taking the worst longitude in the band, so every place pays for the
@@ -1723,3 +1723,50 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       debounce runs, before the request starts; the disclosure's region precedes its button
       in the DOM, so its OSM link is reached with Shift+Tab; on phone the OSM link has no
       focusable route (the credit text is always visible, which is what ODbL asks).)*
+
+- [x] Retry a failed whole tier; keep tiles off the worker decoding one: by reading
+      (`src/data/useGlobeData.ts`: the tier is added to `requested` before `loadLod` and
+      the `.catch` only logs) a 31 MB `mid.parquet` fetch that drops once is never retried
+      — r5 is drawn through mid's band for the session and `DataStatus` says "Loading" for
+      ever. Measured 2026-11-30 with the real `DecodePool` and fake workers
+      (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/entry.mjs`): with r5 and mid in flight, 8 tiles route `w0 w1 w0 w1 …`, so
+      half queue behind mid's ~2 s decode. And `useTileStreaming.ts` can leave a tile set's
+      status at `loading` after a same-key retry fails again.
+      Change: the whole-tier request / retry decision as a pure function with the burst +
+      cool-down shape of `tileStream.ts` (injectable clock); `decodePool.ts` routes by a
+      cost hint (manifest bytes) so small jobs avoid a slot holding a large one; the
+      skip-publish comparison fixed. Whole-file fetches stay (invariant).
+      Accept: (a) Node test: a tier that fails once is re-requested after the backoff and
+      loads; attempts are bounded; one `console.error` per burst; (b) fake-worker test: with
+      a large decode in flight, N tiles all go to the other slot, and with both slots idle
+      routing is unchanged; (c) test: after a failed same-key retry the published status is
+      `ready`; (d) no timer or listener outlives the hook (cleanup test).
+      Gate: verify + qa:render.
+      *(Done 2026-12-01, factory tick 25. What shipped: `src/data/retryPolicy.ts` (the burst
+      / 2 s + 4 s backoff / 30 s cool-down policy, now shared by tiles and whole tiers);
+      `src/data/wholeTiers.ts` (`planWholeTierRequests`, a pure decision, and
+      `WholeTierLoader`, injectable clock and timer) driving r5 / mid from `useGlobeData`;
+      `DataStatus` says "Retrying 3 km detail · 31 MB", then "Couldn't load 3 km detail ·
+      will try again" — never "Loading" for ever; `decodePool.ts` routes by a cost hint (the
+      manifest's bytes; a job ≥ 2 MB is large): a new job goes to the slot holding the
+      fewest bytes of large jobs, then the fewest pending; `settledTileSet` compares against
+      what is published now, so a same-key retry that fails again ends `ready`. All three
+      defects were reproduced on the tree first. First-pass PASS. Gate green: 599 tests,
+      build, `qa:render --quick` PASS in 458 s. Evidence: fake-clock tests (no request at
+      2 s − 1 ms, one at 2 s, delivered; dead for 10 min → 51 attempts, bound 63, one error
+      per burst; no retry for a tier the plan dropped; no early re-download); routing — with
+      mid in flight 8 tiles all go to the other slot, with r5 and mid in flight they go
+      behind r5; the checker's differential test of HEAD's pool against the new one over
+      300 random hint-free sequences: identical; tile assertions in `tileStream.test.ts`
+      unchanged; `flight_sim` still 0 uncovered frames and unchanged flights. In a browser
+      (checker, headless, `mid.parquet` blocked at India z6.7): r5 keeps drawing, the status
+      reads Retrying then Couldn't load, and after unblocking the tier loads 30 s after the
+      spent burst with no reload. Eval: `tiling.whole_tier_retry` no → yes (now a
+      behavioural probe of the real loader).
+      Not verified: the time tiles save by avoiding the slot decoding mid (fake workers
+      only); the hook's React wiring by a unit test (traced by the checker, exercised in
+      its headless run).
+      Minor left open: the (c) test copies `serve`'s sequence rather than driving it; the
+      eval probe no longer looks at the hook, so a hook that stopped using the loader would
+      still score yes; under headless stalls a late retry timer books a new burst and logs
+      a second error. The retry cost of a dead whole tier is an owner decision (Backlog).)*

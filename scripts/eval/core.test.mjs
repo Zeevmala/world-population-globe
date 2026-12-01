@@ -225,13 +225,42 @@ describe('factory counters', () => {
 })
 
 describe('whole-tier retry probe', () => {
-  it('says yes only when a failure handler takes the tier out of `requested`', () => {
-    const today = "requested.current.add(lod)\nloadLod(entry).then(addData).catch((e) => console.error('failed', e))"
-    expect(wholeTierRetryProbe(today)).toBe(false)
-    expect(wholeTierRetryProbe(today + '\nconst retryCount = 0 // retry later')).toBe(false)
-    expect(wholeTierRetryProbe('/* .catch(() => requested.current.delete(lod)) */' + today)).toBe(false)
-    expect(wholeTierRetryProbe("loadLod(entry).then(addData).catch((e) => {\n  console.error(e)\n  requested.current.delete(lod)\n})")).toBe(true)
-    expect(wholeTierRetryProbe('try { await loadLod(e) } catch (err) { requested.current.delete(lod) }')).toBe(true)
+  // A loader that never asks again (the hook before this probe went behavioural: the tier
+  // was added to `requested` and the failure only logged).
+  class NeverRetries {
+    constructor(load, deliver, opts) {
+      Object.assign(this, { load, deliver, opts, done: new Set() })
+    }
+    want(entries) {
+      for (const e of entries) {
+        if (this.done.has(e.lod)) continue
+        this.done.add(e.lod)
+        this.load(e).then(this.deliver, (err) => this.opts.report('failed', err))
+      }
+    }
+  }
+  // A loader that retries at once on every failure — never waits, never stops.
+  class TightLoop {
+    constructor(load, deliver, opts) {
+      Object.assign(this, { load, deliver, opts, n: 0 })
+    }
+    want(entries) {
+      for (const e of entries) {
+        const go = () => {
+          if (this.n++ > 50) return
+          this.load(e).then(this.deliver, (err) => {
+            this.opts.report('failed', err)
+            go()
+          })
+        }
+        go()
+      }
+    }
+  }
+  it('says yes for the app’s loader, no for one that never retries or one that retries unbounded', async () => {
+    expect((await wholeTierRetryProbe()).ok).toBe(true)
+    expect((await wholeTierRetryProbe(NeverRetries)).ok).toBe(false)
+    expect((await wholeTierRetryProbe(TightLoop)).ok).toBe(false)
   })
 })
 

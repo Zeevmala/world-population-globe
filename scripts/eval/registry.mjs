@@ -100,7 +100,7 @@ export const PARAMS = [
     id: 'tiling.whole_tier_retry', category: 'tiling', kind: 'measured', group: 'tiling', noise: 'deterministic',
     title: 'A failed whole tier (r5 / mid) is requested again', unit: 'yes/no', format: yesNo('yes', 'no'),
     direction: 'higher', anchors: [[0, 0], [1, 100]], target: 1,
-    levelUp: 'The queued item "Retry a failed whole tier" extracts the request / retry decision into a pure function with a test; when it lands, point this probe at a behavioural call of that function instead of the hook\'s source.',
+    levelUp: 'Hold at yes: the probe drives the app\'s WholeTierLoader (src/data/wholeTiers.ts) on a fake clock — a tier that fails once is re-requested at the backoff and loads, and a dead one costs one burst per cool-down with one error per burst.',
     command: 'npm run eval -- --only=tiling',
   },
   {

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { loadLod, loadManifest } from './load'
+import { WholeTierLoader } from './wholeTiers'
 import { warmOneBand } from '../lib/tierBands'
 import { planView, wholeTiersFor } from '../lib/tierPlan'
 import { useGlobeStore } from '../store/useGlobeStore'
@@ -9,14 +10,17 @@ import { useGlobeStore } from '../store/useGlobeStore'
  * each finer whole tier when the view the loader plans for — the camera, or the
  * destination of a flight under way — reaches its band or comes within the prefetch lead
  * of it, plus an interim tier under a whole tier that has not arrived
- * ({@link wholeTiersFor}). A ref-set dedupes in-flight loads (incl. React 19 StrictMode
- * double-invoke).
+ * ({@link wholeTiersFor}). The finer whole tiers go through a {@link WholeTierLoader}: it
+ * dedupes in-flight loads (incl. React 19 StrictMode double-invoke) and asks again for a
+ * tier that failed — on a bounded backoff, and only while the plan still wants it — and
+ * publishes a failing tier's state for `DataStatus`.
  */
 export function useGlobeData(): void {
   const setManifest = useGlobeStore((s) => s.setManifest)
   const addData = useGlobeStore((s) => s.addData)
   const setStatus = useGlobeStore((s) => s.setStatus)
   const setError = useGlobeStore((s) => s.setError)
+  const setWholeTierState = useGlobeStore((s) => s.setWholeTierState)
   const manifest = useGlobeStore((s) => s.manifest)
   // The plan as a primitive (tier names), so this hook's host re-renders when the plan
   // changes, not on every camera frame.
@@ -25,7 +29,7 @@ export function useGlobeData(): void {
       .map((l) => l.lod)
       .join(','),
   )
-  const requested = useRef<Set<string>>(new Set())
+  const loader = useRef<WholeTierLoader | null>(null)
   // Selection's canvas (`selectionCanvas.ts`): changes when a resize settles, not per frame.
   const canvas = useGlobeStore((s) => s.selectionCanvas)
   const settled = useGlobeStore((s) => s.selectionCanvas.width === s.canvas.width && s.selectionCanvas.height === s.canvas.height)
@@ -64,7 +68,6 @@ export function useGlobeData(): void {
         if (!alive) return
         setManifest(m)
         const first = m.lods[0]
-        requested.current.add(first.lod)
         const d = await loadLod(first)
         if (!alive) return
         addData(d)
@@ -78,16 +81,24 @@ export function useGlobeData(): void {
     }
   }, [setManifest, addData, setStatus, setError])
 
+  // The loader lives as long as the hook: its retry timer is cancelled on unmount, and a
+  // StrictMode re-mount resumes the same loader (no second download of a tier in flight).
+  useEffect(() => {
+    const l = (loader.current ??= new WholeTierLoader(loadLod, addData, { onState: setWholeTierState }))
+    l.start()
+    return () => l.stop()
+  }, [addData, setWholeTierState])
+
   useEffect(() => {
     // Tiled tiers stream via useTileStreaming; whole tiers are requested coarsest first.
-    if (!manifest || !plan) return
-    for (const lod of plan.split(',')) {
-      const entry = manifest.lods.find((l) => l.lod === lod)
-      if (!entry || requested.current.has(lod)) continue
-      requested.current.add(lod)
-      loadLod(entry)
-        .then(addData)
-        .catch((e) => console.error(`LOD "${lod}" failed to load`, e))
-    }
-  }, [plan, manifest, addData])
+    // The overview is the mount effect's (its failure is the page's error, not a retry).
+    if (!manifest || !plan || !loader.current) return
+    const first = manifest.lods[0].lod
+    const entries = plan
+      .split(',')
+      .filter((lod) => lod !== first)
+      .map((lod) => manifest.lods.find((l) => l.lod === lod))
+      .filter((e) => e !== undefined)
+    loader.current.want(entries)
+  }, [plan, manifest])
 }

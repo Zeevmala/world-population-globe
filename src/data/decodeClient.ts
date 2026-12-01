@@ -59,10 +59,12 @@ let pool: DecodePool | null = null
  * Both the network wait and the ~2.4 s CPU cost of the mid tier move to a worker, and
  * the columns come back as transferred buffers (no copy, no structured-clone of two
  * million strings). Falls back to an inline decode if workers can't be created, or
- * if a worker dies — including one that fails to load at all.
+ * if a worker dies — including one that fails to load at all. `bytes` (the manifest's size
+ * of a whole tier) routes small jobs away from a worker busy with a large one
+ * (`DecodePool.decode`); tiles pass none.
  */
-export function decodeTable(path: string): Promise<DecodedTable> {
+export function decodeTable(path: string, bytes?: number): Promise<DecodedTable> {
   const url = new URL(path, location.href).href
   pool ??= new DecodePool(createWorker, decodeInline, POOL_SIZE)
-  return pool.decode(url)
+  return pool.decode(url, bytes)
 }

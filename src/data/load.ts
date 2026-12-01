@@ -18,7 +18,7 @@ export async function loadManifest(): Promise<Manifest> {
  */
 export async function loadLod(entry: LodEntry): Promise<LodData> {
   if (!entry.file) throw new Error(`LOD "${entry.lod}" has no file (tiled tiers must stream)`)
-  const cols = await decodeTable(`${BASE}${entry.file}`)
+  const cols = await decodeTable(`${BASE}${entry.file}`, entry.bytes)
   return {
     lod: entry.lod,
     h3Res: entry.h3Res,

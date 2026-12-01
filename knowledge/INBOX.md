@@ -458,6 +458,27 @@ agent flagged the same thing it is listed once with all of them named.
   the static model's `inferno(1)` worst case (8.1 against 4.93:1) — evidence: the checker's
   scratch `probe.mjs` (nonsense 1.06–1.23) vs `probe2.mjs` (8.06–10.96).
 
+### 2026-12-01 · tick 25 · Retry a failed whole tier; keep tiles off the worker decoding one
+
+- [stale] (maker) the reviewer's routing probe (`scratchpad/swe/entry.mjs`) still prints
+  `w0 w1 w0 w1` after the fix, because it calls `decode` with no cost hint — the app passes
+  the manifest's bytes via `loadLod`.
+- [missing] (maker) to measure a hook's decision from Node, extract it into a module that
+  does not import the store — `src/store/useGlobeStore.ts` reads `window.innerWidth` at
+  module load; Node's type stripping handles the rest (`scripts/eval/ts-hooks.mjs`).
+- [missing] (checker) retry timers under headless SwiftShader — main-thread stalls delay the
+  2 s / 4 s timers by 10–30 s at boot; a partial burst delayed past the 30 s cool-down is
+  booked as a new burst and logs one extra `console.error` — evidence: the checker's
+  `mid_fail.mjs` run (abort #1 at +12.3 s, #2 at +42.7 s with a second error; later bursts
+  spaced exactly)
+  suggest: verification-limits: retry spacing and per-burst error counts are reliable in
+  Node (fake clock) only.
+- [owner] 2026-12-01 open — the retry cost of a dead whole tier. The shared policy gives at
+  most 3 attempts per ~36 s (51 in 10 min) while the view still wants the tier; if `mid`
+  fails late in its download that is up to ~3 × 31 MB per cycle. A longer cool-down or
+  fewer attempts for whole tiers than for 32 kB tiles? — context: `src/data/retryPolicy.ts`;
+  `specs/TODO.md`, Done note of tick 25.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

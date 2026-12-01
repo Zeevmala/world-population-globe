@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DecodePool } from './decodePool'
+import { DecodePool, LARGE_DECODE_BYTES } from './decodePool'
 import type { CreateWorker, DecodeInline, DecodedTable, WorkerEvents } from './decodePool'
 import type { DecodeRequest, DecodeResult } from './decode.worker'
 import { h3Column } from './h3Column'
@@ -334,5 +334,90 @@ describe('DecodePool — worker deaths are reported', () => {
     const { pool, createWorker } = harness(2)
     expect(pool.healthy).toBe(0)
     expect(createWorker).not.toHaveBeenCalled()
+  })
+})
+
+describe('DecodePool — routing by cost hint (manifest bytes)', () => {
+  const MID = 31_212_977
+  const R5 = 6_428_136
+  const urls = (w: FakeWorker) => w.posted.map((r) => r.url)
+
+  it('(b) with a large decode in flight, N tiles all go to the other slot', () => {
+    const { pool, workers } = harness()
+    pool.decode('mid', MID)
+    for (let t = 0; t < 8; t++) pool.decode(`t${t}`)
+    expect(urls(workers[0])).toEqual(['mid'])
+    expect(urls(workers[1])).toEqual(['t0', 't1', 't2', 't3', 't4', 't5', 't6', 't7'])
+  })
+
+  it('(b) with both slots idle, routing is unchanged: least pending, first on a tie', () => {
+    // The same calls with and without hints for small jobs route identically, and as the
+    // pre-hint pool did (alternating while nothing settles).
+    const plain = harness()
+    const hinted = harness()
+    for (let t = 0; t < 6; t++) {
+      plain.pool.decode(`u${t}`)
+      hinted.pool.decode(`u${t}`, 200_000)
+    }
+    expect(urls(plain.workers[0])).toEqual(['u0', 'u2', 'u4'])
+    expect(urls(plain.workers[1])).toEqual(['u1', 'u3', 'u5'])
+    expect(hinted.workers.map(urls)).toEqual(plain.workers.map(urls))
+    // A single large job on idle slots goes where any first job goes.
+    const big = harness()
+    big.pool.decode('mid', MID)
+    expect(urls(big.workers[0])).toEqual(['mid'])
+  })
+
+  it('with r5 and mid both in flight, tiles go to r5’s slot — the one that frees up first', () => {
+    // The 2026-11-30 probe: r5 → w0, mid → w1, then 8 tiles routed w0 w1 w0 w1 … so half
+    // queued behind mid. Now all of them queue behind the 6 MB decode, none behind 31 MB.
+    const { pool, workers } = harness()
+    pool.decode('r5', R5)
+    pool.decode('mid', MID)
+    for (let t = 0; t < 8; t++) pool.decode(`t${t}`)
+    expect(urls(workers[0])).toEqual(['r5', 't0', 't1', 't2', 't3', 't4', 't5', 't6', 't7'])
+    expect(urls(workers[1])).toEqual(['mid'])
+  })
+
+  it('a large job avoids a slot holding another; once it settles, routing is by count again', () => {
+    const { pool, workers } = harness()
+    pool.decode('t0')
+    pool.decode('t1')
+    pool.decode('t2') // w0: t0 t2, w1: t1
+    pool.decode('r5', R5) // → w1 (fewer pending)
+    pool.decode('mid', MID) // both hold… w0 holds no large job → w0
+    expect(urls(workers[0])).toEqual(['t0', 't2', 'mid'])
+    expect(urls(workers[1])).toEqual(['t1', 'r5'])
+    pool.decode('t3') // w1 holds 6 MB, w0 31 MB → w1
+    expect(urls(workers[1]).at(-1)).toBe('t3')
+    // mid settles: w0 holds no large job any more → the next tile goes there.
+    workers[0].events.message(workerResult(5, 5))
+    pool.decode('t4')
+    expect(urls(workers[0]).at(-1)).toBe('t4')
+  })
+
+  it('the threshold sits between the largest tile and r5; a hint below it is small', () => {
+    expect(LARGE_DECODE_BYTES).toBeGreaterThan(270_000)
+    expect(LARGE_DECODE_BYTES).toBeLessThan(R5)
+    const { pool, workers } = harness()
+    pool.decode('t0', LARGE_DECODE_BYTES - 1)
+    pool.decode('t1')
+    pool.decode('t2')
+    expect(urls(workers[0])).toEqual(['t0', 't2'])
+  })
+
+  it('the slot taking every tile dies: its tiles re-run inline and new ones go to the busy slot — nothing hangs', async () => {
+    const { pool, workers, decodeInline, report } = harness()
+    pool.decode('mid', MID)
+    const tiles = [1, 2, 3].map((k) => track(pool.decode(`u${k}`)))
+    expect(urls(workers[1])).toEqual(['u1', 'u2', 'u3'])
+    workers[1].events.fail('boom')
+    await flush()
+    expect(tiles.map((t) => t.state)).toEqual(['resolved', 'resolved', 'resolved'])
+    expect(decodeInline.mock.calls.map((c) => c[0])).toEqual(['u1', 'u2', 'u3'])
+    expect(report).toHaveBeenCalledTimes(1)
+    pool.decode('u4')
+    expect(urls(workers[0])).toEqual(['mid', 'u4'])
+    expect(pool.healthy).toBe(1)
   })
 })

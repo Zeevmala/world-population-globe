@@ -11,6 +11,7 @@ import { INITIAL_BASEMAP, basemapReducer } from '../lib/basemap'
 import type { BasemapState, BasemapTextureKind } from '../lib/basemap'
 import { SETTLE_MS, resizingCanvas } from '../lib/selectionCanvas'
 import { parseHash } from '../lib/urlState'
+import type { WholeTierState } from '../data/wholeTiers'
 import { prefersReducedMotion } from '../lib/useReducedMotion'
 
 // A `#lng/lat/zoom` deep-link (if present) seeds the camera and disables the
@@ -51,6 +52,8 @@ interface GlobeStore {
   tiles: Record<string, TileSet>
   status: Status
   error: string | null
+  /** Whole tiers that have failed to load and not loaded since, by tier name (`useGlobeData`). */
+  wholeTierStates: Record<string, WholeTierState>
   hover: HoverInfo | null
   viewState: GlobeViewState
   autoRotate: boolean
@@ -87,6 +90,7 @@ interface GlobeStore {
   setTiles: (t: TileSet) => void
   setStatus: (s: Status) => void
   setError: (e: string) => void
+  setWholeTierState: (lod: string, state: WholeTierState | null) => void
   setHover: (h: HoverInfo | null) => void
   setViewState: (v: GlobeViewState) => void
   setDragging: (on: boolean) => void
@@ -116,6 +120,7 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   tiles: {},
   status: 'idle',
   error: null,
+  wholeTierStates: {},
   hover: null,
   viewState: INITIAL_VIEW,
   // Idle auto-spin on load, unless a deep-link pins the view or the user has asked
@@ -134,6 +139,14 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   setTiles: (t) => set((s) => (s.tiles[t.lod] === t ? s : { tiles: { ...s.tiles, [t.lod]: t } })),
   setStatus: (status) => set({ status }),
   setError: (error) => set({ error, status: 'error' }),
+  setWholeTierState: (lod, state) =>
+    set((s) => {
+      if ((s.wholeTierStates[lod] ?? null) === state) return s
+      const next = { ...s.wholeTierStates }
+      if (state) next[lod] = state
+      else delete next[lod]
+      return { wholeTierStates: next }
+    }),
   setHover: (hover) => set({ hover }),
   setViewState: (viewState) => set({ viewState }),
   // Idempotent guard: only write (and re-render) on an actual edge, so the

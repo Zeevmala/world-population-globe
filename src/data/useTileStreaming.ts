@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { BASE } from './load'
 import { decodeTable } from './decodeClient'
-import { TILE_CACHE_MAX, TILE_RETRY_COOLDOWN_MS, TileStream } from './tileStream'
+import { TILE_CACHE_MAX, TILE_RETRY_COOLDOWN_MS, TileStream, loadingTileSet, settledTileSet } from './tileStream'
 import type { TileCols } from './tileStream'
 import { streamView } from '../lib/lod'
 import { selectParents, tileKey } from '../lib/tiles'
@@ -125,22 +125,15 @@ async function serve(
   const sel = selectParents(view, canvas, stream.parentRes, TILE_CACHE_MAX)
   const prev = ts.published?.status === 'failed' ? null : ts.published
   const wanted = stream.select(sel.visible)
-  if (wanted.some((p) => !stream.cache.has(p)) && prev?.status !== 'loading') {
-    put({
-      ...(prev ?? { lod: entry.lod, parentRes: stream.parentRes, key: '', settled: new Set<string>(), data: null, parents: [] }),
-      status: 'loading',
-    })
-  }
+  const loading = loadingTileSet(ts.published, entry.lod, stream.parentRes, wanted.some((p) => !stream.cache.has(p)))
+  if (loading) put(loading)
   const drawn = prev?.data ? prev.parents : null
   const res = await stream.loadVisible(sel.visible, drawn)
   if (!live()) return
-  const data = res.merged ? res.data : (prev?.data ?? null)
-  const parents = res.merged ? res.loaded : (prev?.parents ?? [])
-  // A retry that failed again settles the same key on the same merge: publishing that
-  // again would only re-render.
-  if (!(prev && prev.status === 'ready' && prev.key === sel.key && prev.data === data)) {
-    put({ lod: entry.lod, parentRes: stream.parentRes, status: 'ready', key: sel.key, settled: new Set(sel.visible), data, parents })
-  }
+  // Judged against what is published now (`settledTileSet`): a same-key retry that put up
+  // `loading` above and failed again still publishes `ready`.
+  const settled = settledTileSet(ts.published, entry.lod, stream.parentRes, sel.key, sel.visible, res)
+  if (settled) put(settled)
 
   if (res.retryInMs !== null) again(res.retryInMs)
 
