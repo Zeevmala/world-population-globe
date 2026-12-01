@@ -16,7 +16,7 @@
  *  - a text colour is read against its own string's surface when that string is a panel or
  *    has a `bg-*` (over the panel below it), else against the nearest panel before it in the
  *    file (or the file's first panel when none precedes it), over the backdrops, over the data. A file with no panel puts its text on the
- *    backdrops / the data itself (today `Attribution.tsx`).
+ *    backdrops / the data itself.
  * `@layer components` rules of `index.css` that set `color` are read on their own
  * background over a `.hud-panel` over the data. Limits: surfaces nest in JSX, and "nearest
  * panel before it" is a source-order stand-in for nesting; a component whose panel is drawn

@@ -287,9 +287,11 @@ describe('HUD surface resolution', () => {
     expect(scored(after)).toBeGreaterThan(scored(before))
   })
   it('does so on the real tree as well: fewer pairs below AA with a denser .hud-panel', () => {
+    // The tree now carries the denser panel, so the lighter one it replaced (black / 0.4,
+    // 2026-11-30) is the comparison: lightening the real tree's panel must cost pairs.
     const css = readFileSync(new URL('../../src/index.css', import.meta.url), 'utf8')
     const below = (c) => hudPairs(DATA, c).filter((p) => p.ratio < 4.5).length
-    expect(below(css.replace(/(\.hud-panel\s*\{[^}]*background:\s*)[^;]+;/, '$1rgb(8 12 20 / 0.78);'))).toBeLessThan(below(css))
+    expect(below(css)).toBeLessThan(below(css.replace(/(\.hud-panel\s*\{[^}]*background:\s*)[^;]+;/, '$1rgb(0 0 0 / 0.4);')))
   })
 })
 

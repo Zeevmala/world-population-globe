@@ -72,14 +72,14 @@ export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
         aria-modal="true"
         aria-labelledby="shortcuts-title"
         onKeyDown={trapTab}
-        className="hud-panel hud-rise relative max-h-[80vh] w-full max-w-sm overflow-auto bg-black/70 p-4"
+        className="hud-panel hud-rise relative max-h-[80vh] w-full max-w-sm overflow-auto p-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="shortcuts-title" className="text-sm font-semibold text-white">
               Keyboard shortcuts
             </h2>
-            <p className="mt-0.5 text-[11px] text-white/60">
+            <p className="mt-0.5 text-[11px] text-white/70">
               Mouse: drag to spin · scroll to zoom · hover a column for its numbers
             </p>
           </div>
@@ -93,7 +93,7 @@ export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
             <div key={r.action} className="flex items-baseline justify-between gap-4 py-2">
               <dt className="text-[13px] text-white/85">
                 {r.action}
-                {r.note ? <span className="block text-[11px] text-white/60">{r.note}</span> : null}
+                {r.note ? <span className="block text-[11px] text-white/70">{r.note}</span> : null}
               </dt>
               <dd className="flex shrink-0 gap-1">
                 {r.keys.map((k) => (

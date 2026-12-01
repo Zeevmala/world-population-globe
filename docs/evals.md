@@ -153,12 +153,13 @@ the tolerances allow for.
   background **as declared in `src/index.css`**, replaced by the string's own `bg-*`. A text
   is read on its own string's surface if it has one, else on the nearest panel before it in
   the file (the file's first panel when none precedes it), over the scrims, over the data; a
-  component with no panel (today `Attribution.tsx`) has its text on the data itself. Limits:
+  component with no panel has its text on the data itself (none today; `Attribution.tsx` was, until it took the panel). Limits:
   surfaces nest in JSX and source order only stands in for that nesting; a component whose
   panel is drawn by another file (a parent) is read as bare; text shadows are not counted
   (WCAG does not). `scripts/eval/measures/ui.mjs` `resolvePairs` is the model;
-  `core.test.mjs` pins it on ShortcutsDialog (≈ 6.60:1), FirstRunCue (≈ 3.29:1) and
-  Attribution (≈ 1.03:1), and checks that a denser `.hud-panel` raises the score.
+  `core.test.mjs` pins it on fixtures of ShortcutsDialog (≈ 6.60:1), FirstRunCue (≈ 3.29:1) and
+  Attribution (≈ 1.03:1) as they stood on 2026-11-30, and checks that a denser `.hud-panel`
+  raises the score; `hud-contrast.test.mjs` holds the real tree to ≥ 4.5:1 for every pair.
 - **Render-gate report** (`scripts/qa/out/render-qa.json`, untracked) is graded only when it
   describes a tree a checkout can have: never while a render path (the gate's own list —
   `src/`, `public/`, `index.html`, `vite.config.ts`, `package*.json`, `scripts/qa/`) has an

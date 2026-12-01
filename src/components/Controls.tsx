@@ -57,7 +57,7 @@ function ZoomLadder({
             key={b.lod}
             style={{ bottom: `${((b.from + b.to) / 2) * 100}%` }}
             className={`absolute right-0 translate-y-1/2 text-[10px] leading-none tabular-nums ${
-              b.lod === activeLod ? 'font-semibold text-white/90' : 'text-white/60'
+              b.lod === activeLod ? 'font-semibold text-white/90' : 'text-white/70'
             }`}
           >
             {b.label}

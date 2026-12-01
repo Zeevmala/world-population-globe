@@ -436,6 +436,28 @@ agent flagged the same thing it is listed once with all of them named.
 - [stale] (maker) the eval's level-up line for `data.centroid_off_edge` still says to derive
   centroids from the H3 index now that the value is 0.
 
+### 2026-12-01 · tick 24 · HUD legibility, legend truth and data disclosure
+
+- [stale] (maker) `docs/data.md` §2 says the manifest's attribution string "is rendered by
+  `src/components/Attribution.tsx`" — the component renders only the Kontur link, the
+  license and the date; the upstream inputs now appear in "About the data" — evidence:
+  `grep -n attribution src/components/Attribution.tsx`.
+- [missing] (maker) ad-hoc headless screenshots time out (30 s) under SwiftShader while
+  auto-rotate is on — stop rotation (`__globe.getState().toggleAutoRotate()`) and raise
+  Playwright's default timeout before any capture — evidence: the maker's first run,
+  "page.screenshot: Timeout 30000ms exceeded".
+- [missing] (maker) `.hud-panel`'s `backdrop-filter` makes each panel a stacking context, so
+  an absolutely positioned sibling declared before it paints under it (the invisible search
+  magnifier) — evidence: `src/components/Search.tsx`, the icon's placement comment.
+- [missing] (maker) the legend's width is fixed (`LEGEND_RAMP_PX`), so "no overlap at 1280
+  and 390" is one layout, provable by one Node test — evidence: `src/lib/legendTicks.ts`.
+- [missing] (checker) sampling real HUD contrast headlessly — `getComputedStyle(...).color`
+  returns `oklab(... / a)` under Tailwind v4, so an rgba regex silently yields garbage; hide
+  the text with an injected `color: transparent !important` and screenshot to get the
+  composited (blurred) background. Over bright data the blur puts real contrast far above
+  the static model's `inferno(1)` worst case (8.1 against 4.93:1) — evidence: the checker's
+  scratch `probe.mjs` (nonsense 1.06–1.23) vs `probe2.mjs` (8.06–10.96).
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

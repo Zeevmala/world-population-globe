@@ -43,37 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] HUD legibility, legend truth and data disclosure: measured 2026-11-30 (design review,
-      screenshots under `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/design/`; data audit): `.hud-panel` is black/40 over the data,
-      so 10 px white/60 labels are 3.5–3.75:1 over India and compute to 2.0:1 over the
-      ramp's yellow; the attribution line has no panel (1.8:1 over orange). Legend: "10k"
-      and "55k" collide, "1.0", no 0 label, ticks invisible on the dark half, no "≈", no
-      note that heights are exaggerated. `Search.tsx`: the magnifier icon paints under the
-      input; a geocoder failure is shown as "No places match". `index.css`:
-      `:focus-visible { border-radius: 4px }` reshapes 8 px controls. Search results come
-      from OSM Nominatim with no "© OpenStreetMap contributors" credit anywhere in the UI
-      (ODbL requires it). Nothing user-visible says the numbers are a modelled estimate.
-      Change: `.hud-panel` → rgb(8 12 20 / 0.78), used by Legend, InfoPanel and Attribution
-      (one recipe); small labels 11 px white/70; legend labels 0 · 1 · 10 · 100 · 1k · 10k
-      with the maximum in the title row as "max ≈ …", visible ticks, "log scale · height and
-      colour · heights exaggerated" (one spelling of colour across the UI); search icon
-      above the input, an error state ("Search is unavailable right now — check your
-      connection."), suggestions out of the tab order, "Search © OpenStreetMap contributors"
-      where results appear; attribution: 44 px hit areas on phone and a short "About the
-      data" disclosure — a modelled estimate (Kontur Population 2023-11-01, built from GHSL,
-      Meta, Microsoft and OSM inputs), settled cells only, re-encoded from the original —
-      with the Kontur CC-BY line still rendering before the manifest loads; remove the
-      focus radius. NOT in this item (owner decisions, Backlog): submit-only search, the
-      "400 m" cell-size wording, fading low-density cells.
-      Accept: (a) a Node test computes WCAG contrast for every HUD text style over the
-      panel composited on the ramp's brightest colour: all ≥ 4.5:1; (b) headless or DOM
-      test: no two legend label boxes overlap at 1280 px and 390 px widths; (c) with the
-      geocoder request failing, the list shows the error copy, not "No places match"
-      (test on the extracted state logic); (d) the built `dist/` contains "OpenStreetMap
-      contributors", the modelled-estimate wording and "CC-BY"; (e) every interactive
-      target on 390×844 is ≥ 44×44 px (say how measured).
-      Gate: verify + qa:render.
-
 - [ ] Retry a failed whole tier; keep tiles off the worker decoding one: by reading
       (`src/data/useGlobeData.ts`: the tier is added to `requested` before `loadLod` and
       the `.catch` only logs) a 31 MB `mid.parquet` fetch that drops once is never retried
@@ -135,6 +104,13 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   DuckDB `spatial` extension: that half has never been executed. (2) `docs/data.md` r8 total
   (502,427,581 → 502,427,676 B). (3) Pin the duckdb version for the pipeline (the Parquet
   footer's `created_by` changes with it).
+- (from tick 24's review — HUD) (1) **Dock the first-run cue.** On 390×844 it covers the
+  whole legend until dismissed (cue 445–732 px, legend 637–726 px): the credit panel's two
+  44 px rows push the legend into the cue's fixed `bottom-28` band. Dock it above the
+  legend or make it a one-line toast on phone — the design review asked for this before
+  the panel grew. (2) Search shows "No places match" for ~350 ms while the debounce runs:
+  give `searchState` a pending input and show "Searching…". (3) Put the "About the data"
+  region after its button in the DOM so Tab reaches its link.
 - (candidate, from tick 13's review — needs an owner go-ahead and a breakdown) Thresholds
   that know the longitude too. Tick 13 keeps a tier's threshold a function of canvas and
   latitude band by taking the worst longitude in the band, so every place pays for the
@@ -1682,3 +1658,68 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       bytes not reproducible until an ORDER BY is added; `docs/data.md` still gives r8's
       total as 502,427,581 B (now …,676); `verify:data`'s r8 check is strided away from
       ±180°, so a few scattered bad cells elsewhere could pass it (the eval scans all).)*
+
+- [x] HUD legibility, legend truth and data disclosure: measured 2026-11-30 (design review,
+      screenshots under `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/design/`; data audit): `.hud-panel` is black/40 over the data,
+      so 10 px white/60 labels are 3.5–3.75:1 over India and compute to 2.0:1 over the
+      ramp's yellow; the attribution line has no panel (1.8:1 over orange). Legend: "10k"
+      and "55k" collide, "1.0", no 0 label, ticks invisible on the dark half, no "≈", no
+      note that heights are exaggerated. `Search.tsx`: the magnifier icon paints under the
+      input; a geocoder failure is shown as "No places match". `index.css`:
+      `:focus-visible { border-radius: 4px }` reshapes 8 px controls. Search results come
+      from OSM Nominatim with no "© OpenStreetMap contributors" credit anywhere in the UI
+      (ODbL requires it). Nothing user-visible says the numbers are a modelled estimate.
+      Change: `.hud-panel` → rgb(8 12 20 / 0.78), used by Legend, InfoPanel and Attribution
+      (one recipe); small labels 11 px white/70; legend labels 0 · 1 · 10 · 100 · 1k · 10k
+      with the maximum in the title row as "max ≈ …", visible ticks, "log scale · height and
+      colour · heights exaggerated" (one spelling of colour across the UI); search icon
+      above the input, an error state ("Search is unavailable right now — check your
+      connection."), suggestions out of the tab order, "Search © OpenStreetMap contributors"
+      where results appear; attribution: 44 px hit areas on phone and a short "About the
+      data" disclosure — a modelled estimate (Kontur Population 2023-11-01, built from GHSL,
+      Meta, Microsoft and OSM inputs), settled cells only, re-encoded from the original —
+      with the Kontur CC-BY line still rendering before the manifest loads; remove the
+      focus radius. NOT in this item (owner decisions, Backlog): submit-only search, the
+      "400 m" cell-size wording, fading low-density cells.
+      Accept: (a) a Node test computes WCAG contrast for every HUD text style over the
+      panel composited on the ramp's brightest colour: all ≥ 4.5:1; (b) headless or DOM
+      test: no two legend label boxes overlap at 1280 px and 390 px widths; (c) with the
+      geocoder request failing, the list shows the error copy, not "No places match"
+      (test on the extracted state logic); (d) the built `dist/` contains "OpenStreetMap
+      contributors", the modelled-estimate wording and "CC-BY"; (e) every interactive
+      target on 390×844 is ≥ 44×44 px (say how measured).
+      Gate: verify + qa:render.
+      *(Done 2026-12-01, factory tick 24. What shipped: `.hud-panel` → rgb(8 12 20 / 0.78),
+      the one panel recipe (Legend, InfoPanel, Attribution, the search list, the first-run
+      cue and the shortcuts dialog all use it); small labels 11 px white/70; the focus ring
+      keeps each control's own corners. Legend (`src/lib/legendTicks.ts`, tested): "People
+      per km² · max 46,439", ticks 0 · 1 · 10 · 100 · 1k · 10k at their log1p positions,
+      visible on the dark end, "log scale · height and colour · heights exaggerated".
+      Search (`src/lib/searchState.ts`, tested): the magnifier shows again; a failed
+      geocoder request reads "Search is unavailable right now — check your connection.";
+      "Search © OpenStreetMap contributors" wherever results can appear; options out of the
+      tab order. Attribution: on a panel, 44 px targets on phone, and an "About the data"
+      disclosure (modelled estimate, not a census; Kontur Population 2023-11-01 from GHSL,
+      Meta, Microsoft and OSM inputs; settled cells only; re-projected and repacked, the
+      9 km and 1 km levels summed from finer cells). First-pass PASS. Gate green: 579 tests,
+      build, `qa:render --quick` PASS in 492 s. Eval: `ux.hud_min_contrast` 1.03 → 4.93:1,
+      pairs below 4.5:1 34 of 50 → 0 of 54, `carto.disclosures` 1 → 3 of 3.
+      Evidence (checker, headless): the contrast model held against real pixels — over
+      India at zoom 5.5 with data as bright as (254,183,36) under the text, the worst pixel
+      under six HUD texts gives 8.06–10.96:1 (the backdrop blur flattens the data; the
+      model's yellow worst case is conservative); legend label boxes at 390 and 1280 px do
+      not overlap (tightest gap "0" / "1", 3.7 px); every visible target on 390×844 is
+      ≥ 44×44 in four states; the disclosure's `aria-expanded` / `aria-controls`, Escape
+      and focus return work; with nominatim blocked the error copy shows.
+      Departures from the item, accepted: the maximum carries no "≈" (it is the exact
+      manifest value now); the zoom-ladder labels stay 10 px with only their colour raised.
+      Known regression, filed in the Backlog: on a phone the first-run cue now covers the
+      whole legend until dismissed (the credit panel's two 44 px rows push the legend up
+      into the cue's fixed band) — one tap away, the cue states the same encoding, the
+      credit line stays uncovered.
+      Not verified: real-font glyph widths on a user's machine; the night-lights credit
+      line's width on phone (estimated); a screen reader announcing the search error.
+      Minor left open: "No places match" still flashes for ~350 ms while the search
+      debounce runs, before the request starts; the disclosure's region precedes its button
+      in the DOM, so its OSM link is reached with Shift+Tab; on phone the OSM link has no
+      focusable route (the credit text is always visible, which is what ODbL asks).)*

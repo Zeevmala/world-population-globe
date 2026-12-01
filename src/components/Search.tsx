@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, RefObject } from 'react'
 import { geocode, type GeoResult } from '../lib/geocode'
+import { MIN_QUERY, SEARCH_CREDIT, searchListKind, searchListMessage } from '../lib/searchState'
 import { useGlobeStore } from '../store/useGlobeStore'
 import { IconClose, IconSearch } from './icons'
 
@@ -40,6 +41,9 @@ export function Search({ inputRef }: SearchProps) {
   const [results, setResults] = useState<GeoResult[]>([])
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  // The last geocoder request failed (network, blocked, HTTP error) — shown as such, not as
+  // an empty result.
+  const [failed, setFailed] = useState(false)
   const [active, setActive] = useState(0)
   const abortRef = useRef<AbortController | null>(null)
   const blurTimer = useRef<number | undefined>(undefined)
@@ -47,8 +51,10 @@ export function Search({ inputRef }: SearchProps) {
   const field = inputRef ?? localRef
 
   const term = query.trim()
-  const showSuggestions = term.length < 2
+  const kind = searchListKind({ term, loading, resultCount: results.length, failed })
+  const showSuggestions = kind === 'suggestions'
   const options: Place[] = showSuggestions ? SUGGESTIONS : results
+  const message = searchListMessage(kind, term)
 
   useEffect(() => () => window.clearTimeout(blurTimer.current), [])
 
@@ -57,8 +63,9 @@ export function Search({ inputRef }: SearchProps) {
     // All state updates run inside the debounce timer (never synchronously in the
     // effect body) so a new keystroke cancels the prior request + its renders.
     const timer = setTimeout(() => {
-      if (q.length < 2) {
+      if (q.length < MIN_QUERY) {
         setResults([])
+        setFailed(false)
         setActive(0)
         return
       }
@@ -69,11 +76,15 @@ export function Search({ inputRef }: SearchProps) {
       geocode(q, ac.signal)
         .then((r) => {
           setResults(r)
+          setFailed(false)
           setActive(0)
           setOpen(true)
         })
         .catch((e: unknown) => {
-          if ((e as Error)?.name !== 'AbortError') setResults([])
+          if ((e as Error)?.name !== 'AbortError') {
+            setResults([])
+            setFailed(true)
+          }
         })
         .finally(() => setLoading(false))
     }, 350)
@@ -120,7 +131,6 @@ export function Search({ inputRef }: SearchProps) {
   return (
     <div className="relative w-full sm:w-80">
       <div className="relative">
-        <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
         <input
           ref={field}
           type="text"
@@ -146,7 +156,12 @@ export function Search({ inputRef }: SearchProps) {
           autoCorrect="off"
           spellCheck={false}
           enterKeyHint="search"
-          className="hud-panel h-11 w-full pl-9 pr-12 text-sm text-white/90 outline-none placeholder:text-white/55 focus:border-white/30 sm:h-10 sm:pr-10"
+          className="hud-panel h-11 w-full pl-9 pr-12 text-sm text-white/90 outline-none placeholder:text-white/60 focus:border-white/30 sm:h-10 sm:pr-10"
+        />
+        {/* After the input, so it paints above it: the input's backdrop blur makes it a
+            stacking context, which covered an icon declared before it. */}
+        <IconSearch
+          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/70"
         />
         {loading ? (
           <span
@@ -166,24 +181,26 @@ export function Search({ inputRef }: SearchProps) {
       </div>
 
       {open ? (
-        <div className="hud-panel mt-1.5 overflow-hidden bg-black/70 hud-fade">
+        <div className="hud-panel mt-1.5 overflow-hidden hud-fade">
           {showSuggestions ? (
-            <p className="px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-white/60">
+            <p className="px-3 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-white/70">
               Dense places to try
             </p>
           ) : null}
+          {message ? (
+            <p role="status" className={`px-3 py-2.5 text-sm ${kind === 'error' ? 'text-white/85' : 'text-white/70'}`}>
+              {message}
+            </p>
+          ) : null}
           <ul id="place-results" role="listbox" aria-label="Place results" className="max-h-64 overflow-auto text-sm">
-            {!showSuggestions && loading && options.length === 0 ? (
-              <li className="px-3 py-2.5 text-white/60">Searching…</li>
-            ) : null}
-            {!showSuggestions && !loading && options.length === 0 ? (
-              <li className="px-3 py-2.5 text-white/60">No places match “{term}”</li>
-            ) : null}
             {options.map((o, i) => (
               <li key={`${o.name}-${i}`}>
                 <button
                   type="button"
                   role="option"
+                  // Options are reached with the arrow keys from the field
+                  // (aria-activedescendant), never by Tab.
+                  tabIndex={-1}
                   id={`place-opt-${i}`}
                   aria-selected={i === active}
                   onMouseDown={(e) => e.preventDefault()}
@@ -197,7 +214,25 @@ export function Search({ inputRef }: SearchProps) {
               </li>
             ))}
           </ul>
-          <p className="hidden border-t border-white/10 px-3 py-1.5 text-[10px] text-white/60 sm:block">
+          {/* Results come from OSM Nominatim (ODbL): credit it wherever they can appear. */}
+          {showSuggestions ? null : (
+            <p className="border-t border-white/10 px-3 text-[11px] text-white/70 sm:py-1">
+              Search ©{' '}
+              <a
+                href="https://www.openstreetmap.org/copyright"
+                target="_blank"
+                rel="noreferrer"
+                // Out of the tab order: tabbing away from the field closes this list, so the
+                // link would vanish under the focus. "About the data" carries it for keyboards.
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
+                className="inline-flex min-h-11 items-center underline decoration-white/40 underline-offset-2 hover:text-white sm:min-h-0"
+              >
+                {SEARCH_CREDIT}
+              </a>
+            </p>
+          )}
+          <p className="hidden border-t border-white/10 px-3 py-1.5 text-[11px] text-white/70 sm:block">
             <kbd className="hud-kbd">↑</kbd> <kbd className="hud-kbd">↓</kbd> to move ·{' '}
             <kbd className="hud-kbd">↵</kbd> to fly · <kbd className="hud-kbd">Esc</kbd> to close
           </p>
