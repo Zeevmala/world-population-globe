@@ -88,6 +88,32 @@ export function eyeDistance(zoom: number, lat: number, height: number): number {
   return 1 + (ALTITUDE * Math.PI * px(height) * Math.cos(clampLat(lat) * DEG)) / (GLOBE_UNITS * Math.pow(2, zoom))
 }
 
+/**
+ * Radius (CSS px) of the globe's limb on screen, about the canvas center: the circle
+ * `u·c = 1/k` is drawn at f·tan(asin(1/k)) = f / √(k² − 1) px — with G = 256·2^zoom/π,
+ *     r = 1.5H·G / √((G + 1.5H·cos φ)² − G²).
+ * Absolute pixels set by the canvas HEIGHT, zoom and the camera latitude (not a share of
+ * the viewport: the width only moves the center). `footprint.test.ts` holds it to the limb
+ * deck.gl's `GlobeViewport` projects.
+ */
+export function limbRadiusPx(zoom: number, latitude: number, canvas: Canvas): number {
+  const k = eyeDistance(zoom, latitude, canvas.height)
+  return (ALTITUDE * px(canvas.height)) / Math.sqrt(k * k - 1)
+}
+
+/**
+ * The zoom at which the limb is `radiusPx` CSS px from the canvas center — the inverse of
+ * {@link limbRadiusPx}. With a = 1.5H, c = cos φ and t = radiusPx, solving
+ * a²G²/t² − 2acG − a²c² = 0 for G > 0 gives G = t²c·(1 + √(1 + a²/t²)) / a.
+ */
+export function zoomForLimbRadius(radiusPx: number, latitude: number, canvas: Canvas): number {
+  const a = ALTITUDE * px(canvas.height)
+  const t = Math.max(1e-6, radiusPx)
+  const c = Math.cos(clampLat(latitude) * DEG)
+  const G = (t * t * c * (1 + Math.sqrt(1 + (a * a) / (t * t)))) / a
+  return Math.log2((Math.PI * G) / GLOBE_UNITS)
+}
+
 /** The camera GlobeViewport builds for `view` on `canvas`. */
 export function cameraFor(view: GlobeViewState, canvas: Canvas): Camera {
   const lat = clampLat(view.latitude)

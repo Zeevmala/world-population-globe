@@ -1,4 +1,5 @@
 import { MAX_ZOOM, MIN_ZOOM } from '../lib/camera'
+import { HERO_CENTER, heroZoom } from '../lib/hero'
 import { effectiveBands } from '../lib/tierBands'
 import { bandsFor, type LadderBand } from '../lib/zoomLadder'
 import { useGlobeStore } from '../store/useGlobeStore'
@@ -136,8 +137,8 @@ export function Controls({ onShowHelp, onShare, shareState }: ControlsProps) {
   const lat = useGlobeStore((s) => Math.round(s.viewState.latitude * 2) / 2)
   const bands = manifest ? bandsFor(effectiveBands(manifest.lods, lat, canvas), minZoom, maxZoom) : []
 
-  // Mirrors the store's load-time framing (portrait needs a tighter hero zoom).
-  const home = () => flyTo(25, 20, window.innerHeight > window.innerWidth * 1.4 ? 1.9 : 1.3)
+  // The store's load-time framing, for the canvas as it is now (`lib/hero.ts`).
+  const home = () => flyTo(HERO_CENTER.longitude, HERO_CENTER.latitude, heroZoom(useGlobeStore.getState().canvas))
 
   return (
     <div className="flex flex-col items-end gap-2">

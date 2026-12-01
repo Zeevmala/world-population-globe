@@ -126,12 +126,13 @@ export default function App() {
           around the planet; the opaque sphere occludes those behind it. */}
       <Starfield />
 
+      {/* The atmosphere's rim on the limb, also behind the canvas: the sphere and its
+          columns cover it, so it can never tint the data. */}
+      <Atmosphere />
+
       <Suspense fallback={<Loader message="Loading globe…" detail="Starting the WebGL renderer" />}>
         <Globe />
       </Suspense>
-
-      {/* Atmospheric limb glow + deep-space framing; passes pointer events to canvas. */}
-      <Atmosphere />
 
       <KeyboardShortcuts
         onFocusSearch={focusSearch}

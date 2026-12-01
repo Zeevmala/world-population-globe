@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { HERO_CENTER, heroZoom } from '../lib/hero'
 import { useGlobeStore } from '../store/useGlobeStore'
 import { ZOOM_STEP } from './Controls'
 
@@ -97,8 +98,8 @@ export function KeyboardShortcuts({
           return
         case 'h':
         case 'H':
-          // Same framing rule the store uses on load (portrait needs a tighter hero zoom).
-          store.flyTo(25, 20, window.innerHeight > window.innerWidth * 1.4 ? 1.9 : 1.3)
+          // Same framing rule the store uses on load, for the canvas as it is now (`lib/hero.ts`).
+          store.flyTo(HERO_CENTER.longitude, HERO_CENTER.latitude, heroZoom(store.canvas))
           return
         case 'c':
         case 'C':

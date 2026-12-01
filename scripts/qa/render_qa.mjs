@@ -79,6 +79,8 @@ import {
 import { MAX_ZOOM as APP_MAX_ZOOM } from '../../src/lib/camera.ts'
 // The app's own tier selection (pure, Node-importable): which tier a view wants on a canvas.
 import { tierEntry, wantedIndex } from '../../src/lib/tierBands.ts'
+// The app's hero framing (pure, Node-importable): the zoom the app opens at on a canvas.
+import { heroZoom } from '../../src/lib/hero.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '..', '..')
@@ -104,8 +106,12 @@ let BANDS = []
  * from that module itself when the target has no `__globe` handle. Set in `main`.
  */
 let MAX_ZOOM = APP_MAX_ZOOM
-/** The desktop hero zoom (`src/store/useGlobeStore.ts`). */
-const HERO_ZOOM = 1.3
+/**
+ * The app's hero zoom on the harness canvas (`src/lib/hero.ts`, imported — the store opens on
+ * it): the limb sized to the canvas, so it is a function of {@link CANVAS}, not a constant.
+ * Rounded like every sample zoom, so the sample id names the zoom the app opens at.
+ */
+const heroZoomHere = () => round2(heroZoom(CANVAS))
 
 /**
  * The first-run cue (`src/components/FirstRunCue.tsx`) covers the middle of every shot.
@@ -217,21 +223,21 @@ function buildPlan(quick) {
   const finest = BANDS[BANDS.length - 1].lod
   if (quick) {
     return [
-      sample('tokyo', HERO_ZOOM),
+      sample('tokyo', heroZoomHere()),
       ...tokyo.filter((c) => c.lod !== finest),
       sample('tokyo', bandMiddle(BANDS[BANDS.length - 2].lod, 'tokyo')),
       at(finest),
       sample('tokyo', bandMiddle(finest, 'tokyo')),
     ]
   }
-  const steps = [sample('tokyo', 0.5), sample('tokyo', HERO_ZOOM)]
+  const steps = [sample('tokyo', 0.5), sample('tokyo', heroZoomHere())]
   for (const b of BANDS.slice(1)) {
     steps.push(at(b.lod))
     steps.push(sample('tokyo', bandMiddle(b.lod, 'tokyo')))
   }
   steps.push(sample('tokyo', MAX_ZOOM))
   for (const lod of BANDS.slice(1).map((b) => b.lod)) steps.push(sample('cairo', bandMiddle(lod, 'cairo')))
-  steps.push(sample('ocean', HERO_ZOOM), sample('ocean', bandMiddle(finest, 'ocean')))
+  steps.push(sample('ocean', heroZoomHere()), sample('ocean', bandMiddle(finest, 'ocean')))
   return steps
 }
 

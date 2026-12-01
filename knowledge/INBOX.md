@@ -281,6 +281,30 @@ agent flagged the same thing it is listed once with all of them named.
   "first fetch … at 29585 ms, population first drawn at 6671 ms"
   suggest: a worked example under "A headless step waits on app state".
 
+### 2026-12-01 · tick 19 · Atmosphere on the real limb, and a hero sized to the viewport
+
+- [stale] (maker, checker) zoom 1.3 as "the hero" — `scripts/eval/measures/delivery.mjs`,
+  `tiling.mjs` and `scripts/qa/basemap_qa.mjs` hard-code it, and `src/lib/scales.ts` +
+  `docs/architecture.md` calibrate column height against "the zoom-1.3 hero"; the app now
+  opens at `heroZoom(canvas)` (2.17 on 1280×800, 0.59 on 390×844) — evidence:
+  `src/lib/hero.ts`; the files named
+  suggest: import `heroZoom` as `render_qa.mjs` does; say "calibrated at zoom 1.3 (the
+  former fixed hero)".
+- [missing] (maker) headless capture of the default view — the relief finishes loading
+  after the overview paints, so a screenshot taken once the population layer has cells can
+  catch the surface mid-change (745 spurious in-disc pixels in a first overlay diff); wait
+  for `basemap.relief === 'ready'` (the status; `'loaded'` is the event). The CSS star
+  twinkle means two full-page shots are never byte-identical — evidence:
+  `src/lib/basemap.ts` `TextureStatus`; the maker's first vs second run
+  suggest: a verification-limits entry under the render gate.
+- [missing] (checker) GlobeView's limb radius is absolute pixels set by canvas height, zoom
+  and latitude — `footprint.ts` `limbRadiusPx`, held to deck by `footprint.test.ts`
+  suggest: a one-line entry for anyone sizing a screen-space overlay to the globe.
+- [owner] 2026-12-01 open — the phone hero. Clear of the control rail (238 px disc on
+  390×844, as shipped) or larger and partly under it (≈ 296 px, the item's rule)? —
+  context: `specs/TODO.md`, Done note of tick 19; `HERO_RAIL_CLEARANCE_PX` in
+  `src/lib/hero.ts`.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

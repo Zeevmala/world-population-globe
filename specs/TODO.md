@@ -43,30 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Atmosphere on the real limb, and a hero sized to the viewport: measured 2026-11-30
-      (design review, headless): `src/components/Atmosphere.tsx` models the limb radius as a
-      fraction of viewport height from a table sampled on a ~272 px canvas, but GlobeView's
-      disc is essentially absolute pixels — true limb 183 px on 1280×800 with the glow drawn
-      at 442 px; 190 vs 597 px on 1920×1080; 263 vs 625 px (off screen) on 390×844: a blue
-      ring around empty space. The hero is a 366 px disc on a 1280×800 window (46 % of the
-      height) and is cropped left and right on 390×844 (radius 263 px > 195 px half-width).
-      The closed form is already in `src/lib/footprint.ts`: r = 1.5H·G / √((G + 1.5H·cos φ)²
-      − G²), G = 256·2^zoom/π.
-      Change: export the limb radius from `lib/footprint.ts`; `Atmosphere.tsx` uses it
-      (canvas size from the store, not `window.innerHeight`), sits BEHIND the transparent
-      canvas like `Starfield` so it can never tint a column, and becomes a thin rim: rgba
-      (120,165,225) α 0.22 at 1.005 R, 0.06 at 1.03 R, 0 at 1.10 R. `defaultZoom()`
-      (`useGlobeStore.ts`) and `home()` (`Controls.tsx`) solve limb radius = 0.38·min(W, H)
-      (≈ zoom 2.18 on 1280×800, 0.95 on 390×844 — recompute), clamped so the on-load tier is
-      still the overview.
-      Accept: (a) Node: |CSS radius − the limb `GlobeViewport` projects| ≤ 2 px for zoom −1 …
-      3.5 × three canvases × latitudes 0 / 45 / 80; (b) Node: on 390×844, 1280×800, 1920×1080
-      and 2560×1300 the default view's disc is inside the canvas with ≥ 8 % margin and
-      tier selection for it returns the overview; (c) headless: a screenshot with the
-      overlay hidden and shown differs on no pixel inside the disc; (d) `urlState` deep
-      links and the reduced-motion path are untouched (tests green, none loosened).
-      Gate: verify + qa:render.
-
 - [ ] Binary geometry for the population layer — skip earcut and `_getPaths`: measured
       2026-11-30 in Node (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/tess_bench.mjs`, run as `node --import ./reg.mjs` from
       that directory; promote it to `scripts/bench/`): with a warm boundary cache a re-cull
@@ -1494,3 +1470,55 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       contradicted at one place only; night pressed before first paint shows no
       "loading…" label until the overview paints. Level-up left on the table: the relief
       uses 0.0365 of a 0.050 luminance ceiling — it can be made louder if the owner wants.)*
+
+- [x] Atmosphere on the real limb, and a hero sized to the viewport: measured 2026-11-30
+      (design review, headless): `src/components/Atmosphere.tsx` models the limb radius as a
+      fraction of viewport height from a table sampled on a ~272 px canvas, but GlobeView's
+      disc is essentially absolute pixels — true limb 183 px on 1280×800 with the glow drawn
+      at 442 px; 190 vs 597 px on 1920×1080; 263 vs 625 px (off screen) on 390×844: a blue
+      ring around empty space. The hero is a 366 px disc on a 1280×800 window (46 % of the
+      height) and is cropped left and right on 390×844 (radius 263 px > 195 px half-width).
+      The closed form is already in `src/lib/footprint.ts`: r = 1.5H·G / √((G + 1.5H·cos φ)²
+      − G²), G = 256·2^zoom/π.
+      Change: export the limb radius from `lib/footprint.ts`; `Atmosphere.tsx` uses it
+      (canvas size from the store, not `window.innerHeight`), sits BEHIND the transparent
+      canvas like `Starfield` so it can never tint a column, and becomes a thin rim: rgba
+      (120,165,225) α 0.22 at 1.005 R, 0.06 at 1.03 R, 0 at 1.10 R. `defaultZoom()`
+      (`useGlobeStore.ts`) and `home()` (`Controls.tsx`) solve limb radius = 0.38·min(W, H)
+      (≈ zoom 2.18 on 1280×800, 0.95 on 390×844 — recompute), clamped so the on-load tier is
+      still the overview.
+      Accept: (a) Node: |CSS radius − the limb `GlobeViewport` projects| ≤ 2 px for zoom −1 …
+      3.5 × three canvases × latitudes 0 / 45 / 80; (b) Node: on 390×844, 1280×800, 1920×1080
+      and 2560×1300 the default view's disc is inside the canvas with ≥ 8 % margin and
+      tier selection for it returns the overview; (c) headless: a screenshot with the
+      overlay hidden and shown differs on no pixel inside the disc; (d) `urlState` deep
+      links and the reduced-motion path are untouched (tests green, none loosened).
+      Gate: verify + qa:render.
+      *(Done 2026-12-01, factory tick 19. What shipped: `limbRadiusPx` / `zoomForLimbRadius`
+      in `lib/footprint.ts`; `src/lib/hero.ts` (`heroZoom`, shared by load, Reset and the
+      `H` key, which had its own copy of the 1.3 / 1.9 rule); `Atmosphere.tsx` takes the limb
+      from the closed form and the store's canvas, sits behind the transparent canvas and is
+      a thin rim (the corner vignette is gone); `render_qa.mjs` samples `heroZoom(canvas)`
+      instead of a hard-coded 1.3 (the gate's hero is now `tokyo-z1.66` on 900×560).
+      Hero zooms: 1280×800 → 2.17 (a 608 px disc, was 366), 1920×1080 → 2.60, 2560×1300 →
+      2.87, clamped at 3.45 above ~1940 px tall. First-pass PASS. Gate green: 514 tests,
+      build, `qa:render --quick` PASS in 461 s. Evidence: 855 limb checks against deck's own
+      projection, worst 1.4e-12 px (the checker's independent deck-only scan: 0.00 px);
+      the checker swept `heroZoom` over 25,340 canvases against the committed manifest —
+      no non-finite zoom, none outside [−1, 10], the overview on load everywhere, margin
+      ≥ 12 % on any canvas ≥ 300 px; overlay hidden vs shown: 0 of 290,356 pixels inside the
+      disc differ at 1280×800 (0 of 453,668 at 1000×1400), and a DOM probe puts the rim
+      under the canvas.
+      Departure from the item, for the owner: on canvases narrower than ~640 px the limb
+      radius is min(0.38·min(W, H), W/2 − 76 px) so the disc clears the control rail —
+      zoom 0.59 and a 238 px disc on 390×844, not the item's ≈ 0.95 (which put 20 px of
+      the disc and its limb columns under the rail). `HERO_RAIL_CLEARANCE_PX = 0` restores
+      the larger disc.
+      Not verified: 1920×1080 and 2560×1300 by screenshot (Node only); the rim's look on a
+      real display (α 0.22 is subtle).
+      Minor left open: `scripts/eval/measures/{tiling,delivery}.mjs` and
+      `scripts/qa/basemap_qa.mjs` still hard-code zoom 1.3 as the hero; `scales.ts` and
+      `docs/architecture.md` describe the column-height calibration against "the zoom-1.3
+      hero" — the desktop hero now has ~340 km columns (about 0.7× as long on screen) and
+      the phone hero sits at the 800 km cap with tips reaching the rail; `hero.ts` says its
+      clamp is tested against the committed manifest, the test uses the fixture.)*

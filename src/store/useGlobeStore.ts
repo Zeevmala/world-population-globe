@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { GlobeViewState, HoverInfo, LodData, Manifest, TileSet } from '../types'
 import type { Canvas } from '../lib/footprint'
 import { MAX_ZOOM, MIN_ZOOM, wrapLng } from '../lib/camera'
+import { HERO_CENTER, heroZoom } from '../lib/hero'
 import { wantedIndex } from '../lib/tierBands'
 import { arrivalZoom } from '../lib/tierPlan'
 import { INITIAL_BASEMAP, basemapReducer } from '../lib/basemap'
@@ -15,18 +16,15 @@ import { prefersReducedMotion } from '../lib/useReducedMotion'
 // longitude wrapped into [−180, 180), zoom clamped to [MIN_ZOOM, MAX_ZOOM].
 const HASH_VIEW = parseHash()
 
-// Default hero zoom is viewport-aware: on tall-portrait screens the 1.3 framing
-// leaves the globe small with dead space below, so tighten to 1.9. Both values stay
-// below the first band past the overview (r5, 3.78 in the manifest) so the coarse
-// `overview` tier remains the on-load tier (no eager r5 / 31 MB mid fetch). Load-time
-// only — deep-links and user zoom always win.
-const defaultZoom = (): number =>
-  window.innerHeight > window.innerWidth * 1.4 ? 1.9 : 1.3
+// The hero is sized to the window the canvas fills (`lib/hero.ts`): the limb at 0.38 of
+// its shorter side, clamped so the coarse `overview` tier stays the on-load tier (no eager
+// r5 fetch). Load-time only — deep-links and user zoom always win.
+const HERO_ZOOM = heroZoom({ width: window.innerWidth, height: window.innerHeight })
 
 const INITIAL_VIEW: GlobeViewState = {
-  longitude: HASH_VIEW?.longitude ?? 25,
-  latitude: HASH_VIEW?.latitude ?? 20,
-  zoom: HASH_VIEW?.zoom ?? defaultZoom(),
+  longitude: HASH_VIEW?.longitude ?? HERO_CENTER.longitude,
+  latitude: HASH_VIEW?.latitude ?? HERO_CENTER.latitude,
+  zoom: HASH_VIEW?.zoom ?? HERO_ZOOM,
   minZoom: MIN_ZOOM,
   maxZoom: MAX_ZOOM,
 }
