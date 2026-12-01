@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { MANIFEST } from '../test/fixtures'
 import { MAX_ZOOM } from './camera'
 import type { Canvas } from './footprint'
-import { streamWanted } from './lod'
+import { streamView } from './lod'
+import { tileKey } from './tiles'
+import { flightTween } from './flight'
 import { tierEntry } from './tierBands'
 import { PREFETCH_LEAD, arrivalZoom, flightTier, pendingWholeTier, planView, wholeTiersFor } from './tierPlan'
 import type { Flight } from './tierPlan'
@@ -56,21 +58,12 @@ function zoomPath(lng: number, lat: number, from: number, to: number, step = 0.0
   return Array.from({ length: n + 1 }, (_, i) => ({ view: v(lng, lat, from + ((to - from) * i) / n) }))
 }
 
-/** The store's fly-to tween (`Globe.tsx`: cubic ease over 1.6 s at 60 fps), `flyTarget` set until it lands. */
+/** The store's fly-to tween (`lib/flight.ts`, as `Globe.tsx` runs it: 96 frames ≈ 1.6 s at 60 fps), `flyTarget` set until it lands. */
 function flightPath(start: GlobeViewState, dest: Flight): Frame[] {
-  const frames: Frame[] = []
   const n = 96
-  const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
-  for (let i = 1; i <= n; i++) {
-    const e = ease(i / n)
-    const view = v(
-      start.longitude + (dest.longitude - start.longitude) * e,
-      start.latitude + (dest.latitude - start.latitude) * e,
-      start.zoom + (dest.zoom - start.zoom) * e,
-    )
-    frames.push({ view, flight: i < n ? dest : null }) // `landed` clears it on the last frame
-  }
-  return frames
+  const { at } = flightTween(start, dest)
+  // `landed` clears the target on the last frame.
+  return Array.from({ length: n }, (_, k) => ({ view: at((k + 1) / n), flight: k + 1 < n ? dest : null }))
 }
 
 const HERO = v(25, 20, 1.3)
@@ -168,15 +161,14 @@ describe('(f) a fly-to requests only the tiers it stops in or falls back on', ()
     expect(got).toEqual(['overview'])
     expect(status).toBe(null)
     // The tile streams: r7 is never followed (the camera only crosses it; the overview is on
-    // screen the whole way), r8 only once the camera has reached its band.
+    // screen the whole way); r8 serves the destination from take-off, on one key.
     const flight = flightTier(dest, canvas, MANIFEST)
     expect(flight).toBe('r8')
     const r7 = lods.findIndex((l) => l.lod === 'r7')
     const r8 = lods.findIndex((l) => l.lod === 'r8')
     for (const f of path) {
-      const ft = flightTier(f.flight, canvas, MANIFEST)
-      expect(streamWanted(lods, r7, f.view, canvas, 'overview', ft)).toBe(false)
-      expect(streamWanted(lods, r8, f.view, canvas, 'overview', ft)).toBe(f.view.zoom >= entryOf('r8', f.view.latitude, canvas))
+      expect(streamView(lods, r7, f.view, canvas, 'overview', f.flight)).toBe(null)
+      expect(tileKey(streamView(lods, r8, f.view, canvas, 'overview', f.flight)!, canvas)).toBe(tileKey(dest, canvas))
     }
   })
 

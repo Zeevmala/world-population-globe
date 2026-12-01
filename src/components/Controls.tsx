@@ -1,4 +1,5 @@
 import { MAX_ZOOM, MIN_ZOOM } from '../lib/camera'
+import { NUDGE_ZOOM } from '../lib/flight'
 import { HERO_CENTER, heroZoom } from '../lib/hero'
 import { effectiveBands } from '../lib/tierBands'
 import { bandsFor, type LadderBand } from '../lib/zoomLadder'
@@ -16,8 +17,8 @@ import {
   IconPlus,
 } from './icons'
 
-/** Zoom step per +/− press — about two presses per tier band (22 km → 9 km → 3 km → 1 km → 400 m). */
-export const ZOOM_STEP = 0.7
+/** Zoom step per +/− press (`lib/flight.ts`, where the flight simulation reads it too). */
+export const ZOOM_STEP = NUDGE_ZOOM
 
 export type ShareState = 'idle' | 'copied' | 'failed'
 

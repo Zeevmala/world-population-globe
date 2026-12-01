@@ -335,6 +335,43 @@ agent flagged the same thing it is listed once with all of them named.
   ticks 17–19, so the delivery byte-size parameters fail `--check` for every tick until
   the scorecard is updated at the end of the run.
 
+### 2026-12-01 · tick 21 · Stream a flight's destination from take-off
+
+- [missing] (checker 1, maker) zoom nudges are flights — `zoomBy` sets `flyTarget` (420 ms,
+  now `zoomOnly`), so any per-flight rule runs on every +/− click, where the camera starts
+  inside the tier on screen — evidence: `src/store/useGlobeStore.ts` `zoomBy`; checker 1's
+  probe (13/26 uncovered frames at Tokyo z9.1 → 9.8 on the first cut)
+  suggest: an item that says "while `flyTarget` is set" names nudges explicitly.
+- [missing] (checker 1, maker) `serve` publishes at once, with `settled` = the served key's
+  tiles, whenever those tiles are cached — so serving the tier on screen any key but the
+  camera's can drop it in the same frame — evidence: `src/data/useTileStreaming.ts`
+  `serve`; `src/lib/tiles.ts` `tileSetCovers`; now in `docs/architecture.md` §3b.
+- [wrong] (maker) "a user drag interrupts a flight and `landed` clears `flyTarget`" (the
+  orchestrator's tick notes) — nothing on a drag calls `landed`; the tween overwrites the
+  camera every frame until t = 1, so a drag during a search flight is overridden —
+  evidence: `src/components/Globe.tsx`, the fly-to effect and `onInteractionStateChange`
+  suggest: say "a target replaced or cleared (unmount, a newer `flyTo`)".
+- [wrong] (checker 2) `docs/architecture.md` §3b, the new "Serving any key other than the
+  camera's…" paragraph — with uncached destination tiles the old `settled` set is kept
+  while loading, so the departure tier drops when the camera pans off it, not at take-off,
+  and the fallback is the whole tier (mid), since r7 does not stream in flight —
+  evidence: `useTileStreaming.ts` `serve`, the `put({...prev, status:'loading'})` branch;
+  checker 2's scratch `probe.mjs` / `probe2.mjs`
+  suggest: "during a search flight the tier on screen stops streaming; once the camera pans
+  off its tiles the nearest loaded whole tier draws until the destination's merge covers
+  the camera".
+- [missing] (checker 2) a repeat search to the place already in view — `flightTween`'s
+  non-moving path writes the live centre while the streams key on the target centre, so a
+  drag during it re-serves at landing — evidence: `src/lib/flight.ts` `flightTween`;
+  `src/lib/lod.ts` `streamView`
+  suggest: treat a non-moving flight as `zoomOnly` in `streamView`.
+- [stale] (maker) `scripts/eval/measures/delivery.mjs` still hard-codes the hero at zoom 1.3.
+- [owner] 2026-12-01 open — search flights no longer stream the ground they cross, so a
+  flight that starts in a tiled tier shows a whole tier during the pan (mid instead of r7
+  for ~35 frames, Tokyo → Delhi). Keep (fewer requests, the landing arrives sooner) or
+  let the departure tier follow the camera too? — context: `specs/TODO.md`, Done note of
+  tick 21.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

@@ -14,6 +14,7 @@ import { useGlobeData } from '../data/useGlobeData'
 import { useTileStreaming } from '../data/useTileStreaming'
 import { useBasemapTexture } from '../data/useBasemapTexture'
 import { useReducedMotion } from '../lib/useReducedMotion'
+import { FLIGHT_MS, flightTween } from '../lib/flight'
 import { formatHash } from '../lib/urlState'
 import { AMBIENT_INTENSITY, HEADLIGHT_INTENSITY, RIM_INTENSITY, aimLights } from '../lib/lighting'
 
@@ -110,35 +111,29 @@ export function Globe() {
   // reduced-motion we jump straight to the target instead of tweening.
   useEffect(() => {
     if (!flyTarget) return
-    const wrapLng = (lng: number) => ((((lng + 180) % 360) + 360) % 360) - 180
-    const start = useGlobeStore.getState().viewState
-    const startLng = start.longitude
-    let dLng = flyTarget.longitude - startLng
-    dLng -= 360 * Math.round(dLng / 360) // shortest way around the globe
-
-    const startLat = start.latitude
-    const startZoom = start.zoom
-    const dLat = flyTarget.latitude - startLat
-    const dZoom = flyTarget.zoom - startZoom
-    // A zoom nudge (+/- button, keyboard) targets the current lng/lat, so it must not
-    // write them back each frame — that would freeze the idle spin for the tween's
-    // duration and fight the rotation rAF for the camera.
-    const moving = dLng !== 0 || dLat !== 0
-
-    if (reducedMotion) {
+    // The tween itself is pure (`lib/flight.ts`), shared with the tile streams' plan for the
+    // landing view and the flight simulation. A zoom nudge (+/- button, keyboard) is not
+    // `moving`: it must not write the centre back each frame — that would freeze the idle
+    // spin for the tween's duration and fight the rotation rAF for the camera.
+    const tween = flightTween(useGlobeStore.getState().viewState, flyTarget)
+    const write = (t: number) => {
       const live = useGlobeStore.getState().viewState
+      const at = tween.at(t)
       setViewState({
         ...live,
-        longitude: moving ? wrapLng(flyTarget.longitude) : live.longitude,
-        latitude: moving ? flyTarget.latitude : live.latitude,
-        zoom: flyTarget.zoom,
+        longitude: tween.moving ? at.longitude : live.longitude,
+        latitude: tween.moving ? at.latitude : live.latitude,
+        zoom: at.zoom,
       })
+    }
+
+    if (reducedMotion) {
+      write(1)
       landed(flyTarget.id)
       return
     }
 
-    const DURATION = flyTarget.durationMs ?? 1600
-    const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+    const DURATION = flyTarget.durationMs ?? FLIGHT_MS
 
     let raf = 0
     let started = false
@@ -149,14 +144,7 @@ export function Globe() {
         setFlying(true) // in the rAF callback, not the effect body (cascading-render lint)
       }
       const t = Math.min(1, (now - t0) / DURATION)
-      const e = ease(t)
-      const live = useGlobeStore.getState().viewState
-      setViewState({
-        ...live,
-        longitude: moving ? wrapLng(startLng + dLng * e) : live.longitude,
-        latitude: moving ? startLat + dLat * e : live.latitude,
-        zoom: startZoom + dZoom * e,
-      })
+      write(t)
       if (t < 1) raf = requestAnimationFrame(tick)
       else {
         setFlying(false)

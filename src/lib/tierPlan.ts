@@ -1,6 +1,7 @@
 import type { GlobeViewState, LodEntry, Manifest } from '../types'
 import { MAX_ZOOM } from './camera'
 import type { Canvas } from './footprint'
+import type { Flight } from './flight'
 import { floorEntry, tierEntry, wantedIndex } from './tierBands'
 
 /**
@@ -22,7 +23,7 @@ import { floorEntry, tierEntry, wantedIndex } from './tierBands'
 export const PREFETCH_LEAD = 0.5
 
 /** Destination of a camera flight in progress (the store's `flyTarget`, cleared on landing). */
-export type Flight = Pick<GlobeViewState, 'longitude' | 'latitude' | 'zoom'>
+export type { Flight }
 
 /**
  * The view the loader plans for: where a flight in progress will END, else the camera. A
@@ -91,7 +92,7 @@ export function pendingWholeTier(
   return entry.tiled || loaded[entry.lod] ? null : entry
 }
 
-/** The tier a flight's destination wants (`lod.ts` `streamWanted`), or null when nothing is flying. */
+/** The tier a flight's destination wants (`lod.ts` `streamView`), or null when nothing is flying. */
 export function flightTier(flight: Flight | null | undefined, canvas: Canvas, manifest: Manifest | null): string | null {
   if (!flight || !manifest?.lods.length) return null
   return manifest.lods[wantedIndex(flight, canvas, manifest.lods)].lod

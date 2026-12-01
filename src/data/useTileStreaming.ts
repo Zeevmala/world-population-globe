@@ -3,8 +3,7 @@ import { BASE } from './load'
 import { decodeTable } from './decodeClient'
 import { TILE_CACHE_MAX, TILE_RETRY_COOLDOWN_MS, TileStream } from './tileStream'
 import type { TileCols } from './tileStream'
-import { streamWanted } from '../lib/lod'
-import { flightTier } from '../lib/tierPlan'
+import { streamView } from '../lib/lod'
 import { selectParents, tileKey } from '../lib/tiles'
 import type { Canvas } from '../lib/footprint'
 import { useGlobeStore } from '../store/useGlobeStore'
@@ -159,12 +158,13 @@ async function serve(
 /**
  * Streams every tiled tier in the manifest — one {@link TileStream} per tier, each with
  * its own cache, retry state and timers — and publishes each tier's merged tiles to the
- * store's `tiles` under its name. A tier streams while {@link streamWanted} says so (its
- * band for this view's latitude and canvas is reached and, during a flight, it is where the
- * flight ends — or it is the tier on screen); when it stops, its timers and in-flight
- * work are abandoned, and its cache and last published set are kept for a quick return.
- * Re-selects only when the tile key ({@link tileKey}, the cull's bucket) changes, so
- * drag ticks inside a bucket cost a key comparison.
+ * store's `tiles` under its name. A tier streams the view {@link streamView} names: the
+ * camera while its band for this view's latitude and canvas is reached (or it is the tier on
+ * screen); during a flight, only the tier the flight ends on, for the flight's destination,
+ * from take-off. When it stops, its timers and in-flight work are abandoned, and its cache
+ * and last published set are kept for a quick return. Re-selects only when the tile key
+ * ({@link tileKey}, the cull's bucket) of that view changes, so drag ticks inside a bucket —
+ * and every frame of a flight — cost a key comparison.
  *
  * A failed tile does not blank the view: whatever loaded is published, and the failed
  * tile is retried on a bounded backoff (see `TileStream`). Work for a key is abandoned
@@ -179,8 +179,8 @@ export function useTileStreaming(): void {
   const selectionCanvas = useGlobeStore((s) => s.selectionCanvas)
   const activeLod = useGlobeStore((s) => s.activeLod)
   const setTiles = useGlobeStore((s) => s.setTiles)
-  // The tier a flight under way will end on (a primitive: re-renders only when it changes).
-  const flight = useGlobeStore((s) => flightTier(s.flyTarget, s.selectionCanvas, s.manifest))
+  // A flight under way (cleared on landing): its destination is served from take-off.
+  const flight = useGlobeStore((s) => s.flyTarget)
 
   const tiled = useMemo(() => manifest?.lods.filter((l) => l.tiled && l.indexFile) ?? [], [manifest])
   const streams = useRef(new Map<string, TierStream>())
@@ -212,16 +212,17 @@ export function useTileStreaming(): void {
       }
       const { ctl } = ts
       const lods = manifest?.lods ?? []
-      if (!streamWanted(lods, lods.indexOf(entry), view, selectionCanvas, activeLod, flight)) {
+      const at = streamView(lods, lods.indexOf(entry), view, selectionCanvas, activeLod, flight)
+      if (!at) {
         if (ctl.key) abandon(ctl)
         ctl.key = ''
         continue
       }
-      const key = tileKey(view, canvas)
+      const key = tileKey(at, canvas)
       if (key === ctl.key) continue
       ctl.key = key
       const gen = abandon(ctl)
-      void serve(ts, gen, view, canvas, setTiles)
+      void serve(ts, gen, at, canvas, setTiles)
     }
   }, [tiled, manifest, view, canvas, selectionCanvas, activeLod, flight, setTiles])
 }

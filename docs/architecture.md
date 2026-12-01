@@ -124,8 +124,15 @@ Kontur r8 *.gpkg  ──DuckDB(spatial+h3)──▶  COPY … PARTITION_BY(paren
 - **Client streaming** (`src/data/useTileStreaming.ts`): **one `TileStream` per tiled manifest
   entry** (its own cache, retry state and timers; nothing in `src/` names a tiled tier), each
   publishing a `TileSet` to the store's `tiles[lod]`. A stream runs while its band (for this view's
-  latitude and canvas) is reached or its tier is on screen (`streamWanted`) — during a fly-to, only
-  for the tier the flight ends on. On a change of the **tile key — the cull's bucket key**
+  latitude and canvas) is reached or its tier is on screen (`streamWanted`). During a fly-to
+  (`flyTarget`) only the tier the flight ends on streams, and it serves the **destination's** key
+  from take-off — one key, no mid-flight keys (`streamView`; the tween in `lib/flight.ts` lands
+  exactly on that view, so landing serves nothing again). Selection is unchanged: the tier draws
+  once its tiles cover the camera. `zoomBy` sets `flyTarget` too, so any per-flight streaming rule
+  runs on every +/− click: for a `zoomOnly` nudge the tier on screen keeps following the camera
+  (only a tier the nudge heads into gets the destination key early). `node
+  scripts/bench/flight_sim.mjs` simulates both (frames a nudge leaves the tier on screen
+  uncovered must be 0). On a change of the **tile key — the cull's bucket key**
   (canvas W×H rounded up to 16 px, zoom in 1/8 steps, center in Mercator steps of 1/6 of the shorter side) it selects
   the parents (at the entry's `tileParentRes`) whose cells **overlap the key's cull window**
   (`src/lib/tiles.ts` `selectParents`: a flood fill over `gridDisk` neighbours, each cell's edge arcs
@@ -149,8 +156,14 @@ Kontur r8 *.gpkg  ──DuckDB(spatial+h3)──▶  COPY … PARTITION_BY(paren
   the set's own key; off it, the canvas border is walked every 16 px against the settled
   parents). So the tier on screen keeps drawing while the next tier's tiles load, a pan into
   unloaded tiles falls back to the tier below rather than drawing a previous view's tiles, and a
-  cold deep link draws the finest tier loaded. The result is published as `activeLod`, which
-  `Controls` reads. **Loading** (`wholeTiersFor`, `lib/tierPlan.ts`) plans for the camera, or for
+  cold deep link draws the finest tier loaded.
+  **Serving any key other than the camera's can drop the tier on screen in the same frame:** when
+  a served key's parents are all cached, `serve` publishes at once with `settled` = that key's
+  visible set while keeping the old merged data, so `tileSetCovers` judges the camera against the
+  new, possibly smaller, set (a zoom-in nudge's target key covers less than the start view's).
+  A search flight accepts this for its first frames: between two places both at r8, r8's
+  departure tiles stop covering the camera at take-off and the tier below draws until the
+  destination's merge. The result is published as `activeLod`, which `Controls` reads. **Loading** (`wholeTiersFor`, `lib/tierPlan.ts`) plans for the camera, or for
   the destination of a flight under way (`flyTarget`, cleared on landing): the overview, every
   whole tier whose band holds the zoom or starts within 0.5 zoom above it (a wheel zoom-in gets a
   head start), and — when the wanted whole tier has not arrived — the whole tier below it as an

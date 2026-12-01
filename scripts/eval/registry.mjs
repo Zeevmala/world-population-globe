@@ -90,6 +90,13 @@ export const PARAMS = [
     command: 'npm run eval -- --only=tiling',
   },
   {
+    id: 'tiling.nudge_uncovered_frames', category: 'tiling', kind: 'measured', group: 'tiling', noise: 'deterministic',
+    title: 'Frames a +/− zoom nudge leaves the tier on screen not covering the camera (Σ over in, out and into r8 at Tokyo, Delhi, São Paulo, Cairo)', unit: 'frames', format: num,
+    direction: 'lower', anchors: [[0, 100], [1, 0]], target: 0,
+    levelUp: 'Hold at zero: a stream that serves the tier on screen any key but the camera\'s publishes a smaller settled set at once, and the tier drops to the one below (docs/architecture.md §3b).',
+    command: 'npm run eval -- --only=tiling',
+  },
+  {
     id: 'tiling.whole_tier_retry', category: 'tiling', kind: 'measured', group: 'tiling', noise: 'deterministic',
     title: 'A failed whole tier (r5 / mid) is requested again', unit: 'yes/no', format: yesNo('yes', 'no'),
     direction: 'higher', anchors: [[0, 0], [1, 100]], target: 1,

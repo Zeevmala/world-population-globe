@@ -43,23 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Stream a flight's destination from take-off: measured 2026-11-30 in Node
-      (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/flight_sim.mjs`; promote to `scripts/bench/`): on a 1.6 s search flight from
-      the hero on 1280×800 the destination tier's stream is first wanted 1200 ms in
-      (`streamWanted`, `src/lib/lod.ts`, gates on the CAMERA's zoom) and
-      `useTileStreaming.ts` serves the camera's key, not the destination's — 18 keys / 28
-      tiles (1.84 MB) requested for Tokyo against 7 needed, Delhi 15 vs 6, São Paulo 22 vs
-      6, Cairo 9 vs 5; the landing shows 22 km cells until the real tiles settle.
-      Change: while `flyTarget` is set, the flight tier's stream serves the destination
-      view's key once, from take-off, and no mid-flight keys; selection and coverage are
-      unchanged (the tier draws only once it covers the camera).
-      Accept: (a) the committed sim prints first-wanted 0 ms, 1 key, tiles requested = the
-      destination's set, for the four cities; (b) unit tests on `streamWanted` / the key
-      choice with and without a flight, an interrupted flight (target cleared mid-way) and a
-      flight replaced by another; (c) the key served at landing equals the one served at
-      take-off (no second serve); (d) nothing is fetched for the bands a flight crosses.
-      Gate: verify + qa:render.
-
 - [ ] True cell area for every density number — tooltip, legend, encoding: measured
       2026-11-30 (data audit, `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/data/{audit,audit2}.mjs`): density is population ÷ the
       NOMINAL mean area of the resolution (`src/lib/density.ts`), but true area ÷ nominal
@@ -1555,3 +1538,58 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       places and `zoom_rebuild.mjs`'s header says "fill sublayer"; with a size-2 position
       buffer deck's `layer.getBounds()` returns null (nothing calls it today);
       `populationLayer.ts`'s doc comment still mentions "the fixed directional sun".)*
+
+- [x] Stream a flight's destination from take-off: measured 2026-11-30 in Node
+      (`/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/swe/flight_sim.mjs`; promote to `scripts/bench/`): on a 1.6 s search flight from
+      the hero on 1280×800 the destination tier's stream is first wanted 1200 ms in
+      (`streamWanted`, `src/lib/lod.ts`, gates on the CAMERA's zoom) and
+      `useTileStreaming.ts` serves the camera's key, not the destination's — 18 keys / 28
+      tiles (1.84 MB) requested for Tokyo against 7 needed, Delhi 15 vs 6, São Paulo 22 vs
+      6, Cairo 9 vs 5; the landing shows 22 km cells until the real tiles settle.
+      Change: while `flyTarget` is set, the flight tier's stream serves the destination
+      view's key once, from take-off, and no mid-flight keys; selection and coverage are
+      unchanged (the tier draws only once it covers the camera).
+      Accept: (a) the committed sim prints first-wanted 0 ms, 1 key, tiles requested = the
+      destination's set, for the four cities; (b) unit tests on `streamWanted` / the key
+      choice with and without a flight, an interrupted flight (target cleared mid-way) and a
+      flight replaced by another; (c) the key served at landing equals the one served at
+      take-off (no second serve); (d) nothing is fetched for the bands a flight crosses.
+      Gate: verify + qa:render.
+      *(Done 2026-12-01, factory tick 21. What shipped: `src/lib/flight.ts` (the tween,
+      `FLIGHT_MS`, `flightDestination`, the nudge constants — `Globe.tsx` no longer carries
+      its own copy, and the last frame writes exactly the destination); `streamView` in
+      `lib/lod.ts`: during a search flight only the tier the flight ends on streams, on the
+      destination's key, from take-off; `scripts/bench/flight_sim.mjs` (the reviewer's sim,
+      now also the eval's tiling measure — it imports the hero, the tween and the nudge
+      constants instead of copying them). Measured (Node sim, 1280×800, hero z2.17): first
+      served at 0 ms (was 1200–1217 of 1600), 1 key per flight (was 10–18), tiles requested
+      = needed: Tokyo 7/7 (was 28), Delhi 6/6 (15), São Paulo 6/6 (22), Cairo 5/5 (9);
+      nothing for crossed bands; no second serve at landing — the second checker drew
+      10,387 random flights incl. the antimeridian and zoom-bucket edges: take-off key =
+      landing key in every one.
+      One review send-back: the first checker found that `zoomBy` (+/− buttons, keyboard)
+      sets `flyTarget` too, so the new rule served a zoom-in's smaller target key to the
+      tier on screen, `serve` published its smaller `settled` set at once, and r8 dropped
+      to a coarser tier for 13 of 26 frames over Tokyo and Delhi (0 before the change).
+      Fixed: during a `zoomOnly` flight the tier on screen keeps following the camera; only
+      a tier the nudge heads into gets the destination key early. The probe became a unit
+      test (4 failures on the first cut, passing now), the sim runs 12 nudge scenarios (0
+      uncovered frames; 10–13 with the exception removed) and the scorecard gained
+      `tiling.nudge_uncovered_frames`. A fresh checker passed it with its own store-level
+      probe (nudges in, out, across thresholds, rapid clicks, under spin and drag): no nudge
+      loses the tier it had at take-off. Gate green: 549 tests, build, `qa:render --quick`
+      PASS in 440 s. Tiling measured parameters: 27 → 72.
+      The trade-off, for the owner: during a search flight the tier on screen stops
+      streaming, so once the camera pans off its tiles the nearest loaded whole tier draws
+      until the destination's tiles cover the camera — e.g. a search from r7 over Tokyo to
+      Delhi shows mid for ~33–36 frames of the pan where r7 used to follow. Nearby r8 → r8
+      searches (≤ 0.8° at Tokyo) lose nothing.
+      Not verified: any of this in a real browser or on a real network (the proof is the
+      Node simulation of what the hook publishes); the hook itself is not under test, only
+      the rule it calls.
+      Minor left open: searching the place you are already at and dragging during the 1.6 s
+      keeps the streams keyed to the target centre (re-served at landing); the new §3b
+      paragraph in `docs/architecture.md` says the departure tier drops "at take-off" and
+      "the tier below draws" — true only when the destination's tiles are cached, and the
+      fallback is the whole tier; `flight_overfetch_ratio` counts only the destination
+      tier's requests.)*

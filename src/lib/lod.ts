@@ -2,7 +2,9 @@ import type { GlobeViewState, LodData, LodEntry, Manifest, TileSet } from '../ty
 // `.ts` extension: `scripts/bench/*.mjs` import this module under Node's native type stripping.
 import { bucketKey, bucketView, cameraFor, cullBucket, cullWindow } from './footprint.ts'
 import type { Canvas, CullBucket } from './footprint.ts'
-import { TIER_HYSTERESIS, bandThresholds, latitudeShift } from './tierBands.ts'
+import { TIER_HYSTERESIS, bandThresholds, latitudeShift, wantedIndex } from './tierBands.ts'
+import { flightDestination } from './flight.ts'
+import type { Flight } from './flight.ts'
 
 /** Hard cap on rendered cells per frame for the dense tier (perf guard). */
 const MAX_RENDERED_CELLS = 120_000
@@ -51,10 +53,7 @@ export function pickLod(
  * both streaming, except while the coarser is on screen and the finer is loading, or the
  * finer is held inside its hysteresis.
  *
- * `flight`: while a fly-to is under way, the tier its destination wants (`tierPlan.ts`
- * `flightTier`). A tier the camera merely passes through on the way — neither on screen
- * nor where the flight ends — does not stream: its tiles would be for views shown for a
- * frame or two, and they compete with the destination's.
+ * Not consulted during a flight: {@link streamView} decides then.
  */
 export function streamWanted(
   lods: readonly LodEntry[],
@@ -62,15 +61,52 @@ export function streamWanted(
   view: GlobeViewState,
   canvas: Canvas,
   activeLod?: string | null,
-  flight?: string | null,
 ): boolean {
   const t = bandThresholds(lods, canvas, view.latitude)
   const lat = latitudeShift(view.latitude)
-  const entry = lods[i]
   if (view.zoom < entryAt(t, lods, i, lat, activeLod)) return false
-  if (entry.lod === activeLod) return true
-  if (i + 1 < lods.length && view.zoom >= t[i + 1] + lat) return false
-  return flight == null || flight === entry.lod
+  if (lods[i].lod === activeLod) return true
+  return !(i + 1 < lods.length && view.zoom >= t[i + 1] + lat)
+}
+
+/**
+ * The view whose tile key tiled tier `lods[i]`'s stream serves (`useTileStreaming`), or
+ * null when the tier does not stream.
+ *
+ * With no flight under way: the camera, while {@link streamWanted}.
+ *
+ * While a fly-to is under way (`flight`, the store's `flyTarget`, cleared on landing): the
+ * flight's destination ({@link flightDestination}) for the one tier that view wants
+ * (`wantedIndex`, as `tierPlan.ts` `flightTier`), from take-off — its tiles are known the
+ * moment the flight starts, and the tween ends on exactly that view, so the key served at
+ * take-off is the key the camera has on landing and nothing is served twice. Every other
+ * tiled tier, including the one on screen at take-off, does not stream: a key for a view
+ * the camera passes through would fetch tiles shown for a frame or two (or never), in
+ * competition with the destination's. A flight that ends on a whole tier, or below every
+ * tiled band, streams nothing. Selection is not involved: the tier draws only once its
+ * published tiles cover the camera (`selectActive`).
+ *
+ * Except for the tier on screen during a zoom nudge ({@link Flight.zoomOnly}: the store's
+ * `zoomBy` sets `flyTarget` too, so this rule runs on every +/− click): it keeps following
+ * the camera, as with no flight. Serving it the target-zoom key instead would publish that
+ * key's smaller parent set at once (its tiles are already cached), and the tier would stop
+ * covering the camera — still near the start zoom — and drop to the tier below for the
+ * first half of the tween (`flight.test.ts`, "a zoom nudge never uncovers…"). A tier the
+ * nudge is heading into is not on screen, so it still gets the destination key early.
+ */
+export function streamView(
+  lods: readonly LodEntry[],
+  i: number,
+  view: GlobeViewState,
+  canvas: Canvas,
+  activeLod?: string | null,
+  flight?: Flight | null,
+): GlobeViewState | null {
+  if (flight && !(flight.zoomOnly && lods[i]?.lod === activeLod)) {
+    const dest = flightDestination(flight, view)
+    return lods.length && wantedIndex(dest, canvas, lods) === i ? dest : null
+  }
+  return streamWanted(lods, i, view, canvas, activeLod) ? view : null
 }
 
 /** Does a tiled tier's published set draw the whole screen of this view? (`lib/tiles.ts` `tileSetCovers`) */

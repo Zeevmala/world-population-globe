@@ -5,6 +5,8 @@ import { MAX_ZOOM, MIN_ZOOM, wrapLng } from '../lib/camera'
 import { HERO_CENTER, heroZoom } from '../lib/hero'
 import { wantedIndex } from '../lib/tierBands'
 import { arrivalZoom } from '../lib/tierPlan'
+import { NUDGE_MS } from '../lib/flight'
+import type { Flight } from '../lib/flight'
 import { INITIAL_BASEMAP, basemapReducer } from '../lib/basemap'
 import type { BasemapState, BasemapTextureKind } from '../lib/basemap'
 import { SETTLE_MS, resizingCanvas } from '../lib/selectionCanvas'
@@ -32,18 +34,14 @@ const INITIAL_VIEW: GlobeViewState = {
 type Status = 'idle' | 'loading' | 'ready' | 'error'
 
 /** A requested camera destination; `id` makes repeat flights to the same place retrigger. */
-export interface FlyTarget {
-  longitude: number
-  latitude: number
-  zoom: number
+export interface FlyTarget extends Flight {
   id: number
   /** Tween length; short for a zoom nudge, long for a cross-globe flight. */
   durationMs?: number
 }
 
-/** Tween length for a zoom-button / keyboard nudge — long enough to read as motion,
- *  short enough not to feel like waiting. */
-const ZOOM_TWEEN_MS = 420
+/** Tween length for a zoom-button / keyboard nudge (`lib/flight.ts`). */
+const ZOOM_TWEEN_MS = NUDGE_MS
 
 interface GlobeStore {
   manifest: Manifest | null
@@ -176,6 +174,7 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
           longitude: s.viewState.longitude,
           latitude: s.viewState.latitude,
           zoom: next,
+          zoomOnly: true,
           id: Date.now(),
           durationMs: ZOOM_TWEEN_MS,
         },

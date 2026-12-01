@@ -1,26 +1,17 @@
 /**
- * tiling — what the tile stream does during a place-search flight, simulated frame by
- * frame on the committed tile indexes with the app's own decisions (`streamWanted`,
- * `selectParents`, `tileKey`, `flightTier`, `arrivalZoom`). Simulated time, so the numbers
- * are deterministic. Promoted from the 2026-11-30 review's `flight_sim.mjs`.
- *
- * The tween is `Globe.tsx`'s fly-to: 1600 ms (`flyTarget.durationMs ?? 1600`), cubic
- * ease-in-out, from the hero (25, 20, z1.3 — `useGlobeStore.ts` INITIAL_VIEW) at 60 fps.
- * Both constants live inside a component; if they change there, change them here.
+ * tiling — what the tile stream does during a place-search flight: the flight simulation
+ * `scripts/bench/flight_sim.mjs` (`simulateFlights`), run on the committed manifest and tile
+ * indexes with the app's own decisions — the tween and its duration (`src/lib/flight.ts`, the
+ * one `Globe.tsx` runs), the hero (`src/lib/hero.ts` `heroZoom` for this canvas), the key each
+ * tiled tier serves (`lod.ts` `streamView`) and its parents (`selectParents`). Simulated
+ * time, so the numbers are deterministic. Promoted from the 2026-11-30 review's
+ * `flight_sim.mjs`; nothing here copies an app constant.
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { CANVAS, ROOT, importSrc, readJson, readManifest } from './io.mjs'
+import { CANVAS, ROOT, readJson, readManifest } from './io.mjs'
+import { FLIGHT_DESTINATIONS, describeFlight, describeNudge, simulateFlights, simulateNudges } from '../../bench/flight_sim.mjs'
 
-const DURATION_MS = 1600
-const FRAME_MS = 1000 / 60
-const HERO = { longitude: 25, latitude: 20, zoom: 1.3 }
-const DESTINATIONS = [
-  ['Tokyo', 139.7, 35.68],
-  ['Delhi', 77.2, 28.6],
-  ['São Paulo', -46.63, -23.55],
-  ['Cairo', 31.24, 30.04],
-]
 /** Does a failure handler in this source remove the tier from `requested`? (see measureTiling) */
 export function wholeTierRetryProbe(source) {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
@@ -30,49 +21,16 @@ export function wholeTierRetryProbe(source) {
   return false
 }
 
-const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
-
 export async function measureTiling() {
   const manifest = await readManifest()
-  const lods = manifest.lods
-  const { streamWanted } = await importSrc('src/lib/lod.ts')
-  const { selectParents, tileKey } = await importSrc('src/lib/tiles.ts')
-  const { flightTier, arrivalZoom } = await importSrc('src/lib/tierPlan.ts')
-  const { TILE_CACHE_MAX } = await importSrc('src/data/tileStream.ts')
-  const idx = {}
-  for (const l of lods) if (l.tiled) idx[l.lod] = new Set((await readJson(l.indexFile)).tiles.map((t) => t.parent))
-
-  let worstStart = -1
-  let requestedSum = 0
-  let neededSum = 0
-  const rows = []
-  for (const [name, lng, lat] of DESTINATIONS) {
-    const target = { longitude: lng, latitude: lat, zoom: arrivalZoom(manifest, lat, CANVAS) }
-    const flight = flightTier(target, CANVAS, manifest)
-    const i = lods.findIndex((l) => l.lod === flight)
-    if (!lods[i].tiled) throw new Error(`${name}: the flight lands on whole tier ${flight}, not a tiled one`)
-    let dLng = lng - HERO.longitude
-    dLng -= 360 * Math.round(dLng / 360)
-    let firstMs = null
-    let lastKey = ''
-    const requested = new Set()
-    for (let f = 0; f * FRAME_MS <= DURATION_MS; f++) {
-      const ms = f * FRAME_MS
-      const e = ease(Math.min(1, ms / DURATION_MS))
-      const view = { longitude: HERO.longitude + dLng * e, latitude: HERO.latitude + (lat - HERO.latitude) * e, zoom: HERO.zoom + (target.zoom - HERO.zoom) * e }
-      if (!streamWanted(lods, i, view, CANVAS, 'overview', flight)) continue
-      if (firstMs === null) firstMs = ms
-      const key = tileKey(view, CANVAS)
-      if (key === lastKey) continue
-      lastKey = key
-      for (const p of selectParents(view, CANVAS, lods[i].tileParentRes, TILE_CACHE_MAX).visible) if (idx[flight].has(p)) requested.add(p)
-    }
-    const needed = selectParents(target, CANVAS, lods[i].tileParentRes, TILE_CACHE_MAX).visible.filter((p) => idx[flight].has(p))
-    worstStart = Math.max(worstStart, firstMs ?? DURATION_MS)
-    requestedSum += requested.size
-    neededSum += needed.length
-    rows.push(`${name} → ${flight}: wanted at ${firstMs == null ? 'never' : Math.round(firstMs)} ms, ${requested.size}/${needed.length} tiles`)
-  }
+  const { flights, durationMs } = await simulateFlights({ manifest, canvas: CANVAS, readJson })
+  for (const f of flights) if (!f.tiled) throw new Error(`${f.name}: the flight lands on whole tier ${f.tier}, not a tiled one`)
+  const worstStart = Math.max(...flights.map((f) => f.firstMs ?? durationMs))
+  const requestedSum = flights.reduce((a, f) => a + f.requested, 0)
+  const neededSum = flights.reduce((a, f) => a + f.needed, 0)
+  const rows = flights.map(describeFlight)
+  const { nudges } = await simulateNudges({ manifest, canvas: CANVAS })
+  const uncovered = nudges.reduce((a, r) => a + r.uncovered, 0)
 
   // A failed whole tier: `useGlobeData.ts` adds the tier to its `requested` ref before the
   // fetch and only logs a failure, so the tier is never asked for again. The decision lives
@@ -85,8 +43,9 @@ export async function measureTiling() {
   const retries = wholeTierRetryProbe(await readFile(path.join(ROOT, 'src/data/useGlobeData.ts'), 'utf8'))
 
   return {
-    'tiling.flight_stream_start_ms': { value: worstStart, detail: `worst of ${DESTINATIONS.length} flights from the hero on 1280×800 — ${rows.join('; ')}` },
+    'tiling.flight_stream_start_ms': { value: worstStart, detail: `worst of ${FLIGHT_DESTINATIONS.length} ${durationMs} ms flights from the hero on ${CANVAS.width}×${CANVAS.height} — ${rows.join('; ')}` },
     'tiling.flight_overfetch_ratio': { value: requestedSum / neededSum, detail: `Σ tiles requested in flight ${requestedSum} ÷ Σ tiles the destinations need ${neededSum} — ${rows.join('; ')}` },
+    'tiling.nudge_uncovered_frames': { value: uncovered, detail: `${nudges.length} nudges on ${CANVAS.width}×${CANVAS.height}, the tiles of every served key published at once — ${nudges.map(describeNudge).join('; ')}` },
     'tiling.whole_tier_retry': { value: retries ? 1 : 0, detail: retries ? 'a failure handler in useGlobeData.ts takes the tier out of `requested`, so it can be asked for again (static probe)' : 'useGlobeData.ts never re-requests a failed whole tier: no failure handler takes it out of `requested` (static probe of the hook)' },
   }
 }
