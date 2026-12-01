@@ -479,6 +479,21 @@ agent flagged the same thing it is listed once with all of them named.
   fewer attempts for whole tiers than for 32 kB tiles? — context: `src/data/retryPolicy.ts`;
   `specs/TODO.md`, Done note of tick 25.
 
+### 2026-12-01 · owner rulings on Sprint 11's open decisions
+
+- [owner] 2026-12-01, verbatim: "about my decisions. Low density, no, The shaded relief and
+  the globe vision should be visible only where the population has no columns, so the globe
+  would appear more real. About number 2, okay. Number 3, okay. And 4 through 7, I didn't
+  realize what you want, so we explained them." — context: the seven decisions listed at
+  the end of Sprint 11 (`PROJECT_STATE.md`, "Level-up plan"; `specs/TODO.md` Backlog).
+  The orchestrator's reading, to be confirmed with the owner before it is built:
+  (1) low-density cells — "no" answers "should any cell be allowed to render darker than
+  the land it stands on?"; and columns stay opaque: the relief is seen only where there is
+  no column, never through one (so: a floor on the ramp's dark end, not fading or
+  translucency); (2) relief strength — go louder, toward the encoder's 0.050 ceiling;
+  (3) phone hero — "okay" is ambiguous between the two options and was asked again;
+  (4)–(7) — not ruled on: the owner asked for them to be explained.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,
