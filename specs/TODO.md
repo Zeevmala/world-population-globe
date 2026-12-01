@@ -43,36 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] True cell area for every density number — tooltip, legend, encoding: measured
-      2026-11-30 (data audit, `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/data/{audit,audit2}.mjs`): density is population ÷ the
-      NOMINAL mean area of the resolution (`src/lib/density.ts`), but true area ÷ nominal
-      runs 0.607–1.207 over populated hexagons and 0.506 on the three populated pentagons;
-      42 % of people live in cells whose tooltip density is off by > 10 %. The legend's top
-      "55k" is `maxPopulation` ÷ nominal area = 40,673 / 0.7373 = 55,163 — yet with exact
-      `cellArea` no r8 cell exceeds 46,439 people/km² (6,093 cells sit at 46.0–46.4 k: the
-      source model's cap); the "densest" cell is just the cap-hit cell with the largest
-      true area (`8820a190e3fffff`, Tashkent). `docs/architecture.md` and `density.ts` say
-      "±25 %, < 1 % along the log ramp"; measured it is up to 4.6 % (6.2 % at pentagons).
-      Change: (1) hover density = population ÷ h3-js `cellArea(h3, 'km2')` for the one
-      hovered cell, the exact area shown; (2) height and colour from the area model the
-      architecture already uses for the cap bound (`tierFit.ts`: hexagon area = 1.2066·cos³θ
-      × the mean, θ to the nearest icosahedron face centre) evaluated per drawn cell from
-      the cached unit vectors — typed arrays, no per-cell objects, cost measured in Node at
-      120 k cells and reported; pentagons handled; (3) the shared domain max becomes the
-      maximum TRUE density: a `maxDensity` per tier written into the manifest by the
-      pipeline from the committed tiers (an offline step like `build_parents.py` — never a
-      hand edit; if the pipeline cannot run in this sandbox, report BLOCKED with what was
-      missing rather than typing the number into `src/`); (4) `verify:data` asserts each
-      tier's `maxDensity` against the files; (5) docs corrected to the measured range.
-      Accept: (a) unit test: hover density of `8820a190e3fffff` (40,673 people) is 46,262
-      ± 1 % and of pentagon `8430001ffffffff` within 1 % of population ÷ `cellArea`; (b) the
-      model's density is within 2 % of the exact one on a 10 k-cell sample per whole tier
-      (test, incl. cells next to icosahedron vertices); (c) the legend's top label is
-      ≤ 47 k and equals max `maxDensity`; (d) one place renders the same normalized value
-      (± 0.01) from r4 … r8 parents/children of a fixed cell chain (test) — the invariant
-      this exists for; (e) `verify:data` green with the new check, Σ-pop untouched.
-      Gate: verify + verify:data + qa:render.
-
 - [ ] Antimeridian centroids — every tier's lng/lat gated against its H3 cell: measured
       2026-11-30: 36 cells at |lng| ≥ 179.46 (Fiji's Taveuni / Vanua Levu, one
       in Chukotka; 18 in r4, 9 in r6, 9 in r8 on a full scan — `npm run eval -- --only=data`;
@@ -171,6 +141,15 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   9.44); beyond that, finer cells on desktop mean a higher cap. The cap was set when tiers
   drew sub-pixel prisms, and nothing since has been measured on a real GPU — a decision
   needs frame times at 120 k, 200 k and 300 k extruded cells on real hardware.
+- (small, from tick 22's review — true cell area) (1) A manifest without `maxDensity` (a
+  stale CDN or browser copy during a deploy, `max-age` 600) gives a density domain of 0:
+  every column flat and black, the legend without ticks, nothing logged — fall back to
+  `maxPopulation ÷ (0.5 × the mean cell area)` or fail loudly in `loadManifest`.
+  (2) `scripts/qa/lighting_qa.mjs`'s OCEAN part captures 0 px since the relief hid
+  `earth-sphere`: switch it to the flat basemap for that capture. (3) The eval's
+  `data.tooltip_area_ratio` is 1 by construction: point it at the layer's `onHover`.
+  (4) With the domain at 46 k the legend's "10k" and "46k" labels touch ("10k46k" in
+  `scripts/qa/out/cross-r7-6.7.png`) — the queued HUD item redoes the labels.
 - (candidate, from tick 13's review — needs an owner go-ahead and a breakdown) Thresholds
   that know the longitude too. Tick 13 keeps a tier's threshold a function of canvas and
   latitude band by taking the worst longitude in the band, so every place pays for the
@@ -1593,3 +1572,69 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       "the tier below draws" — true only when the destination's tiles are cached, and the
       fallback is the whole tier; `flight_overfetch_ratio` counts only the destination
       tier's requests.)*
+
+- [x] True cell area for every density number — tooltip, legend, encoding: measured
+      2026-11-30 (data audit, `/tmp/claude-0/-home-user-world-population-globe/0e204c8a-62a7-5530-a26e-0a6eeb7b3725/scratchpad/data/{audit,audit2}.mjs`): density is population ÷ the
+      NOMINAL mean area of the resolution (`src/lib/density.ts`), but true area ÷ nominal
+      runs 0.607–1.207 over populated hexagons and 0.506 on the three populated pentagons;
+      42 % of people live in cells whose tooltip density is off by > 10 %. The legend's top
+      "55k" is `maxPopulation` ÷ nominal area = 40,673 / 0.7373 = 55,163 — yet with exact
+      `cellArea` no r8 cell exceeds 46,439 people/km² (6,093 cells sit at 46.0–46.4 k: the
+      source model's cap); the "densest" cell is just the cap-hit cell with the largest
+      true area (`8820a190e3fffff`, Tashkent). `docs/architecture.md` and `density.ts` say
+      "±25 %, < 1 % along the log ramp"; measured it is up to 4.6 % (6.2 % at pentagons).
+      Change: (1) hover density = population ÷ h3-js `cellArea(h3, 'km2')` for the one
+      hovered cell, the exact area shown; (2) height and colour from the area model the
+      architecture already uses for the cap bound (`tierFit.ts`: hexagon area = 1.2066·cos³θ
+      × the mean, θ to the nearest icosahedron face centre) evaluated per drawn cell from
+      the cached unit vectors — typed arrays, no per-cell objects, cost measured in Node at
+      120 k cells and reported; pentagons handled; (3) the shared domain max becomes the
+      maximum TRUE density: a `maxDensity` per tier written into the manifest by the
+      pipeline from the committed tiers (an offline step like `build_parents.py` — never a
+      hand edit; if the pipeline cannot run in this sandbox, report BLOCKED with what was
+      missing rather than typing the number into `src/`); (4) `verify:data` asserts each
+      tier's `maxDensity` against the files; (5) docs corrected to the measured range.
+      Accept: (a) unit test: hover density of `8820a190e3fffff` (40,673 people) is 46,262
+      ± 1 % and of pentagon `8430001ffffffff` within 1 % of population ÷ `cellArea`; (b) the
+      model's density is within 2 % of the exact one on a 10 k-cell sample per whole tier
+      (test, incl. cells next to icosahedron vertices); (c) the legend's top label is
+      ≤ 47 k and equals max `maxDensity`; (d) one place renders the same normalized value
+      (± 0.01) from r4 … r8 parents/children of a fixed cell chain (test) — the invariant
+      this exists for; (e) `verify:data` green with the new check, Σ-pop untouched.
+      Gate: verify + verify:data + qa:render.
+      *(Done 2026-12-01, factory tick 22. What shipped: `pipeline/max_density.py` — an
+      offline step (committed tiers → manifest; h3ronpy `cells_area_km2` over Arrow batches,
+      plain DuckDB, no extensions, byte-stable) that `build_parents.py` runs on every
+      rebuild; `public/data/manifest.json` gains `maxDensity` per tier (overview 11,050.82 ·
+      r5 36,191.85 · mid 46,158.94 · r7 46,416.03 · r8 46,438.78) — the only file under
+      `public/data/**` that changed; `cellAreaRatio` in `tierFit.ts` is the one area model
+      (1.206·cos³θ, pentagons 0.505 read from the index bits) and `src/lib/cellDensity.ts`
+      builds a Float32 density column per (tier, cull) from the cull's unit vectors; height
+      and colour read it; the hovered cell divides by its exact h3-js `cellArea` and the
+      tooltip shows that area with no "≈"; the shared domain is max `maxDensity`, so the
+      legend's top is 46k (was 55k); `verify:data` re-derives each `maxDensity` with h3-js.
+      First-pass PASS. Gate green: 564 tests, build, `verify:data` ALL PASS, `qa:render
+      --quick` PASS in 469 s. Evidence (checker, independent of the pipeline and of
+      `verify_data`): the five `maxDensity` values re-derived from the Parquet match to
+      2 dp and every tier's Σ is unchanged; the model against h3-js `cellArea` on 187 k
+      chosen cells (pentagons and their rings, vertices, poles, antimeridian): worst 0.285 %
+      at an r4 pentagon, hexagons ≤ 0.17 %; `isPentagonWords` agrees with `isPentagon` on
+      all of them; `cellAreaFloor` differs from HEAD's by ≤ 4.4e-16, so no tier threshold
+      moved; `lighting_qa` TOPS 1.000 at five places and PAIR 0/255 with the new density —
+      the rendered colour follows the true-area model. Cost: 6–8 ms of JS per 120 k-cell
+      re-cull for the density column, 480 kB. Eval: `data.legend_domain_ratio` 1.19 → 1.00,
+      `data.tooltip_area_ratio` 0.505 → 1.00.
+      How Accept (d) was read: "same population ÷ true area → the same normalized value on
+      every tier, anywhere on the icosahedron" on four r8 → r4 chains (a real parent equals
+      its children only where population is uniform). One old test was removed with
+      `densityOf` (it proved the mean-area formula agreed with itself); the checker judged
+      the chain test a stronger replacement, not a weakened gate.
+      Incident, no lasting effect: the checker's "scratch copy" wrote through a symlink the
+      maker had left pointing at the real `public/`, replacing the manifest with HEAD's for
+      a moment; it restored the exact hunk, and the orchestrator re-ran `verify:data` (ALL
+      PASS) and re-checked the diff before committing. The symlink farm was deleted.
+      Not verified: the tooltip's new area label in a browser; `build_lods.py` /
+      `build_tiles.py` cannot run in this sandbox (DuckDB extension downloads are blocked),
+      so "a full rebuild produces the field" is proved for `build_parents.py` only.
+      Left open: the 36 antimeridian cells' modelled area is wrong until their centroids are
+      fixed (next item); the small items filed in the Backlog under "from tick 22".)*

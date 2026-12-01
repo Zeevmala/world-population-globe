@@ -372,6 +372,39 @@ agent flagged the same thing it is listed once with all of them named.
   let the departure tier follow the camera too? — context: `specs/TODO.md`, Done note of
   tick 21.
 
+### 2026-12-01 · tick 22 · True cell area for every density number — tooltip, legend, encoding
+
+- [stale] (maker, checker) `scripts/qa/lighting_qa.mjs`'s OCEAN probe — since the relief
+  became the default (`b1b478b4`) `earth-sphere` is `visible: false`, so the probe captures
+  0 px and always fails; TOPS and PAIR pass — evidence: `src/lib/basemap.ts` `basemapPlan`;
+  the run's log "OCEAN mid-Pacific: 0 sphere px"
+  suggest: switch to the flat basemap before that capture.
+- [missing] (maker) stored centroids feed more than the cull — any per-cell model that reads
+  lng/lat (the unit vectors) inherits the antimeridian defect; `849b5d7ffffffff`'s modelled
+  area is 23 % off — evidence: `scripts/cell_density.test.mjs` header.
+- [wrong] (maker) `docs/data.md` said `build_parents.py` output is byte-identical except
+  `generatedAt` — the Parquet footer's `created_by` carries the DuckDB version, so a run
+  under 2.0.1 rewrites every r5 / r7 file (11 bytes each) — evidence: `tail -c 120
+  public/data/r5.parquet | strings`
+  suggest: pin duckdb in the pipeline's requirements (docs corrected in this tick).
+- [missing] (maker) the area constants — `H3_AREA_SCALE` is 1.206 (a floor) where prose says
+  1.2066; measured true ÷ (cos³θ·mean) is 1.20654–1.20863 over whole tiers; pentagon ÷ mean
+  is 0.5064 at r4 falling to 0.5046 at r8 — evidence: `tierFit.ts`; `verify:data` output.
+- [missing] (maker) `build_parents.py` runs in this sandbox unchanged (duckdb 2.0.1, h3ronpy
+  0.22.0, pyarrow; ~98 s); `h3ronpy.cells_area_km2` is vectorized and returns an arro3
+  array that needs `pa.array(...)` — evidence: `pipeline/max_density.py`. DuckDB extension
+  downloads (`spatial`, `h3`) are blocked here, so `build_lods.py` / `build_tiles.py`
+  cannot run (orchestrator's probe, 2026-12-01).
+- [missing] (checker) a scratch "copy" of the repo built from directory symlinks writes
+  into the real tree — `scratchpad/repo/public` pointed at the real `public/`, and a
+  checker's write there replaced `public/data/manifest.json` for a moment — evidence: the
+  checker's verdict, tick 22
+  suggest: scratch copies are real directories (symlink files, never directories, for
+  read-only inputs); a checker never reuses a scratch tree it did not create.
+- [stale] (checker) eval `data.tooltip_area_ratio` now divides a helper by itself (1 by
+  construction) — evidence: `scripts/eval/measures/data.mjs`
+  suggest: measure the hover path (`buildPopulationLayer`'s `onHover`) or retire it.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

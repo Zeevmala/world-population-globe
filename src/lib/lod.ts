@@ -209,12 +209,14 @@ export function cullKeyFor(data: LodData | undefined, view: GlobeViewState, canv
 
 /**
  * Per-tier unit vectors (three float32 columns) — what the cull tests instead of paying
- * four trig calls per cell on every re-cull. Built once per tier object on its first cull
+ * four trig calls per cell on every re-cull, and what the density encoding's area model
+ * reads per drawn cell (`cellDensity.ts`). Built once per tier object on its first use
  * and dropped with it (weak key). 12 B per cell: 4.7 MB for r5 (393,791 cells), 24.2 MB
- * for mid (2,016,971 cells), 12 B × the merged cell count of each published tile set; no other
- * tier is culled (the overview renders whole). Float32 places a cell within ~1 m.
+ * for mid (2,016,971 cells), 12 B × the merged cell count of each published tile set, and
+ * 0.86 MB for the overview (71,283 cells; never culled, built for the density only).
+ * Float32 places a cell within ~1 m.
  */
-interface UnitColumns {
+export interface UnitColumns {
   x: Float32Array
   y: Float32Array
   z: Float32Array
@@ -224,7 +226,7 @@ const F32_SLACK = 4e-7
 
 const unitColumns = new WeakMap<LodData, UnitColumns>()
 
-function unitVectors(data: LodData): UnitColumns {
+export function unitVectors(data: LodData): UnitColumns {
   let u = unitColumns.get(data)
   if (u) return u
   const { lng, lat } = data

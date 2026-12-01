@@ -3,7 +3,7 @@ import { _GlobeViewport as GlobeViewport, createIterable } from '@deck.gl/core'
 import type { Layer } from '@deck.gl/core'
 import { H3HexagonLayer } from '@deck.gl/geo-layers'
 import { SolidPolygonLayer } from '@deck.gl/layers'
-import { cellToLatLng, gridDisk, latLngToCell } from 'h3-js'
+import { cellArea, cellToLatLng, getResolution, gridDisk, latLngToCell } from 'h3-js'
 
 // deck.gl's own layer-index resolver (not a package export) — what the draw pass feeds
 // `getPolygonOffset` as `layerIndex`.
@@ -13,10 +13,12 @@ import { diffProps } from '../../node_modules/@deck.gl/core/dist/lifecycle/props
 // The fill sublayer's tesselator (not a package export) — the other `getPolygon` caller.
 import PolygonTesselator from '../../node_modules/@deck.gl/layers/dist/solid-polygon-layer/polygon-tesselator.js'
 import { h3Column, packH3 } from '../data/h3Column'
+import { inferno } from '../lib/colorRamp'
+import { cellAreaKm2, densityDomainMax, makeDensityNorm } from '../lib/density'
 import { BoundaryCache } from '../lib/h3Boundary'
 import { maxColumnHeightM } from '../lib/scales'
-import { rng } from '../test/fixtures'
-import type { LodData } from '../types'
+import { MANIFEST, rng } from '../test/fixtures'
+import type { HoverInfo, LodData } from '../types'
 import { POPULATION_MATERIAL, buildPopulationLayer } from './populationLayer'
 import type { DataContainer } from './populationLayer'
 
@@ -286,6 +288,59 @@ describe('population layer', () => {
     )
     onHover({ index: -1 })
     expect(setHover).toHaveBeenLastCalledWith(null)
+  })
+})
+
+describe('population layer density (true cell area)', () => {
+  /** A one-resolution tier of `cells` (h3 → population), as the decoder builds it. */
+  const tierOf = (cells: Record<string, number>): LodData => {
+    const ids = Object.keys(cells)
+    const ll = ids.map((id) => cellToLatLng(id))
+    return {
+      lod: 't',
+      h3Res: getResolution(ids[0]),
+      approxKm: 1,
+      h3: h3Column(packH3(ids)),
+      population: Float32Array.from(ids.map((id) => cells[id])),
+      lng: Float32Array.from(ll.map(([, x]) => x)),
+      lat: Float32Array.from(ll.map(([y]) => y)),
+      maxPopulation: Math.max(...Object.values(cells)),
+    }
+  }
+  const domainMax = densityDomainMax(MANIFEST)
+  const hoverOf = (data: LodData, index: number) => {
+    const setHover = vi.fn()
+    const layer = buildPopulationLayer(data, null, 's', true, domainMax, 1, setHover, new BoundaryCache(16))
+    ;(layer.props.onHover as (i: { index: number }) => void)({ index })
+    return { hover: setHover.mock.lastCall![0] as HoverInfo, layer }
+  }
+
+  it('hover: the Tashkent cap cell (40,673 people) is 46,262 people/km² over its exact area', () => {
+    const { hover } = hoverOf(tierOf({ '8820a190e3fffff': 40673 }), 0)
+    expect(hover.areaKm2).toBe(cellArea('8820a190e3fffff', 'km2'))
+    expect(Math.abs(hover.density / 46262 - 1)).toBeLessThan(0.01)
+    // The old nominal-area readout: 40,673 ÷ 0.7373 = 55,163 — 19 % high.
+    expect(hover.density).toBeLessThan(40673 / cellAreaKm2(8) / 1.18)
+  })
+
+  it('hover: the populated r4 pentagon 8430001ffffffff reads population ÷ its exact area', () => {
+    const { hover } = hoverOf(tierOf({ '8430001ffffffff': 16132, '8430003ffffffff': 100 }), 0)
+    const exact = 16132 / cellArea('8430001ffffffff', 'km2')
+    expect(Math.abs(hover.density / exact - 1)).toBeLessThan(0.01)
+  })
+
+  it('draws height and colour from population ÷ true area, through the cull indices', () => {
+    const cells = { '8820a190e3fffff': 40673, '8430001ffffffff': 16132 }
+    const norm = makeDensityNorm(domainMax)
+    for (const [id, pop] of Object.entries(cells)) {
+      const data = tierOf({ [id]: pop })
+      const { layer } = hoverOf(data, 0)
+      const props = layer.props as unknown as Props
+      const t = (props.getElevation as (o: unknown, i: { index: number }) => number)(null, { index: 0 })
+      expect(Math.abs(t - norm(pop / cellArea(id, 'km2')))).toBeLessThan(0.001)
+      const [r, g, b] = (props.getFillColor as (o: unknown, i: { index: number }) => number[])(null, { index: 0 })
+      expect([r, g, b]).toEqual(inferno(t))
+    }
   })
 })
 

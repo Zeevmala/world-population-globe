@@ -2,10 +2,12 @@ import type { Color, Layer, PickingInfo } from '@deck.gl/core'
 import { SolidPolygonLayer } from '@deck.gl/layers'
 
 import { inferno } from '../lib/colorRamp'
+import { cellDensities, trueCellAreaKm2 } from '../lib/cellDensity'
 import { buildColumnGeometry } from '../lib/columnGeometry'
 import { cellAreaKm2, makeDensityNorm } from '../lib/density'
 import { MATTE_MATERIAL } from '../lib/lighting'
 import { BoundaryCache, h3Words } from '../lib/h3Boundary'
+import { unitVectors } from '../lib/lod'
 import type { HoverInfo, LodData } from '../types'
 
 type AccessorInfo = { index: number }
@@ -24,7 +26,9 @@ const boundaries = () => (sessionBoundaries ??= new BoundaryCache())
  * the geometry as external buffers (`lib/columnGeometry.ts`). With `_normalize: false`
  * `SolidPolygonLayer` reads no polygon and runs no earcut: `attributes.getPolygon` becomes the
  * `vertexPositions` attribute as is, `attributes.indices` the index buffer. Typed arrays and a
- * handful of wrapper objects — nothing per cell.
+ * handful of wrapper objects — nothing per cell. Beside what deck.gl reads, it carries the
+ * drawn cells' people/km² over their modelled true area (`density`, in draw order —
+ * `lib/cellDensity.ts`), which the height and colour accessors read.
  */
 export type DataContainer = {
   length: number
@@ -33,6 +37,7 @@ export type DataContainer = {
     getPolygon: { value: Float64Array; size: 2 }
     indices: { value: Uint32Array; size: 1 }
   }
+  density: Float32Array
 }
 
 // deck.gl diffs `data` by reference: a new container is a full data change — geometry
@@ -51,11 +56,13 @@ const containers = new WeakMap<
 
 function makeContainer(data: LodData, indices: Uint32Array | null, cache: BoundaryCache): DataContainer {
   const count = indices ? indices.length : data.population.length
-  const g = buildColumnGeometry(h3Words(data.h3.packed), indices, count, cache)
+  const words = h3Words(data.h3.packed)
+  const g = buildColumnGeometry(words, indices, count, cache)
   return {
     length: count,
     startIndices: g.startIndices,
     attributes: { getPolygon: { value: g.positions, size: 2 }, indices: { value: g.indices, size: 1 } },
+    density: cellDensities(data.population, unitVectors(data), words, indices, count, cellAreaKm2(data.h3Res)),
   }
 }
 
@@ -107,13 +114,15 @@ export function buildPopulationLayer(
   setHover: (h: HoverInfo | null) => void,
   cache: BoundaryCache = boundaries(),
 ): Layer {
-  const { h3, population, lng, lat, approxKm, h3Res } = data
+  const { h3, population, lng, lat, approxKm } = data
   // Population per cell isn't comparable across tiers — cell area changes by 2,400×
-  // between r4 and r8 — so every tier is normalized on people/km² against one shared
-  // domain. Same place, same color and height, whichever tier is drawing it.
+  // between r4 and r8 — so every tier is normalized on people/km² over each cell's true
+  // area against one shared domain. Same place, same color and height, whichever tier is
+  // drawing it and wherever on H3's icosahedron the cell sits.
   const norm = makeDensityNorm(domainMax)
-  const areaKm2 = cellAreaKm2(h3Res)
-  const normAt = (i: number) => norm(population[i] / areaKm2)
+  const container = dataContainer(data, indices, cache)
+  const { density } = container
+  const normAt = (renderIndex: number) => norm(density[renderIndex])
   const srcOf = (renderIndex: number) => (indices ? indices[renderIndex] : renderIndex)
 
   // Non-iterable binary data ({length, startIndices, attributes}) + index-based accessors:
@@ -124,7 +133,7 @@ export function buildPopulationLayer(
   // they close over the same `data` / `indices` the container is keyed on.
   return new SolidPolygonLayer({
     id: 'population',
-    data: dataContainer(data, indices, cache),
+    data: container,
     extruded: true,
     // Off while dragging: a pickable layer re-renders the picking buffer on every
     // pointermove, doubling per-frame GPU work during a pan. Hover resumes on release.
@@ -150,9 +159,9 @@ export function buildPopulationLayer(
     _normalize: false,
     _windingOrder: 'CCW',
     positionFormat: 'XY',
-    getElevation: (_: unknown, info: AccessorInfo) => normAt(srcOf(info.index)),
+    getElevation: (_: unknown, info: AccessorInfo) => normAt(info.index),
     getFillColor: (_: unknown, info: AccessorInfo): Color => {
-      const [r, g, b] = inferno(normAt(srcOf(info.index)))
+      const [r, g, b] = inferno(normAt(info.index))
       return [r, g, b, 255]
     },
     onHover: (info: PickingInfo) => {
@@ -161,8 +170,11 @@ export function buildPopulationLayer(
         return
       }
       const i = srcOf(info.index)
+      // The one hovered cell gets its exact area (h3-js), not the drawn columns' model.
+      const cell = h3.at(i)
+      const areaKm2 = trueCellAreaKm2(cell)
       setHover({
-        h3: h3.at(i),
+        h3: cell,
         population: population[i],
         lng: lng[i],
         lat: lat[i],

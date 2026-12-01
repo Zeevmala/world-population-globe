@@ -11,7 +11,8 @@
  *           for the densest cells within RADIUS_PX of the screen centre, the pixel at the
  *           projected top-centre of the column against the legend's colour
  *           `inferno(log1p(density) / log1p(domainMax))` (the app's own `lib/density.ts` and
- *           `lib/colorRamp.ts`). Pass: the median rendered ÷ legend is within RATIO_BAND per
+ *           `lib/colorRamp.ts`; `density` is the drawn cell's people/km² over its true area,
+ *           read from the layer's data container, `lib/cellDensity.ts`). Pass: the median rendered ÷ legend is within RATIO_BAND per
  *           channel (channels whose legend value is under MIN_CHANNEL are skipped — a ratio of
  *           small integers is mostly rounding).
  *   pair    Two centres 120° of longitude apart (PAIR): the cells are binned by ramp position
@@ -29,7 +30,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { inferno } from '../../src/lib/colorRamp.ts'
-import { cellAreaKm2, densityDomainMax } from '../../src/lib/density.ts'
+import { densityDomainMax } from '../../src/lib/density.ts'
 import { launchBrowser } from './browser.mjs'
 import { appReady, setCamera } from './page-probe.mjs'
 import { decodePng } from './png.mjs'
@@ -72,7 +73,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const MANIFEST = JSON.parse(readFileSync(join(ROOT, 'public', 'data', 'manifest.json'), 'utf8'))
 const DOMAIN_MAX = densityDomainMax(MANIFEST)
-const AREAS = Object.fromEntries(MANIFEST.lods.map((l) => [l.h3Res, cellAreaKm2(l.h3Res)]))
 const INTRO_KEY = readFileSync(join(ROOT, 'src', 'App.tsx'), 'utf8').match(/const INTRO_KEY = '([^']+)'/)[1]
 const OCEAN = readFileSync(join(ROOT, 'src', 'layers', 'useGlobeLayers.ts'), 'utf8')
   .match(/const OCEAN: Color = \[(\d+), (\d+), (\d+)\]/)
@@ -129,30 +129,38 @@ async function settle(page, label) {
   }
 }
 
-/** In-page: the densest cells near the screen centre, with their ramp position and projected top-centre. */
-function topsNearCentre({ radiusPx, minNorm, max, areas, domainMax }) {
+/**
+ * In-page: the densest drawn cells near the screen centre, with their ramp position and
+ * projected top-centre. Walks the population layer's own data container — each drawn cell's
+ * density (`density`, people/km² over its true area) and its ring (`startIndices`, the
+ * positions), whose vertex mean is the cell centre to well under a pixel here.
+ */
+function topsNearCentre({ radiusPx, minNorm, max, domainMax }) {
   const s = window.__globe.getState()
   const deck = window.__deck
   const vp = deck.getViewports()[0]
   const lod = s.activeLod
-  const d = s.data[lod] || (s.tiles[lod] && s.tiles[lod].data)
   const denom = Math.log1p(domainMax)
   const pop = deck.props.layers.find((l) => l && l.id === 'population')
   const es = pop.props.elevationScale
-  const area = areas[d.h3Res]
+  const { density, startIndices, attributes } = pop.props.data
+  const pos = attributes.getPolygon.value
   const cx = vp.width / 2
   const cy = vp.height / 2
-  const { longitude, latitude, zoom } = s.viewState
-  const win = radiusPx * (360 / (512 * 2 ** zoom)) * 1.6
   const out = []
-  for (let i = 0; i < d.population.length; i++) {
-    if (Math.abs(d.lat[i] - latitude) > win) continue
-    let dg = Math.abs(d.lng[i] - longitude)
-    if (dg > 180) dg = 360 - dg
-    if (dg > win / Math.max(0.2, Math.cos((latitude * Math.PI) / 180))) continue
-    const t = Math.min(1, Math.log1p(d.population[i] / area) / denom)
+  for (let k = 0; k < pop.props.data.length; k++) {
+    const t = Math.min(1, Math.log1p(density[k]) / denom)
     if (t < minNorm) continue
-    const p = vp.project([d.lng[i], d.lat[i], t * es])
+    // Closed ring: the last vertex repeats the first.
+    const a = startIndices[k]
+    const b = startIndices[k + 1] - 1
+    let x = 0
+    let y = 0
+    for (let v = a; v < b; v++) {
+      x += pos[2 * v]
+      y += pos[2 * v + 1]
+    }
+    const p = vp.project([x / (b - a), y / (b - a), t * es])
     if (Math.hypot(p[0] - cx, p[1] - cy) > radiusPx) continue
     out.push({ x: p[0], y: p[1], t })
   }
@@ -165,7 +173,7 @@ async function measureTops(page, place) {
   const st = await settle(page, place.id)
   await sleep(1500)
   const img = await capture(page, `tops-${place.id}.png`)
-  const res = await page.evaluate(topsNearCentre, { radiusPx: RADIUS_PX, minNorm: MIN_NORM, max: MAX_CELLS, areas: AREAS, domainMax: DOMAIN_MAX })
+  const res = await page.evaluate(topsNearCentre, { radiusPx: RADIUS_PX, minNorm: MIN_NORM, max: MAX_CELLS, domainMax: DOMAIN_MAX })
   const cells = res.cells.map((c) => ({ ...c, exp: inferno(c.t), got: px(img, c.x, c.y) }))
   const ratios = [0, 1, 2].map((k) => cells.filter((c) => c.exp[k] >= MIN_CHANNEL).map((c) => c.got[k] / c.exp[k]))
   const med = ratios.map(median)

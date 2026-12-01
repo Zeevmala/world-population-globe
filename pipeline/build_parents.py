@@ -29,8 +29,9 @@ row loops):
 Output is deterministic: rows are written sorted by ``h3`` (tiles: by parent, then
 ``h3``) from a single-threaded COPY, so a re-run is byte-identical.
 
-It then (re)writes the r5 and r7 manifest entries and re-applies the band table to
-EVERY manifest entry, so this script is also how a band change reaches the manifest
+It then (re)writes the r5 and r7 manifest entries, re-applies the band table to
+EVERY manifest entry and recomputes every entry's ``maxDensity`` (``max_density.py``:
+the densest cell by true H3 cell area), so this script is also how a band change reaches the manifest
 without rebuilding the Kontur-sourced tiers. It needs the r8 pyramid
 (``build_tiles.py``) on disk: after a ``npm run data:tiles`` re-run it must run again.
 
@@ -51,6 +52,7 @@ import pyarrow as pa
 from h3ronpy.vector import cells_to_coordinates
 
 from kontur_common import OUT, ROOT, log
+from max_density import with_max_density
 from tiers import TIER_BY_LOD, apply_bands, bands
 
 TAG = "build_parents"
@@ -262,7 +264,9 @@ def main() -> int:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     ours = {e["lod"] for e in entries}
     lods = [e for e in manifest.get("lods", []) if e.get("lod") not in ours] + entries
-    manifest["lods"] = apply_bands(lods)
+    # Every tier's true-area density maximum, from the files as they are now on disk
+    # (max_density.py) — the last step of a full rebuild, so it always follows the data.
+    manifest["lods"] = with_max_density(con, apply_bands(lods))
     manifest["generatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     table_txt = ", ".join(f"{e['lod']} {e['minZoom']}–{e['maxZoom']}" for e in manifest["lods"])

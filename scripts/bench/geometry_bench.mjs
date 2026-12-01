@@ -9,7 +9,10 @@
  * a pan's re-cull over an overlapping window — on the India cull at zoom 2.5, which holds
  * more than the 120 k cap.
  *
- * Also printed: the per-vertex attribute fills both paths share (elevation, colour,
+ * Also printed: the density column the container carries (`cellDensities`, the drawn cells'
+ * people/km² over the modelled true area — `lib/cellDensity.ts`), built once per (tier, cull)
+ * from the tier's cached unit vectors, whose one-time build is timed too; the per-vertex
+ * attribute fills both paths share (elevation, colour,
  * picking, the fp64 split of the uploaded positions — 3 floats a vertex before, 2 after),
  * whether the two paths' positions / indices / vertexValid are identical, and the JS
  * objects each re-cull leaves reachable from what the layer keeps (`_getPaths` rows and
@@ -43,6 +46,8 @@ const { BoundaryCache, HI_WORD, LO_WORD, h3Words } = await import('../../src/lib
 const { buildColumnGeometry } = await import('../../src/lib/columnGeometry.ts')
 const { inferno } = await import('../../src/lib/colorRamp.ts')
 const { cellAreaKm2, densityDomainMax, makeDensityNorm } = await import('../../src/lib/density.ts')
+const { cellDensities } = await import('../../src/lib/cellDensity.ts')
+const { unitVectors } = await import('../../src/lib/lod.ts')
 
 const TIER = process.argv.slice(2).find((a) => !a.startsWith('--')) || 'mid'
 const arg = process.argv.find((a) => a.startsWith('--repeats='))
@@ -64,6 +69,12 @@ const [population, lng, lat] = [f32(await col('population')), f32(await col('lng
 const h3 = h3Column(packH3(await col('h3')))
 const data = { lod: TIER, h3Res: entry.h3Res, approxKm: entry.approxKm, h3, population, lng, lat, maxPopulation: 0 }
 const words = h3Words(h3.packed)
+// The unit vectors are cached per tier on its first cull; time a cold build on a copy.
+const tUnit = (() => {
+  const t0 = performance.now()
+  unitVectors({ ...data })
+  return performance.now() - t0
+})()
 const all = cullForView(data, VIEW, CANVAS).indices
 const vp = new GlobeViewport({ ...CANVAS, ...VIEW })
 const norm = makeDensityNorm(densityDomainMax(manifest))
@@ -102,8 +113,9 @@ function countObjects(root, stop = null) {
 }
 
 console.log(`${TIER}: the India z${VIEW.zoom} cull holds ${all.length.toLocaleString('en-US')} cells; median of ${REPEATS} (ms), boundary cache WARM`)
+console.log(`unit vectors (once per tier, cold): ${tUnit.toFixed(1)} ms for ${population.length.toLocaleString('en-US')} cells`)
 console.log('')
-console.log('cells    | BEFORE _getPaths  tesselate  = geometry | AFTER build  tesselate  = geometry | ×less | shared fills (elev+color+pick) | fp64 split before/after | identical | objects kept before/after')
+console.log('cells    | BEFORE _getPaths  tesselate  = geometry | AFTER build  tesselate  = geometry | ×less | density column | shared fills (elev+color+pick) | fp64 split before/after | identical | objects kept before/after')
 for (const N of SIZES) {
   if (all.length < N) throw new Error(`the cull holds ${all.length} cells, fewer than ${N}`)
   const idx = all.subarray(0, N)
@@ -135,6 +147,13 @@ for (const N of SIZES) {
   const tBin = time(() =>
     binary.updateGeometry({ ...tessOpts, data: container, geometryBuffer: container.attributes.getPolygon, buffers: container.attributes, getGeometry: getPolygon }),
   )
+  // The container's density column (true-area model), once per (tier, cull).
+  const unit = unitVectors(data)
+  let density = null
+  const tDensity = time(() => {
+    density = cellDensities(population, unit, words, idx, N, area)
+  })
+  container.density = density
   const objectsAfter = countObjects(container)
 
   // Same output?
@@ -155,7 +174,7 @@ for (const N of SIZES) {
   const pick = new Uint8Array(nV * 4)
   const tFill = time(() => {
     for (let k = 0; k < N; k++) {
-      const t = norm(population[idx[k]] / area)
+      const t = norm(density[k])
       const [r, g, b] = inferno(t)
       const c = k + 1
       for (let j = starts[k]; j < starts[k + 1]; j++) {
@@ -188,6 +207,6 @@ for (const N of SIZES) {
   const before = tPaths + tTess
   const after = tBuild + tBin
   console.log(
-    `${N.toLocaleString('en-US').padEnd(8)} |        ${f(tPaths)}    ${f(tTess)}   ${f(before)}  |     ${f(tBuild)}    ${f(tBin)}   ${f(after)}  | ${f(before / after, 5)} | ${f(tFill, 20)}          | ${f(tSplitBefore)} / ${f(tSplitAfter, 5)}       | ${String(same).padEnd(9)} | ${objectsBefore.toLocaleString('en-US')} / ${objectsAfter}`,
+    `${N.toLocaleString('en-US').padEnd(8)} |        ${f(tPaths)}    ${f(tTess)}   ${f(before)}  |     ${f(tBuild)}    ${f(tBin)}   ${f(after)}  | ${f(before / after, 5)} | ${f(tDensity, 14)} | ${f(tFill, 20)}          | ${f(tSplitBefore)} / ${f(tSplitAfter, 5)}       | ${String(same).padEnd(9)} | ${objectsBefore.toLocaleString('en-US')} / ${objectsAfter}`,
   )
 }

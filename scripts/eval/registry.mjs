@@ -133,7 +133,7 @@ export const PARAMS = [
   },
   {
     id: 'data.tooltip_area_ratio', category: 'data', kind: 'measured', group: 'data', noise: 'deterministic',
-    title: 'Worst tooltip density factor (true area ÷ nominal area, folded to ≤ 1) over the whole tiers', unit: '×', format: ratio(3),
+    title: 'Worst tooltip density factor (the area the tooltip divides by ÷ true area, folded to ≤ 1) over the whole tiers', unit: '×', format: ratio(3),
     direction: 'higher', anchors: [[0.5, 0], [0.8, 50], [0.95, 90], [1, 100]], target: 0.95,
     levelUp: 'Show the hovered cell\'s density over its true area (one h3-js cellArea call at hover time).',
     command: 'npm run eval -- --only=data',

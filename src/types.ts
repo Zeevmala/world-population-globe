@@ -12,6 +12,11 @@ export interface LodEntry {
   maxZoom: number
   cellCount: number
   maxPopulation: number
+  /**
+   * The tier's densest cell, people/km² over its TRUE H3 area (`pipeline/max_density.py`,
+   * re-derived by `verify:data`) — the shared density domain is the largest of these.
+   */
+  maxDensity: number
   sumPopulation: number
   bytes?: number
   /** Tiled tiers (e.g. r8) stream per-viewport from an index instead of a single file. */
@@ -102,9 +107,9 @@ export interface HoverInfo {
   lng: number
   lat: number
   approxKm: number
-  /** Nominal area of a cell at this resolution (km²) — see `lib/density.ts`. */
+  /** The hovered cell's exact area (km², h3-js `cellArea` — `lib/cellDensity.ts`). */
   areaKm2: number
-  /** People per km², the quantity the color ramp and column height encode. */
+  /** People per km² over that area, the quantity the color ramp and column height encode. */
   density: number
 }
 

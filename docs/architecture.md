@@ -220,10 +220,22 @@ src/
   "density" label described a quantity the map wasn't drawing. Density is the only quantity
   comparable across resolutions, so it is the one that gets encoded, and the legend now
   prints real people/km² tick values at their true log positions.
-  - Cell area is the **nominal average for the resolution**, not per-cell. Real H3 cells
-    vary ~±25% around it, which moves a cell <1% along the log ramp; an exact `cellArea()`
-    per cell costs ~3.6 µs (≈7 s for the 2 M-cell mid tier), which no budget absorbs. The
-    UI says "≈" wherever it surfaces a number derived from it.
+  - **Density is over each cell's true area** (decided 2026-12-01; `lib/cellDensity.ts`).
+    It used to be over the resolution's mean hexagon area, said to be "±25 %, < 1 % along
+    the log ramp". Measured (2026-11-30 data audit): true ÷ mean runs 0.607–1.207 over populated
+    hexagons and 0.505 at the populated pentagons — up to 4.6 % of the ramp (6.2 % at a
+    pentagon), 42 % of people in cells whose readout was > 10 % off, and a legend top of
+    55 k (the most populous r8 cell over the mean area) where no cell exceeds 46.4 k. Now:
+    the columns divide by the area model `tierFit.ts` `cellAreaRatio` already used for the
+    cap bound (1.206 · cos³θ × the mean, θ to the nearest icosahedron face centre; 0.505 ×
+    for a pentagon, found from its index bits), evaluated per drawn cell from the cull's cached unit
+    vectors into a float32 column on the layer's data container — within 0.3 % of h3-js
+    `cellArea` on every whole tier (`scripts/cell_density.test.mjs`), ~8 ms of JS per
+    120 k-cell re-cull in Node (`scripts/bench/geometry_bench.mjs`, beside ~36 ms of
+    geometry); an exact `cellArea()` per drawn cell (~3.6 µs) would cost ~0.4 s. The tooltip divides by the hovered cell's exact `cellArea`
+    and shows that area, so it prints no "≈". The domain's top is the manifest's per-tier
+    `maxDensity` (true area), computed from the committed tiers by
+    `pipeline/max_density.py` and re-derived by `verify:data`.
 - **Column height is continuous in zoom, not stepped per tier.** `maxColumnHeightM(zoom)`
   (`lib/scales.ts`) = `min(800 km, max(1 km, 2.9e6 m · 2^(-1.425·zoom)))`, calibrated on the
   zoom-1.3 hero (800 km columns) and zoom ≈5.5 (13 km). The 1 km floor (since the zoom-10

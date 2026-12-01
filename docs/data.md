@@ -189,6 +189,7 @@ npm run data:tiles                                # r3 parents (the shipped pyra
 # 3. Coarse tiers (downloads 6.7 MB + 185 MB gz), then the derived ones.
 npm run data                       # -> overview.parquet, mid.parquet, then (build_parents.py)
                                    #    r5.parquet, tiles/r7/** + every manifest band from pipeline/tiers.py
+                                   #    + every tier's maxDensity (pipeline/max_density.py)
 
 # 4. Gate.
 npm run verify:data
@@ -213,7 +214,12 @@ Notes that will bite you:
   re-band every entry from `pipeline/tiers.py`; to change a band, edit the rule or the
   table there and run `python pipeline/build_parents.py` (~13 s, offline) — never edit
   the manifest. Its output is byte-identical across runs (rows sorted, one-thread COPY)
-  except the manifest's `generatedAt`.
+  except the manifest's `generatedAt` and the Parquet footer's `created_by` (the DuckDB
+  version string). It ends by recomputing every entry's `maxDensity` — the densest cell
+  over its true H3 area, `h3ronpy.cells_area_km2` over each Arrow batch — which is
+  `pipeline/max_density.py`; run that alone (~85 s, offline, plain DuckDB + h3ronpy) to
+  refresh the field without rebuilding a tier. It writes nothing else and a re-run is
+  byte-identical. `verify:data` re-derives each tier's maximum with h3-js `cellArea`.
 - Both `pipeline/.cache/*.gpkg.gz` and `*.gpkg` are cache-hit-skipped by name. Changing
   `DATA_DATE` without changing the cache filenames (`kontur_r4.gpkg.gz` etc.) will
   re-use the **old** download. Clear `pipeline/.cache/` on a version bump.

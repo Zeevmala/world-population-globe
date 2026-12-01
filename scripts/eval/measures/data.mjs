@@ -9,7 +9,8 @@
  * the r8 density maximum only calls it for cells that could beat the running maximum
  * (true area is never below half the nominal area — the pentagon, H3's smallest cell),
  * and the tooltip ratio calls it for every cell of the whole tiers only (r4–r6, 2.5 M
- * cells). For r7/r8 that would be ~42 M calls (~2–4 min), which `npm run eval` cannot
+ * cells) — against the area the app's hover path divides by (`src/lib/cellDensity.ts`
+ * `trueCellAreaKm2`), with the columns' modelled area (`cellDensities`) beside it. For r7/r8 that would be ~42 M calls (~2–4 min), which `npm run eval` cannot
  * afford; neither tier holds a pentagon (verify:data / the review's audit), and the
  * pentagons set the worst ratio.
  */
@@ -104,11 +105,17 @@ const inBoxes = (x, y, boxes) => boxes.some(([w, s, e, n]) => x > w && x < e && 
 export async function measureData({ offline }) {
   const manifest = await readManifest()
   const { cellAreaKm2, densityDomainMax } = await importSrc('src/lib/density.ts')
+  const { cellDensities, trueCellAreaKm2 } = await importSrc('src/lib/cellDensity.ts')
+  const { unitVectors } = await importSrc('src/lib/lod.ts')
+  const { h3Words } = await importSrc('src/lib/h3Boundary.ts')
+  const { h3Column, packH3 } = await importSrc('src/data/h3Column.ts')
   const out = {}
 
   // Positional: stored centroid vs h3-js cellToLatLng, every cell of every tier.
   const offByTier = {}
   let worstRatio = { r: Infinity }
+  let worstModel = { err: 0 }
+  let modelSkipped = 0
   let maxTrue = { d: 0 }
   let mid = null
   for (const entry of manifest.lods) {
@@ -119,13 +126,28 @@ export async function measureData({ offline }) {
     let cells = 0
     const scan = (c, wholeTier) => {
       const { h3: ids, lng, lat, population } = c
+      // The columns' modelled area for every cell of a whole tier: 1 person per cell → 1 / area.
+      let model = null
+      if (wholeTier) {
+        const t = { lod: entry.lod, h3Res: res, approxKm: 1, h3: h3Column(packH3(ids)), population: c.population, lng: Float32Array.from(lng), lat: Float32Array.from(lat), maxPopulation: 0 }
+        model = cellDensities(new Float32Array(ids.length).fill(1), unitVectors(t), h3Words(t.h3.packed), null, ids.length, nominal)
+      }
       for (let i = 0; i < ids.length; i++) {
         const [la, ln] = h3.cellToLatLng(ids[i])
-        if (havKm(la, ln, lat[i], lng[i]) > edgeKm) off++
+        const misplaced = havKm(la, ln, lat[i], lng[i]) > edgeKm
+        if (misplaced) off++
         if (wholeTier) {
-          const r = h3.cellArea(ids[i], 'km2') / nominal
+          const exact = h3.cellArea(ids[i], 'km2')
+          // The area the tooltip divides by (the app's hover path) over the exact area.
+          const r = trueCellAreaKm2(ids[i]) / exact
           const worst = Math.min(r, 1 / r)
           if (worst < worstRatio.r) worstRatio = { r: worst, ratio: r, cell: ids[i], lod: entry.lod }
+          // The model places a cell by its stored centroid: a misplaced one is the centroid's fault.
+          if (misplaced) modelSkipped++
+          else {
+            const err = Math.abs(1 / model[i] / exact - 1)
+            if (err > worstModel.err) worstModel = { err, cell: ids[i], lod: entry.lod }
+          }
         }
         // r8 density maximum: true area ≥ half the nominal area, so a cell can beat the
         // running maximum only if population / (nominal / 2) does.
@@ -154,15 +176,17 @@ export async function measureData({ offline }) {
       ' — "one cell edge" is h3-js v4 getHexagonEdgeLengthAvg; every cell is scanned (the 2026-11-30 review\'s 31 sampled r8 and found 4 there)',
   }
 
-  // Presented numbers: the legend's top stop and the tooltip's nominal-area density.
+  // Presented numbers: the legend's top stop and the tooltip's density.
   const domainMax = densityDomainMax(manifest)
   out['data.legend_domain_ratio'] = {
     value: domainMax / maxTrue.d,
-    detail: `legend domain max ${Math.round(domainMax).toLocaleString('en-US')} people/km² (nominal area) ÷ the densest r8 cell by true area ${Math.round(maxTrue.d).toLocaleString('en-US')} (${maxTrue.cell})`,
+    detail: `legend domain max ${Math.round(domainMax).toLocaleString('en-US')} people/km² (the manifest's maxDensity, src/lib/density.ts) ÷ the densest r8 cell by true area ${Math.round(maxTrue.d).toLocaleString('en-US')} (${maxTrue.cell})`,
   }
   out['data.tooltip_area_ratio'] = {
     value: worstRatio.r,
-    detail: `worst true-area ÷ nominal-area over every cell of the whole tiers (r4–r6): ${worstRatio.ratio.toFixed(4)} at ${worstRatio.cell} (${worstRatio.lod}); the tooltip's density is off by that factor there. r7/r8 not scanned (cost, see measures/data.mjs)`,
+    detail:
+      `worst (area the tooltip divides by — src/lib/cellDensity.ts trueCellAreaKm2) ÷ (h3-js cellArea), folded ≤ 1, over every cell of the whole tiers (r4–r6): ${worstRatio.ratio.toFixed(4)} at ${worstRatio.cell} (${worstRatio.lod}). ` +
+      `The columns' modelled area (cellDensities) is within ${(worstModel.err * 100).toFixed(2)} % of it at worst (${worstModel.cell}, ${worstModel.lod}; ${modelSkipped} cells with a misplaced stored centroid left out). r7/r8 not scanned (cost, see measures/data.mjs)`,
   }
 
   // Bounding-box sums on r6 against UN WPP 2022 (mid-2023).

@@ -3,8 +3,8 @@ import type { Manifest } from '../types'
 /**
  * Average area (km²) of an H3 *hexagon* at each resolution — a fixed property of
  * the H3 grid, not of our data. Generated from `h3-js` `getHexagonAreaAvg(r, 'km2')`
- * and inlined so the eager UI shell (Legend) can reason about density without
- * pulling h3-js into the entry chunk; h3-js stays in the lazy globe chunk.
+ * and inlined so the eager modules (tier bands, the Legend's chunk) need no h3-js;
+ * h3-js stays in the lazy globe chunk.
  */
 const HEX_AREA_KM2 = [
   4357449.416078383, // r0
@@ -26,22 +26,15 @@ const HEX_AREA_KM2 = [
 ] as const
 
 /**
- * Nominal cell area (km²) for an H3 resolution.
+ * Mean hexagon area (km²) at an H3 resolution — the grid's constant, not one cell's area.
  *
- * Real cells vary around this average (roughly ±25% with latitude and position in
- * the icosahedron face), so this is an approximation — but a *uniform* one within a
- * tier. On the log ramp a 25% area error moves a cell under 1% of the ramp's length,
- * while an exact per-cell `cellArea()` costs ~3.6 µs/cell (≈7 s for the 2 M-cell mid
- * tier), which no frame or worker budget can absorb. Nominal area it is, and the UI
- * says "≈" wherever it surfaces a number derived from it.
+ * Real cells are 0.60–1.21 × this (0.505 × at the twelve pentagons; measured over every
+ * populated cell, `cellDensity.test.ts`), so it is NOT the divisor of any density this app
+ * shows or encodes: the columns divide by the modelled true area and the tooltip by the
+ * exact one (`cellDensity.ts`). It sizes things on average — tier bands, cells per window.
  */
 export function cellAreaKm2(h3Res: number): number {
   return HEX_AREA_KM2[Math.max(0, Math.min(15, Math.round(h3Res)))]
-}
-
-/** People per km² for a cell holding `population` at resolution `h3Res`. */
-export function densityOf(population: number, h3Res: number): number {
-  return population / cellAreaKm2(h3Res)
 }
 
 /**
@@ -53,15 +46,16 @@ export function densityOf(population: number, h3Res: number): number {
  * different color and a 7× different height on either side of a zoom threshold, and
  * made the legend's "density" claim untrue. Density is the quantity that is actually
  * comparable across resolutions, so every tier is normalized against one domain: the
- * densest cell published by any tier (the r8 max — the finest tier resolves the
- * sharpest peaks). Derived from the manifest, so a pipeline re-run updates it.
+ * densest cell published by any tier, over its TRUE area — each tier's `maxDensity`,
+ * which the pipeline computes from the committed files (`pipeline/max_density.py`) and
+ * `verify:data` re-derives. Not `maxPopulation` ÷ the mean area: the most populous cell
+ * is not the densest, and that quotient (55 k) overstated the true maximum (46.4 k).
  */
 export function densityDomainMax(manifest: Manifest | null): number {
   if (!manifest) return 0
   let max = 0
   for (const lod of manifest.lods) {
-    const d = densityOf(lod.maxPopulation, lod.h3Res)
-    if (d > max) max = d
+    if (lod.maxDensity > max) max = lod.maxDensity
   }
   return max
 }
