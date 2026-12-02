@@ -43,26 +43,150 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-(empty — Sprint 11's ten items shipped in ticks 16–25. Next items come from the **Backlog**
-once broken down — start with the owner decisions; `PROJECT_STATE.md`, Sprint 11, "Level-up
-plan" orders them. Read `knowledge/README.md` first.)
+- [ ] Ramp floor above a louder relief — no cell darker than the land, terrain only between
+      the columns: decided by the owner 2026-12-01 / 12-02 (`knowledge/INBOX.md`): "The
+      shaded relief and the globe vision should be visible only where the population has no
+      columns, so the globe would appear more real", confirmed as: no cell darker than the
+      land it stands on (the darkest become a dim purple), every column solid, no fading, no
+      translucency; and the relief louder, "okay", toward the encoder's ceiling. Measured
+      2026-11-30 / 12-01 (design review and the re-grade, screenshots under the scratchpad's
+      `design/` and `regrade/`): 52 % of overview cells sit below ~5 people/km² where Inferno
+      is darker than the land (cells render (0,0,5)-ish on a (24,33,48) land and read as
+      holes over the Sahara, Tibet and the Andes); the relief uses a maximum luminance of
+      0.037 of the 0.050 `encode_relief.py` allows — at the hero the ocean varies ± 3 levels
+      of 8 bit and the Sahara 23,32,47 → 27,36,52: imperceptible, and on a phone invisible.
+      This changes a locked rule on the owner's authority: `CLAUDE.md`'s encoding invariant
+      and `VISION.md` say log1p → Inferno; after this item the COLOUR uses the ramp from a
+      floor upward, HEIGHT is unchanged.
+      Change: (1) one shared number, the basemap's luminance ceiling (today `MAX_Y = 0.050`
+      in `scripts/texture/encode_relief.py`, pinned to `src/lib/basemap.ts` by a test).
+      (2) Colour: `inferno(t0 + (1 − t0)·t)` — a linear re-map onto the ramp's upper part,
+      so order and perceptual uniformity are kept (NOT a clamp, which would give every
+      sparse cell one colour) — with t0 the smallest ramp position whose relative luminance
+      is ≥ that ceiling plus a stated margin, derived in code from the ceiling (a pure,
+      tested function in `src/lib/colorRamp.ts`), not typed. Column tops keep `opacity` 1.
+      (3) The legend draws the same re-mapped ramp (its ticks stay at their log1p
+      positions; say in its note or title nothing more than is needed — the ramp simply
+      starts at the floor colour). (4) Height is untouched: `getElevation` still the full
+      0–1 log1p density. (5) The relief louder: retune `encode_relief.py` so the texture
+      uses the headroom — keep max ≤ 0.050 and the coast a positive tone step; raise the
+      land and sea amplitude and the land's local contrast so that relief is visible at the
+      hero; re-encode both sizes; `--check` stays green with its bounds restated to what
+      you chose (never loosened past 0.050). (6) `scripts/qa/lighting_qa.mjs` expects the
+      re-mapped colour (its TOPS / PAIR parts must pass; fix its OCEAN part to capture on
+      the flat basemap — it has failed since the relief hid the sphere). (7) Docs:
+      `CLAUDE.md` invariant line, `VISION.md` "Truthful cartography", `docs/architecture.md`.
+      Accept: (a) Node tests: `t0` is derived from the ceiling and `relativeLuminance(
+      colour(t))` ≥ the ceiling for every t in [0, 1] (so no cell can be darker than any
+      basemap pixel), colour is strictly monotonic in luminance across t, colour(1) =
+      inferno(1), and the legend's CSS stops equal the layer's colours at 16 positions;
+      (b) `encode_relief.py --check --tiles <dir>` green on the new files: max ≤ 0.050,
+      land ≥ sea at the coast, no stripes at the caps, seam closed; and the decoded texture's
+      p5–p95 luminance spread over land and over sea is at least 2× the committed files'
+      (print both); (c) headless, hero at 1280×800 with the relief ready: the ocean's p5–p95
+      spread in 8-bit levels is at least 2× today's (print before and after), no rendered
+      column-top pixel is darker than the darkest basemap pixel in the frame, and
+      `lighting_qa.mjs` passes all three parts; (d) `basemap_qa.mjs --only main,relieffail`
+      still passes (georeferencing, luminance bound, fetch after first paint, fallback);
+      (e) height unchanged: a test that `getElevation` is byte-identical to HEAD's for a
+      sample tier; Σ-pop and `public/data/**` untouched; (f) LOOK at the hero and a regional
+      view over the Sahara / Tibet at both 1280×800 and 390×844 (Read the PNGs) and say
+      what you saw: sparse cells are a readable dim purple, not holes; the terrain reads
+      between them; the densest cores are still the brightest thing on the globe.
+      Not verified here, to be said so: the look on a real GPU and display.
+      Gate: verify + qa:render.
+
+- [ ] Phone layout pass — larger hero, a docked first-run cue, a readout clear of the rail:
+      decided by the owner 2026-12-02: the phone hero is "Larger" (≈ 296 px across on a
+      390 px phone, the globe's edge running under the buttons). Measured 2026-12-01 (the
+      re-grade and tick 24's checker, 390×844): the hero disc is 238 px; on first run the
+      cue (445–732 px) covers the whole legend (637–726 px) and the lower half of the globe;
+      the tap readout sits at y ≈ 515–628, over the zoom-out and help buttons; the bottom
+      HUD stack is ~200 px (24 % of the screen), the credit panel alone 98 px (two 44 px
+      rows); the legend's ramp is a fixed 224 px inside a ~290 px panel on desktop.
+      Change: `HERO_RAIL_CLEARANCE_PX` → 0 (the item-19 rule, limb radius = 0.38·min(W, H),
+      on every canvas) with its tests; the first-run cue on phone becomes a one-line docked
+      toast above the legend (or wherever it covers neither the legend nor more than a
+      sliver of the globe) and keeps its dismiss / "start exploring" behaviour and its
+      desktop form no longer covers the disc's lower third; the tap / hover readout on phone
+      is placed clear of the control rail in every state; the bottom stack is tightened
+      without any target under 44×44 px (e.g. one credit row with the second line inside
+      "About the data", or tighter row spacing — your call, show it); the legend ramp spans
+      its panel. No change to desktop targets, the encoding or the copy.
+      Accept: (a) Node: the hero tests updated for the rule (disc centred, on-load tier the
+      overview on 390×844, 1280×800, 1920×1080, 2560×1300); (b) headless on 390×844 and
+      360×740, getBoundingClientRect: on first run the cue's box intersects neither the
+      legend's nor more than 10 % of the globe's disc; the readout's box intersects no rail
+      button; every visible interactive target ≥ 44×44; the bottom stack ≤ 150 px tall with
+      the relief credit shown; (c) on 1280×800 the cue covers ≤ 10 % of the disc and the
+      legend's ramp width equals its panel's inner width; (d) LOOK at the phone first-run,
+      hero, tapped-cell and disclosure-open screenshots and the desktop first-run one, and
+      say what you saw; (e) the existing a11y behaviour holds (cue dismiss by keyboard,
+      focus order, reduced motion) — say how checked.
+      Gate: verify + qa:render.
+
+- [ ] Cell sizes by their true width; search on Enter only: decided by the owner 2026-12-02.
+      (1) Labels: the UI says "22 km / 9 km / 3 km / 1 km / 400 m cells" — H3 side lengths,
+      the provider's product names; an r8 hexagon is ~0.92 km across (0.74 km²), so the
+      label overstates resolution about 2×. The owner chose "True width": "≈ 0.9 km cells"
+      and so on. The width across flats is already in the code (`hexWidthKm` in
+      `src/lib/screenScale.ts`, from H3's mean cell area) — derive every label from it with
+      one formatter (two significant figures, "≈", km or m), in `Legend`, the zoom ladder
+      (`src/lib/zoomLadder.ts`), `DataStatus`, `FirstRunCue`, the screen-reader text in
+      `App.tsx`, the "About the data" copy ("the 9 km and 1 km levels"), `index.html` /
+      OG text if they name a size, `README.md`, `VISION.md`, `docs/architecture.md`'s tier
+      table (keep the H3 resolution and say which number is which). The manifest's
+      `approxKm` is pipeline output and stays; nothing in `src/` should print it as a cell
+      size any more. (2) Search: `Search.tsx` geocodes on a 350 ms debounce as you type; the
+      owner chose "Search on Enter only". Typing shows only the built-in suggestions (if
+      any exist today) and a hint ("Press Enter to search"); Enter (or the search button)
+      sends ONE request; the pending / error / empty / results states of
+      `src/lib/searchState.ts` gain "idle with a typed term" so "No places match" can never
+      show before a request was made (the ~350 ms flash tick 24's checker saw).
+      Accept: (a) Node test: one formatter gives ≈ 45 km / 17 km / 6.5 km / 2.4 km / 0.9 km
+      (state the exact strings) from `hexWidthKm` for r4–r8, and a grep-style test finds no
+      remaining "400 m" / "22 km cells"-style literal or `approxKm`-as-label in `src/`;
+      (b) the zoom ladder's labels still fit (its existing layout test, updated, no
+      overlap); (c) Node test on `searchState`: typing fires no request and never yields
+      the empty state; Enter fires exactly one; a failed request yields the error copy; a
+      new term after results resets to idle; (d) headless: type a term → zero requests to
+      the geocoder host; press Enter → exactly one; (e) LOOK at the legend, ladder and
+      search (typed, submitted with the geocoder blocked) at 1280×800 and 390×844.
+      Gate: verify + qa:render.
+
+- [ ] Gentle retry for a failed whole tier: decided by the owner 2026-12-02 — "Gentle": one
+      retry, then wait a few minutes or until the user moves the map — not the tiles'
+      policy (3 attempts per burst, 30 s cool-down), which for `mid.parquet` failing late
+      costs up to ~3 × 31 MB per ~36 s (tick 25's checker; eval: 51 attempts in 10 min).
+      Change: whole tiers get their own policy values through `src/data/retryPolicy.ts`
+      (tiles' values and behaviour unchanged — their tests untouched): 2 attempts per burst
+      (the first try and one retry after the existing backoff), then a rest of 5 minutes,
+      OR an earlier fresh burst when the user has moved the map since the burst was spent
+      (a view change that still wants the tier — define "moved" on the cull / plan key, not
+      on every pixel of a drag, and never during auto-rotate alone); `DataStatus` after a
+      spent burst says so plainly ("Couldn't load 3 km detail · will retry when you move
+      the map"); one `console.error` per burst as now; the eval's
+      `tiling.whole_tier_retry` probe follows (still "yes" for bounded retry; add the
+      attempts-in-10-min figure for a dead tier with a still view to its detail).
+      Accept: (a) fake-clock tests: fail → one retry at the backoff → spent; no further
+      request for 5 min with a still view; a fresh burst at 5 min; a fresh burst at once
+      when the plan key changes after a spent burst and the tier is still wanted; none when
+      it changes to a view that no longer wants the tier; auto-rotate alone does not
+      trigger one; (b) a dead tier with a still view makes ≤ 6 attempts in 10 minutes
+      (print the number; it was 51); (c) tiles' retry tests unchanged and green; (d) no
+      timer outlives the hook.
+      Gate: verify + qa:render.
 
 ## Backlog (needs breakdown before queueing)
 
-- **OWNER DECISION (2026-11-30, design review) — low-density cells over the relief.** 52 % of
-  overview cells are below ~5 people/km², where Inferno is darker than the land they stand
-  on (35 % render near-black), so sparse land reads as holes and will cover the hillshade
-  exactly where relief shows best. Options: fill alpha = smoothstep(0, 0.16, t) with the
-  legend's left end drawn the same way, or truncate the ramp's dark end. Either touches a
-  locked encoding rule; translucent extruded fills can show sorting artefacts.
-- **OWNER DECISION (2026-11-30, data audit) — the cell-size wording.** "22 km / 9 km / 3 km /
-  1 km / 400 m cells" are H3 edge lengths (Kontur's product names): an r8 hexagon is
-  ~0.92 km across and 0.74 km². Keep the names, or say "≈ 0.9 km cells" / the area
-  (`Legend`, `InfoPanel`, zoom ladder, `App.tsx` screen-reader text, `VISION.md`).
-- **OWNER DECISION (2026-11-30, data audit) — search-as-you-type against public Nominatim.**
-  `Search.tsx` geocodes on a 350 ms debounce; the public Nominatim usage policy forbids
-  autocomplete (from the auditor's memory of the policy — the page could not be fetched
-  here). Options: geocode on submit only, or bundle a small gazetteer for suggestions.
+- **DECIDED 2026-12-02 (owner, `knowledge/INBOX.md`) — Sprint 11's seven open decisions.**
+  (1) No cell renders darker than the land it stands on; columns stay solid; the relief is
+  seen only where there is no column. (2) The relief gets louder, toward the encoder's
+  ceiling. (3) The phone hero is the larger disc, its edge under the rail. (4) Search
+  flights keep streaming only their destination. (5) A failed whole tier retries gently:
+  once, then after a few minutes or when the map moves. (6) Cell sizes are labelled by
+  their true width ("≈ 0.9 km cells"). (7) Search geocodes on Enter only. Items 1–3 and
+  5–7 are queued; 4 is the shipped behaviour.
 - **OWNER DECISION — the 120 k cell cap against large canvases.** With tiers banded by
   on-screen size and the cull window guaranteed to fit the cap (ticks 8–12), the cap is
   now what limits detail on a big screen: 1920×1080 cannot show cells finer than ~4.5 px
@@ -96,23 +220,6 @@ plan" orders them. Read `knowledge/README.md` first.)
   the panel grew. (2) Search shows "No places match" for ~350 ms while the debounce runs:
   give `searchState` a pending input and show "Searching…". (3) Put the "About the data"
   region after its button in the DOM so Tab reaches its link.
-- **OWNER DECISION (2026-12-01, tick 25) — the retry cost of a dead whole tier.** Whole tiers
-  now retry on the tiles' policy: 3 attempts per burst, a 30 s cool-down, for as long as
-  the view wants the tier — up to ~3 × 31 MB per ~36 s if `mid.parquet` keeps failing late
-  in its download. Keep it, or give whole tiers a longer cool-down / fewer attempts
-  (`src/data/retryPolicy.ts`).
-- **OWNER DECISION (2026-12-01, tick 21) — what a search flight shows on the way.** Flights
-  no longer stream the ground they cross, so one that starts in a tiled tier shows a whole
-  tier during the pan (mid instead of r7 for ~35 frames, Tokyo → Delhi) in exchange for
-  the landing arriving sooner with a quarter of the requests. Keep, or let the departure
-  tier follow the camera as well.
-- **OWNER DECISION (2026-12-01, tick 19) — the phone hero.** Clear of the control rail (a
-  238 px disc on 390×844, as shipped) or larger and partly under it (≈ 296 px):
-  `HERO_RAIL_CLEARANCE_PX` in `src/lib/hero.ts`.
-- **OWNER DECISION (2026-12-01, tick 18) — how loud the relief is.** It uses a maximum
-  luminance of 0.037 of the 0.050 the encoder allows (the data's midpoint is 0.140); it is
-  subtle at the hero and clear at regional zooms. Louder is a constant in
-  `scripts/texture/encode_relief.py` and a re-encode.
 - (from the Sprint 11 re-grade, 2026-12-01 — regressions and gaps nobody had flagged; each
   measured from the reviewer's screenshots) (1) **Phone tap readout covers the zoom-out and
   help buttons**: it sits in the bottom grid (`src/App.tsx`), and the taller stack from

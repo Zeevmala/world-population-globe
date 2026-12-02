@@ -501,6 +501,19 @@ agent flagged the same thing it is listed once with all of them named.
   search-as-you-type against public Nominatim and not a bundled gazetteer — context:
   `specs/TODO.md` Backlog, "OWNER DECISION … search-as-you-type against public Nominatim".
 
+- [owner] 2026-12-02, chosen in a form — sparse cells: "Yes, that's it" to "no cell darker
+  than the land (the darkest become a dim purple), keep every column solid, and show terrain
+  only where there are no columns" — confirms the reading of the 2026-12-01 ruling: a floor
+  on the ramp's dark end, no fading, no translucency.
+- [owner] 2026-12-02, chosen in a form — the phone hero: "Larger" (≈ 296 px across on a
+  390 px phone; the globe's right edge runs under the buttons), not the shipped 238 px disc.
+- [owner] 2026-12-02, chosen in a form — search flights: "Keep fast landing" (download only
+  the destination's detail; coarser ground for ~half a second mid-flight is accepted).
+- [owner] 2026-12-02, chosen in a form — retrying a failed whole tier: "Gentle" (one retry,
+  then wait a few minutes or until the user moves the map), not the tiles' persistent policy.
+- [owner] 2026-12-01 — relief strength: "okay" to making it louder, toward the encoder's
+  0.050 luminance ceiling (see the verbatim entry above).
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,
