@@ -305,12 +305,19 @@ src/
     fewest pending — so tiles never queue behind mid's decode while the other slot is free, and
     with r5 and mid both in flight they queue behind r5. With no large job in flight it is the
     plain least-pending choice.
-  - **A failed whole tier is retried** (`data/wholeTiers.ts`) on the tiles' policy
-    (`retryPolicy.ts`: 2 s / 4 s backoff, 3 attempts per burst, 30 s cool-down), but always
-    waits out its backoff (each attempt re-downloads the whole file — 31 MB for mid) and only
-    while `wholeTiersFor` still wants it. One `console.error` per burst (the tier below keeps
+  - **A failed whole tier is retried gently** (`data/wholeTiers.ts`; owner's ruling
+    2026-12-02): its own values in `retryPolicy.ts` (`WHOLE_TIER_*`: 2 attempts per burst —
+    the first try and one retry after the 2 s backoff — then a 5 min rest), not the tiles'
+    (3 per burst, 30 s rest: a dead mid cost 51 attempts of up to 31 MB in 10 min; now 4).
+    A spent burst starts afresh at once when the user moves the map and the new view still
+    wants the tier — "moved" is a change of `tierPlan.ts` `planMoveKey` (the re-cull bucket
+    of the planned view: once per sixth of the screen, not per drag pixel; null under
+    auto-rotate, so rotation alone never counts). It always waits out its backoff within a
+    burst (each attempt re-downloads the whole file) and is only asked for while
+    `wholeTiersFor` still wants it. One `console.error` per burst (the tier below keeps
     the screen: a fault the user sees), and `DataStatus` says "Retrying …" in a burst and
-    "Couldn’t load … · will try again" once it is spent — never "Loading" for ever.
+    "Couldn’t load … · will retry when you move the map" once it is spent — never
+    "Loading" for ever.
   - **H3 indices travel packed.** An H3 index is a 64-bit integer whose canonical string is
     its lowercase hex — always 15 digits (mode-1 sets bit 59). So the column is a
     `BigUint64Array` (transferable, 16 MB for the mid tier vs ~80 MB of JS strings) and the

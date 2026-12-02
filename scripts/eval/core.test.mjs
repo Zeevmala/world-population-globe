@@ -259,6 +259,17 @@ describe('whole-tier retry probe', () => {
   }
   it('says yes for the app’s loader, no for one that never retries or one that retries unbounded', async () => {
     expect((await wholeTierRetryProbe()).ok).toBe(true)
+    // The app's loader on the tiles' values (3 per burst, 30 s rest): the old cost, now a no.
+    const { WholeTierLoader } = await import('../../src/data/wholeTiers.ts')
+    const { RETRY_COOLDOWN_MS, RETRY_MAX_ATTEMPTS } = await import('../../src/data/retryPolicy.ts')
+    class TilesPolicy extends WholeTierLoader {
+      constructor(load, deliver, opts) {
+        super(load, deliver, { ...opts, maxAttempts: RETRY_MAX_ATTEMPTS, cooldownMs: RETRY_COOLDOWN_MS })
+      }
+    }
+    const old = await wholeTierRetryProbe(TilesPolicy)
+    expect(old.ok).toBe(false)
+    expect(old.detail).toMatch(/→ 51 attempts in 10 min/)
     expect((await wholeTierRetryProbe(NeverRetries)).ok).toBe(false)
     expect((await wholeTierRetryProbe(TightLoop)).ok).toBe(false)
   })

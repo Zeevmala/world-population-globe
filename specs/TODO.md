@@ -43,28 +43,7 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Gentle retry for a failed whole tier: decided by the owner 2026-12-02 — "Gentle": one
-      retry, then wait a few minutes or until the user moves the map — not the tiles'
-      policy (3 attempts per burst, 30 s cool-down), which for `mid.parquet` failing late
-      costs up to ~3 × 31 MB per ~36 s (tick 25's checker; eval: 51 attempts in 10 min).
-      Change: whole tiers get their own policy values through `src/data/retryPolicy.ts`
-      (tiles' values and behaviour unchanged — their tests untouched): 2 attempts per burst
-      (the first try and one retry after the existing backoff), then a rest of 5 minutes,
-      OR an earlier fresh burst when the user has moved the map since the burst was spent
-      (a view change that still wants the tier — define "moved" on the cull / plan key, not
-      on every pixel of a drag, and never during auto-rotate alone); `DataStatus` after a
-      spent burst says so plainly ("Couldn't load 3 km detail · will retry when you move
-      the map"); one `console.error` per burst as now; the eval's
-      `tiling.whole_tier_retry` probe follows (still "yes" for bounded retry; add the
-      attempts-in-10-min figure for a dead tier with a still view to its detail).
-      Accept: (a) fake-clock tests: fail → one retry at the backoff → spent; no further
-      request for 5 min with a still view; a fresh burst at 5 min; a fresh burst at once
-      when the plan key changes after a spent burst and the tier is still wanted; none when
-      it changes to a view that no longer wants the tier; auto-rotate alone does not
-      trigger one; (b) a dead tier with a still view makes ≤ 6 attempts in 10 minutes
-      (print the number; it was 51); (c) tiles' retry tests unchanged and green; (d) no
-      timer outlives the hook.
-      Gate: verify + qa:render.
+(empty)
 
 ## Backlog (needs breakdown before queueing)
 
@@ -76,6 +55,15 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   once, then after a few minutes or when the map moves. (6) Cell sizes are labelled by
   their true width ("≈ 0.9 km cells"). (7) Search geocodes on Enter only. Items 1–3 and
   5–7 are queued; 4 is the shipped behaviour.
+
+- **OWNER DECISION — how often may a map move retry a dead whole tier? (tick 29).**
+  Today every cull-bucket change after a spent burst starts a fresh 2-attempt burst, with
+  no minimum gap: a continuous pan across a dead `mid.parquet` costs ~100 attempts
+  (≈ 3.1 GB) in 10 min at 5 s late failures — more than the policy it replaced (~35). The
+  still view is fixed (51 → 4). Options: (A, recommended) at most one move-triggered
+  burst per 60 s since the last burst was spent; (B) one per gesture (on drag end /
+  settle); (C) accept. Also decide: should wheel / button zoom stop auto-rotate (today
+  they do not, so those zooms never count as a move), and should a window resize count.
 
 - **Search leftovers from tick 28.** (a) The phone search button is 40×44 px — make it
   44 wide. (b) The keyboard footer reads "↵ to fly" while a search is pending, when Enter
@@ -1970,3 +1958,41 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       phone search button is 40×44 px; footer says "↵ to fly" while a search is pending;
       the hint says "Enter" where a phone keyboard says "search"; the scan misses a
       JSX-interpolated `{x.approxKm} km cells`.)*
+
+- [x] Gentle retry for a failed whole tier: decided by the owner 2026-12-02 — "Gentle": one
+      retry, then wait a few minutes or until the user moves the map — not the tiles'
+      policy (3 attempts per burst, 30 s cool-down), which for `mid.parquet` failing late
+      costs up to ~3 × 31 MB per ~36 s (tick 25's checker; eval: 51 attempts in 10 min).
+      Change: whole tiers get their own policy values through `src/data/retryPolicy.ts`
+      (tiles' values and behaviour unchanged — their tests untouched): 2 attempts per burst
+      (the first try and one retry after the existing backoff), then a rest of 5 minutes,
+      OR an earlier fresh burst when the user has moved the map since the burst was spent
+      (a view change that still wants the tier — define "moved" on the cull / plan key, not
+      on every pixel of a drag, and never during auto-rotate alone); `DataStatus` after a
+      spent burst says so plainly ("Couldn't load 3 km detail · will retry when you move
+      the map"); one `console.error` per burst as now; the eval's
+      `tiling.whole_tier_retry` probe follows (still "yes" for bounded retry; add the
+      attempts-in-10-min figure for a dead tier with a still view to its detail).
+      Accept: (a) fake-clock tests: fail → one retry at the backoff → spent; no further
+      request for 5 min with a still view; a fresh burst at 5 min; a fresh burst at once
+      when the plan key changes after a spent burst and the tier is still wanted; none when
+      it changes to a view that no longer wants the tier; auto-rotate alone does not
+      trigger one; (b) a dead tier with a still view makes ≤ 6 attempts in 10 minutes
+      (print the number; it was 51); (c) tiles' retry tests unchanged and green; (d) no
+      timer outlives the hook.
+      Gate: verify + qa:render.
+      *(Done 2026-12-02, tick 29. Gate green (verify 86 s, qa:render 457 s); checker PASS.
+      Whole tiers have their own values in `retryPolicy.ts` (`WHOLE_TIER_MAX_ATTEMPTS` 2,
+      `WHOLE_TIER_COOLDOWN_MS` 5 min); `WholeTierLoader.want(entries, viewKey)` grants a
+      spent tier a fresh burst when the key changes; the key is `planMoveKey` in
+      `tierPlan.ts` — the planned view's cull bucket, null under auto-rotate. A dead tier
+      with a still view: 4 attempts in 10 min (was 51; bound 6), in the unit test and in
+      `tiling.whole_tier_retry`. Headless with `mid.parquet` aborted: 2 requests, 1
+      `console.error`, nothing for 55 s still, "Couldn’t load ≈ 6.5 km detail · will retry
+      when you move the map", a drag starts a fresh burst, auto-rotate does not, recovery
+      on the next burst, no Range header. Tiles' policy and tests untouched. Not verified:
+      the 5-min rest in a browser (fake clock only); a real failing network. LEFT OPEN —
+      OWNER DECISION in Backlog: a continuous pan across a dead tier earns a fresh burst
+      per cull bucket with no minimum gap (fake clock: 100 attempts ≈ 3.1 GB in 10 min at
+      5 s late failures, vs ~35 under the old policy; one headless drag = 6 requests in
+      ~20 s). It is the ruling's literal wording, and worse than before for that case.)*

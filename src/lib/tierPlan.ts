@@ -1,5 +1,6 @@
 import type { GlobeViewState, LodEntry, Manifest } from '../types'
 import { MAX_ZOOM } from './camera'
+import { bucketKey, cullBucket } from './footprint'
 import type { Canvas } from './footprint'
 import type { Flight } from './flight'
 import { floorEntry, tierEntry, wantedIndex } from './tierBands'
@@ -32,6 +33,22 @@ export type { Flight }
  */
 export function planView(view: GlobeViewState, flight: Flight | null | undefined): GlobeViewState {
   return flight ? { longitude: flight.longitude, latitude: flight.latitude, zoom: flight.zoom } : view
+}
+
+/**
+ * The key of the view the loader plans for, as a whole tier's retry reads "the user moved
+ * the map" (`wholeTiers.ts` `isMapMove`): the re-cull bucket (`footprint.ts` `cullBucket` —
+ * position in steps of a sixth of the screen, zoom in eighths, the canvas in 16 px) of
+ * {@link planView}, so a drag changes it once per real share of the screen, not per pixel.
+ * Null while auto-rotate turns the globe: rotation is not the user moving the map.
+ */
+export function planMoveKey(
+  view: GlobeViewState,
+  flight: Flight | null | undefined,
+  canvas: Canvas,
+  autoRotate: boolean,
+): string | null {
+  return autoRotate ? null : bucketKey(cullBucket(planView(view, flight), canvas))
 }
 
 /**

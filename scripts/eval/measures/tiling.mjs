@@ -20,10 +20,11 @@ const srcModule = (rel) => import(pathToFileURL(path.join(ROOT, rel)).href)
  * passes another — on a hand-advanced clock with a fake timer queue, through two scenarios:
  *  1. mid fails once: it must not be asked for again before the backoff, must be asked for
  *     again at it, and must load — with one error reported;
- *  2. mid is dead for ten minutes of wanting it: attempts stay within one burst per
- *     cool-down (plus the first), one error per burst, and nothing is delivered.
- * Deterministic (no real time). The backoff, the burst and the cool-down come from
- * `src/data/retryPolicy.ts`; nothing here copies them.
+ *  2. mid is dead for ten minutes of wanting it with a still view (one view key): attempts
+ *     stay within one burst per cool-down (plus the first), one error per burst, and nothing
+ *     is delivered — the detail prints the attempt count (the tiles' policy cost 51).
+ * Deterministic (no real time). The backoff and the whole tiers' burst and cool-down
+ * (`WHOLE_TIER_*`) come from `src/data/retryPolicy.ts`; nothing here copies them.
  */
 export async function wholeTierRetryProbe(Loader) {
   const policy = await srcModule('src/data/retryPolicy.ts')
@@ -86,22 +87,22 @@ export async function wholeTierRetryProbe(Loader) {
 
   const WINDOW = 10 * 60_000
   const dead = run(() => true)
-  dead.loader.want([MID])
+  dead.loader.want([MID], 'still')
   await dead.flush()
   await dead.advance(WINDOW)
   dead.loader.stop?.()
   const b = dead.stats()
-  const maxBursts = 1 + Math.floor(WINDOW / policy.RETRY_COOLDOWN_MS)
-  const bursts = Math.ceil(b.attempts / policy.RETRY_MAX_ATTEMPTS)
-  const bounded =
-    b.attempts > 0 && b.attempts <= maxBursts * policy.RETRY_MAX_ATTEMPTS && b.errors === bursts && b.delivered.length === 0
+  const maxBursts = 1 + Math.floor(WINDOW / policy.WHOLE_TIER_COOLDOWN_MS)
+  const bound = maxBursts * policy.WHOLE_TIER_MAX_ATTEMPTS
+  const bursts = Math.ceil(b.attempts / policy.WHOLE_TIER_MAX_ATTEMPTS)
+  const bounded = b.attempts > 0 && b.attempts <= bound && b.errors === bursts && b.delivered.length === 0
 
   return {
     ok: healed && bounded,
     detail:
       `fail once → ${early === 1 ? 'not re-requested before' : `${early} attempts before`} the ${backoff} ms backoff, ` +
       `${a.attempts} attempts by its end, ${a.delivered.includes('mid') ? 'loaded' : 'not loaded'}, ${a.errors} error(s); ` +
-      `dead for ${WINDOW / 60_000} min → ${b.attempts} attempts (bound ${maxBursts * policy.RETRY_MAX_ATTEMPTS}), ${b.errors} error(s) for ${bursts} burst(s)`,
+      `dead for ${WINDOW / 60_000} min with a still view → ${b.attempts} attempts in 10 min (bound ${bound}), ${b.errors} error(s) for ${bursts} burst(s)`,
   }
 }
 

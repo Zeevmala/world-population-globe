@@ -6,7 +6,7 @@ import { streamView } from './lod'
 import { tileKey } from './tiles'
 import { flightTween } from './flight'
 import { tierEntry } from './tierBands'
-import { PREFETCH_LEAD, arrivalZoom, flightTier, pendingWholeTier, planView, wholeTiersFor } from './tierPlan'
+import { PREFETCH_LEAD, arrivalZoom, flightTier, pendingWholeTier, planMoveKey, planView, wholeTiersFor } from './tierPlan'
 import type { Flight } from './tierPlan'
 import type { GlobeViewState } from '../types'
 
@@ -197,5 +197,27 @@ describe('arrivalZoom', () => {
     expect(arrivalZoom(MANIFEST, 60, HARNESS)).toBeCloseTo(entryOf('r8', 60, HARNESS) + 0.5, 9)
     expect(arrivalZoom(MANIFEST, 0, { width: 3840, height: 2160 })).toBe(MAX_ZOOM)
     expect(arrivalZoom(null)).toBe(MAX_ZOOM)
+  })
+})
+
+describe('planMoveKey — "the user moved the map", for a whole tier\'s retry', () => {
+  it('holds across a drag of a few pixels, changes once the view moves a real share of the screen, and in zoom', () => {
+    const at = (view: GlobeViewState) => planMoveKey(view, null, C1280, false)
+    const base = at(v(10, 20, 5))
+    expect(base).not.toBeNull()
+    // One CSS px at zoom 5 is 360 / (512 · 2^5) ° of longitude: a few px stay in the bucket.
+    const px = 360 / (512 * 2 ** 5)
+    expect(at(v(10 + 3 * px, 20, 5))).toBe(base)
+    expect(at(v(10 + 300 * px, 20, 5))).not.toBe(base)
+    expect(at(v(10, 20, 5.5))).not.toBe(base)
+  })
+  it('is null under auto-rotate, wherever the globe has turned', () => {
+    expect(planMoveKey(v(10, 20, 5), null, C1280, true)).toBeNull()
+    expect(planMoveKey(v(170, 20, 5), null, C1280, true)).toBeNull()
+  })
+  it('a flight under way is keyed by where it lands (planView), not each tween frame', () => {
+    const flight = { longitude: 139.7, latitude: 35.7, zoom: 9 } as Flight
+    expect(planMoveKey(v(0, 0, 1), flight, C1280, false)).toBe(planMoveKey(v(50, 10, 3), flight, C1280, false))
+    expect(planMoveKey(v(0, 0, 1), flight, C1280, false)).toBe(planMoveKey(v(139.7, 35.7, 9), null, C1280, false))
   })
 })

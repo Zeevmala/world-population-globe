@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { loadLod, loadManifest } from './load'
 import { WholeTierLoader } from './wholeTiers'
 import { warmOneBand } from '../lib/tierBands'
-import { planView, wholeTiersFor } from '../lib/tierPlan'
+import { planMoveKey, planView, wholeTiersFor } from '../lib/tierPlan'
 import { useGlobeStore } from '../store/useGlobeStore'
 
 /**
@@ -12,8 +12,9 @@ import { useGlobeStore } from '../store/useGlobeStore'
  * of it, plus an interim tier under a whole tier that has not arrived
  * ({@link wholeTiersFor}). The finer whole tiers go through a {@link WholeTierLoader}: it
  * dedupes in-flight loads (incl. React 19 StrictMode double-invoke) and asks again for a
- * tier that failed — on a bounded backoff, and only while the plan still wants it — and
- * publishes a failing tier's state for `DataStatus`.
+ * tier that failed — one retry, then after a rest or as soon as the user moves the map,
+ * and only while the plan still wants it — and publishes a failing tier's state for
+ * `DataStatus`.
  */
 export function useGlobeData(): void {
   const setManifest = useGlobeStore((s) => s.setManifest)
@@ -29,6 +30,9 @@ export function useGlobeData(): void {
       .map((l) => l.lod)
       .join(','),
   )
+  // The planned view's key, for "the user moved the map" (`planMoveKey`): changes once per
+  // re-cull bucket, not per frame; null under auto-rotate.
+  const moveKey = useGlobeStore((s) => planMoveKey(s.viewState, s.flyTarget, s.selectionCanvas, s.autoRotate))
   const loader = useRef<WholeTierLoader | null>(null)
   // Selection's canvas (`selectionCanvas.ts`): changes when a resize settles, not per frame.
   const canvas = useGlobeStore((s) => s.selectionCanvas)
@@ -99,6 +103,6 @@ export function useGlobeData(): void {
       .filter((lod) => lod !== first)
       .map((lod) => manifest.lods.find((l) => l.lod === lod))
       .filter((e) => e !== undefined)
-    loader.current.want(entries)
-  }, [plan, manifest])
+    loader.current.want(entries, moveKey)
+  }, [plan, manifest, moveKey])
 }

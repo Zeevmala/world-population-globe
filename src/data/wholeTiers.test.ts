@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { RETRY_COOLDOWN_MS, RETRY_MAX_ATTEMPTS, retryDelayMs } from './retryPolicy'
-import { WholeTierLoader, planWholeTierRequests, wholeTierMessage } from './wholeTiers'
+import { RETRY_COOLDOWN_MS, RETRY_MAX_ATTEMPTS, WHOLE_TIER_COOLDOWN_MS, WHOLE_TIER_MAX_ATTEMPTS, retryDelayMs } from './retryPolicy'
+import { WholeTierLoader, isMapMove, planWholeTierRequests, spentBursts, wholeTierMessage } from './wholeTiers'
 import type { WholeTierState } from './wholeTiers'
 import type { LodData, LodEntry } from '../types'
 
@@ -69,10 +69,39 @@ describe('planWholeTierRequests — the request / retry decision', () => {
     expect(planWholeTierRequests(['mid'], none, new Set(['mid']), new Map(), 0)).toEqual({ request: [], wakeAt: null })
   })
   it('a spent burst waits out the cool-down; a tier the plan does not want is never requested', () => {
-    const failures = new Map([['mid', { count: RETRY_MAX_ATTEMPTS, lastAt: 0 }]])
-    expect(planWholeTierRequests(['mid'], none, none, failures, RETRY_COOLDOWN_MS - 1)).toEqual({ request: [], wakeAt: RETRY_COOLDOWN_MS })
-    expect(planWholeTierRequests(['mid'], none, none, failures, RETRY_COOLDOWN_MS).request).toEqual(['mid'])
-    expect(planWholeTierRequests(['r5'], none, none, failures, 10 * RETRY_COOLDOWN_MS)).toEqual({ request: ['r5'], wakeAt: null })
+    const failures = new Map([['mid', { count: WHOLE_TIER_MAX_ATTEMPTS, lastAt: 0 }]])
+    expect(planWholeTierRequests(['mid'], none, none, failures, WHOLE_TIER_COOLDOWN_MS - 1)).toEqual({ request: [], wakeAt: WHOLE_TIER_COOLDOWN_MS })
+    expect(planWholeTierRequests(['mid'], none, none, failures, WHOLE_TIER_COOLDOWN_MS).request).toEqual(['mid'])
+    expect(planWholeTierRequests(['r5'], none, none, failures, 10 * WHOLE_TIER_COOLDOWN_MS)).toEqual({ request: ['r5'], wakeAt: null })
+  })
+  it('a fresh burst granted by a map move is due at once, a backoff inside a burst is not', () => {
+    const failures = new Map([
+      ['r5', { count: 1, lastAt: 1000 }],
+      ['mid', { count: WHOLE_TIER_MAX_ATTEMPTS, lastAt: 1000 }],
+    ])
+    const fresh = spentBursts(['r5', 'mid'], failures)
+    expect([...fresh]).toEqual(['mid'])
+    expect(planWholeTierRequests(['r5', 'mid'], none, none, failures, 1001, WHOLE_TIER_MAX_ATTEMPTS, WHOLE_TIER_COOLDOWN_MS, fresh)).toEqual({
+      request: ['mid'],
+      wakeAt: 1000 + retryDelayMs(1),
+    })
+    expect([...spentBursts(['r5'], failures)]).toEqual([])
+  })
+  it('the whole tiers are gentler than the tiles (whose values are their own)', () => {
+    expect(WHOLE_TIER_MAX_ATTEMPTS).toBe(2)
+    expect(WHOLE_TIER_COOLDOWN_MS).toBe(5 * 60_000)
+    expect(RETRY_MAX_ATTEMPTS).toBe(3)
+    expect(RETRY_COOLDOWN_MS).toBe(30_000)
+  })
+})
+
+describe('isMapMove — what counts as the user moving the map', () => {
+  it('a change between two steered view keys; never to, from or out of auto-rotate (null)', () => {
+    expect(isMapMove('a', 'b')).toBe(true)
+    expect(isMapMove('a', 'a')).toBe(false)
+    expect(isMapMove(null, 'a')).toBe(false) // first key, or the first after rotation stops
+    expect(isMapMove('a', null)).toBe(false) // rotation starts
+    expect(isMapMove(null, null)).toBe(false)
   })
 })
 
@@ -84,7 +113,7 @@ describe('WholeTierLoader — a failed whole tier', () => {
     expect(h.delivered).toEqual(['r5'])
     expect(h.attempts.get('mid')).toBe(1)
     expect(h.report).toHaveBeenCalledTimes(1)
-    expect(h.report.mock.calls[0][0]).toMatch(/LOD "mid" failed to load; retrying up to 3 attempts/)
+    expect(h.report.mock.calls[0][0]).toMatch(/LOD "mid" failed to load; retrying up to 2 attempts, then again after 300 s or when the map moves/)
     expect(h.states).toEqual([['mid', 'retrying']])
     // Not before the backoff…
     await h.advance(retryDelayMs(1) - 1)
@@ -99,26 +128,113 @@ describe('WholeTierLoader — a failed whole tier', () => {
     expect(h.attempts.get('r5')).toBe(1)
   })
 
-  it('(a) attempts are bounded: a dead tier costs one burst per cool-down and one console.error per burst', async () => {
+  it('(a) fail → one retry at the backoff → spent; nothing more for 5 min with a still view; a fresh burst at 5 min', async () => {
     const h = harness((lod) => lod === 'mid')
-    h.loader.want([MID])
+    h.loader.want([MID], 'still')
     await flush()
-    // The burst: 0, +2 s, +4 s — then the rest.
-    await h.advance(retryDelayMs(1) + retryDelayMs(2))
-    expect(h.attempts.get('mid')).toBe(RETRY_MAX_ATTEMPTS)
+    expect(h.attempts.get('mid')).toBe(1)
+    expect(h.states.at(-1)).toEqual(['mid', 'retrying'])
+    // The one retry: not before the backoff, at it.
+    await h.advance(retryDelayMs(1) - 1)
+    expect(h.attempts.get('mid')).toBe(1)
+    await h.advance(1)
+    expect(h.attempts.get('mid')).toBe(2)
     expect(h.states.at(-1)).toEqual(['mid', 'failed'])
-    await h.advance(RETRY_COOLDOWN_MS - 1)
-    expect(h.attempts.get('mid')).toBe(RETRY_MAX_ATTEMPTS)
+    const spentAt = h.clock.t
+    // The rest: the same plan re-handed with the same key (a re-render) asks for nothing.
+    h.loader.want([MID], 'still')
+    await h.advance(WHOLE_TIER_COOLDOWN_MS - 1)
+    expect(h.attempts.get('mid')).toBe(2)
     expect(h.report).toHaveBeenCalledTimes(1)
-    // Ten minutes of wanting it: one burst per cool-down + backoff, never a tight loop.
+    // A fresh burst at 5 min, reported once.
+    await h.advance(1)
+    expect(h.clock.t - spentAt).toBe(WHOLE_TIER_COOLDOWN_MS)
+    expect(h.attempts.get('mid')).toBe(3)
+    expect(h.states.at(-1)).toEqual(['mid', 'retrying'])
+    expect(h.report).toHaveBeenCalledTimes(2)
+    await h.advance(retryDelayMs(1))
+    expect(h.attempts.get('mid')).toBe(4)
+    expect(h.states.at(-1)).toEqual(['mid', 'failed'])
+    expect(h.delivered).toEqual([])
+  })
+
+  it('(b) a dead tier with a still view: at most 6 attempts in 10 minutes, one console.error per burst', async () => {
+    const h = harness((lod) => lod === 'mid')
+    h.loader.want([MID], 'still')
+    await flush()
     await h.advance(10 * 60_000)
+    const attempts = h.attempts.get('mid')!
     const bursts = h.report.mock.calls.length
-    expect(h.attempts.get('mid')).toBe(bursts * RETRY_MAX_ATTEMPTS)
-    const period = RETRY_COOLDOWN_MS + retryDelayMs(1) + retryDelayMs(2)
-    expect(bursts).toBe(1 + Math.floor((RETRY_COOLDOWN_MS - 1 + 10 * 60_000) / period))
+    console.log(`dead whole tier, still view: ${attempts} attempts in 10 min (${bursts} bursts)`)
+    expect(attempts).toBeLessThanOrEqual(6)
+    expect(attempts).toBe(bursts * WHOLE_TIER_MAX_ATTEMPTS)
+    const period = WHOLE_TIER_COOLDOWN_MS + retryDelayMs(1)
+    expect(bursts).toBe(1 + Math.floor((10 * 60_000 - retryDelayMs(1)) / period))
     // A burst after the cool-down says `retrying` again, never `loading` and never loaded.
     expect(h.states.every(([, s]) => s === 'retrying' || s === 'failed')).toBe(true)
     expect(h.delivered).toEqual([])
+  })
+
+  it('(a) a map move after a spent burst starts a fresh burst at once while the tier is still wanted', async () => {
+    const h = harness((lod) => lod === 'mid')
+    h.loader.want([R5, MID], 'k1')
+    await flush()
+    // A move during the burst is not "since the burst was spent": the backoff still holds.
+    h.loader.want([R5, MID], 'k2')
+    await flush()
+    expect(h.attempts.get('mid')).toBe(1)
+    await h.advance(retryDelayMs(1))
+    expect(h.attempts.get('mid')).toBe(2)
+    expect(h.states.at(-1)).toEqual(['mid', 'failed'])
+    await h.advance(60_000)
+    expect(h.attempts.get('mid')).toBe(2)
+    // The user moves the map (a new plan key) and the view still wants mid: at once.
+    h.loader.want([R5, MID], 'k3')
+    await flush()
+    expect(h.attempts.get('mid')).toBe(3)
+    expect(h.report).toHaveBeenCalledTimes(2) // a fresh burst: one console.error
+    expect(h.states.at(-1)).toEqual(['mid', 'retrying']) // its first try failed; its one retry is due at the backoff
+    await h.advance(retryDelayMs(1))
+    expect(h.attempts.get('mid')).toBe(4)
+    expect(h.states.at(-1)).toEqual(['mid', 'failed'])
+    expect(h.attempts.get('r5')).toBe(1)
+  })
+
+  it('(a) a map move to a view that no longer wants the tier starts nothing', async () => {
+    const h = harness((lod) => lod === 'mid')
+    h.loader.want([R5, MID], 'k1')
+    await flush()
+    await h.advance(retryDelayMs(1))
+    expect(h.attempts.get('mid')).toBe(2) // spent
+    h.loader.want([R5], 'k2') // zoomed out of mid's band
+    await flush()
+    expect(h.attempts.get('mid')).toBe(2)
+    expect(h.timers.size).toBe(0)
+    // Back in the band before the rest ends: that is another move, and it wants mid → a burst.
+    h.loader.want([R5, MID], 'k1')
+    await flush()
+    expect(h.attempts.get('mid')).toBe(3)
+  })
+
+  it('(a) auto-rotate alone never starts a fresh burst — not while turning, not when it stops', async () => {
+    const h = harness((lod) => lod === 'mid')
+    h.loader.want([MID], 'k1')
+    await flush()
+    await h.advance(retryDelayMs(1))
+    expect(h.attempts.get('mid')).toBe(2) // spent
+    // Auto-rotate on: the hook hands no key, however far the globe turns.
+    for (let i = 0; i < 50; i++) {
+      h.loader.want([MID], null)
+      await h.advance(1000)
+    }
+    // Rotation stops somewhere else: the new key is a baseline, not a move.
+    h.loader.want([MID], 'k9')
+    await flush()
+    expect(h.attempts.get('mid')).toBe(2)
+    // The user then moves the map: a fresh burst.
+    h.loader.want([MID], 'k10')
+    await flush()
+    expect(h.attempts.get('mid')).toBe(3)
   })
 
   it('no retry is started for a tier the view no longer wants, and it is asked for again when wanted', async () => {
@@ -194,6 +310,24 @@ describe('WholeTierLoader — (d) nothing outlives the hook', () => {
     expect(h.delivered).toEqual(['mid'])
   })
 
+  it('a map-move burst leaves no timer behind once stopped, and a move while stopped requests nothing', async () => {
+    const h = harness((lod) => lod === 'mid')
+    h.loader.want([MID], 'k1')
+    await flush()
+    await h.advance(retryDelayMs(1))
+    expect(h.timers.size).toBe(1) // the rest
+    h.loader.want([MID], 'k2')
+    await flush()
+    expect(h.attempts.get('mid')).toBe(3)
+    expect(h.timers.size).toBe(1) // the fresh burst's backoff
+    h.loader.stop()
+    expect(h.timers.size).toBe(0)
+    h.loader.want([MID], 'k3')
+    await h.advance(30 * 60_000)
+    expect(h.attempts.get('mid')).toBe(3)
+    expect(h.timers.size).toBe(0)
+  })
+
   it('real timers: stop leaves no pending timer behind', async () => {
     vi.useFakeTimers()
     try {
@@ -221,11 +355,12 @@ describe('WholeTierLoader — (d) nothing outlives the hook', () => {
 
 describe('wholeTierMessage — what DataStatus says', () => {
   it('Loading while the first attempt runs; Retrying in a burst; never Loading once a burst is spent', () => {
-    expect(wholeTierMessage('3 km', MID.bytes, undefined)).toEqual({ text: 'Loading 3 km detail · 31 MB', busy: true })
-    expect(wholeTierMessage('3 km', MID.bytes, 'retrying')).toEqual({ text: 'Retrying 3 km detail · 31 MB', busy: true })
-    const spent = wholeTierMessage('3 km', MID.bytes, 'failed')
+    expect(wholeTierMessage('≈ 6.5 km', MID.bytes, undefined)).toEqual({ text: 'Loading ≈ 6.5 km detail · 31 MB', busy: true })
+    expect(wholeTierMessage('≈ 6.5 km', MID.bytes, 'retrying')).toEqual({ text: 'Retrying ≈ 6.5 km detail · 31 MB', busy: true })
+    const spent = wholeTierMessage('≈ 6.5 km', MID.bytes, 'failed')
     expect(spent.busy).toBe(false)
     expect(spent.text).not.toMatch(/Loading|Retrying/)
-    expect(spent.text).toMatch(/Couldn’t load 3 km detail/)
+    // A spent burst says plainly what happens next.
+    expect(spent.text).toBe('Couldn’t load ≈ 6.5 km detail · will retry when you move the map')
   })
 })

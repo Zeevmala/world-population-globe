@@ -582,6 +582,27 @@ agent flagged the same thing it is listed once with all of them named.
   UI steps before deep flights, or use `focus()` / `evaluate` with long timeouts
   (belongs in `knowledge/verification-limits.md`).
 
+### 2026-12-02 · tick 29 · Gentle retry for a failed whole tier
+
+- [missing] The ruling "one retry, then wait a few minutes or until the user moves the
+  map" and the item's "at once when the plan key changes" do not say how often a move
+  may restart a burst. Keyed on cull buckets (a sixth of the screen), a continuous pan
+  gets one 2-attempt burst per bucket: 571 attempts in 10 min at instant failure, 100
+  (≈ 3.1 GB) at 5 s late failures, 29 at 20 s — more than the old policy (~35) for a
+  panning user. The still-view case went 51 → 4. Needs an owner decision: one burst per
+  gesture, a minimum gap since the burst was spent, or accept. Evidence: checker's
+  scratch `attack.test.ts`; `src/data/wholeTiers.ts` `want`.
+- [missing] Wheel and +/- zoom do not stop auto-rotate (only a drag and `flyTo` do —
+  `Globe.tsx`, store `zoomBy`), so any rule keyed on "not under auto-rotate" ignores
+  those zooms: a user zooming on a rotating globe never counts as having moved the map.
+  A settled canvas resize, conversely, changes the key and counts as a move.
+- [missing] There was no named "the user moved the map" signal outside the render cull.
+  `planMoveKey` (`src/lib/tierPlan.ts`) is now it: the cull bucket of the planned view
+  (a flight's destination), null under auto-rotate.
+- [wrong] The item quoted UI copy with a nominal size ("3 km detail"), which tick 28's
+  scan test rejects. Queue items that quote copy should write `${label}` or the
+  true-width label.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

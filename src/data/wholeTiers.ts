@@ -1,4 +1,4 @@
-import { RETRY_COOLDOWN_MS, RETRY_MAX_ATTEMPTS, bookFailure, retryDueAt } from './retryPolicy'
+import { WHOLE_TIER_COOLDOWN_MS, WHOLE_TIER_MAX_ATTEMPTS, bookFailure, retryDueAt } from './retryPolicy'
 import type { RetryFailure } from './retryPolicy'
 import type { LodData, LodEntry } from '../types'
 
@@ -7,15 +7,20 @@ import type { LodData, LodEntry } from '../types'
  * worker (the loader, the clock and the timer are injected) so Node can drive them: which
  * wanted tier to request, and when to ask again for one that failed.
  *
- * Failure policy — the tiles' (`retryPolicy.ts`, shared with `tileStream.ts`): a failed
- * tier is asked for again on a 2 s / 4 s backoff, at most 3 attempts per burst, then rests
- * 30 s after its last failure before a fresh burst. One difference, on purpose: a tile may
- * be re-requested by any view that wants it while its burst has budget, but a whole tier
- * always waits out its backoff — an attempt re-downloads the whole file (never range reads:
- * CLAUDE.md), 31 MB for mid, so a view crossing its band boundary back and forth must not
- * turn into back-to-back downloads. A retry is only ever started for a tier the latest
- * plan (`wholeTiersFor`) still wants; a timer that wakes for a tier the view has left
- * requests nothing.
+ * Failure policy — "gentle" (owner's ruling 2026-12-02): the bounded-retry machinery of
+ * `retryPolicy.ts` (shared with `tileStream.ts`) with the whole tiers' own values — a burst
+ * of {@link WHOLE_TIER_MAX_ATTEMPTS} attempts (the first try and one retry after the 2 s
+ * backoff), then a rest of {@link WHOLE_TIER_COOLDOWN_MS} (5 min) after the burst's last
+ * failure — OR an earlier fresh burst as soon as the user moves the map after the burst is
+ * spent, if the view moved to still wants the tier. "Moved" is a change of the view key the
+ * hook hands to {@link WholeTierLoader.want} (`tierPlan.ts` `planMoveKey`: the re-cull
+ * bucket of the planned view, so a drag counts once per bucket, not per pixel), judged by
+ * {@link isMapMove}; auto-rotate hands no key, so rotation alone never starts a burst.
+ * Unlike a tile, a whole tier always waits out its backoff within a burst — an attempt
+ * re-downloads the whole file (never range reads: CLAUDE.md), 31 MB for mid, so a view
+ * crossing its band boundary back and forth must not turn into back-to-back downloads. A
+ * retry is only ever started for a tier the latest plan (`wholeTiersFor`) still wants; a
+ * timer that wakes for a tier the view has left requests nothing.
  *
  * Reporting: one `console.error` per burst (its first failure). A whole tier that cannot
  * load is a fault the user sees — the view stays on a coarser tier — so it is an error,
@@ -26,7 +31,8 @@ import type { LodData, LodEntry } from '../types'
 /**
  * A failing whole tier, as `DataStatus` reports it. `retrying`: it has failed in this
  * burst and another attempt is scheduled or under way. `failed`: the burst is spent and the
- * tier rests for the cool-down. No state (null): never failed, or loaded.
+ * tier rests until the cool-down ends or the map moves. No state (null): never failed, or
+ * loaded.
  */
 export type WholeTierState = 'retrying' | 'failed'
 
@@ -38,9 +44,12 @@ export interface WholeTierPlan {
   wakeAt: number | null
 }
 
+const NONE: { has(lod: string): boolean } = { has: () => false }
+
 /**
  * The whole-tier request / retry decision. Of `wanted` (tier names, the plan), request
- * each that is neither loaded nor in flight and either has never failed or whose next
+ * each that is neither loaded nor in flight and either has never failed, or is granted a
+ * fresh burst now (`fresh`: {@link spentBursts} after a {@link isMapMove}), or whose next
  * attempt is due ({@link retryDueAt}: the backoff within a burst, the cool-down after a
  * spent one). `wakeAt` is the earliest due time among the wanted tiers still waiting.
  */
@@ -50,19 +59,48 @@ export function planWholeTierRequests(
   inflight: { has(lod: string): boolean },
   failures: ReadonlyMap<string, RetryFailure>,
   now: number,
-  maxAttempts: number = RETRY_MAX_ATTEMPTS,
-  cooldownMs: number = RETRY_COOLDOWN_MS,
+  maxAttempts: number = WHOLE_TIER_MAX_ATTEMPTS,
+  cooldownMs: number = WHOLE_TIER_COOLDOWN_MS,
+  fresh: { has(lod: string): boolean } = NONE,
 ): WholeTierPlan {
   const request: string[] = []
   let wakeAt: number | null = null
   for (const lod of wanted) {
     if (loaded.has(lod) || inflight.has(lod)) continue
     const f = failures.get(lod)
-    const due = f ? retryDueAt(f, maxAttempts, cooldownMs) : now
+    const due = f && !fresh.has(lod) ? retryDueAt(f, maxAttempts, cooldownMs) : now
     if (due <= now) request.push(lod)
     else wakeAt = wakeAt === null ? due : Math.min(wakeAt, due)
   }
   return { request, wakeAt }
+}
+
+/**
+ * Whether the view key going from `prev` to `next` is the user moving the map: both are
+ * keys of a view the user steers (null: none yet, or auto-rotate — `planMoveKey`) and they
+ * differ. The first key after auto-rotate stops is a new baseline, not a move, so rotation
+ * alone never counts.
+ */
+export function isMapMove(prev: string | null, next: string | null): boolean {
+  return prev !== null && next !== null && prev !== next
+}
+
+/**
+ * The wanted tiers whose burst is spent (resting): the ones a map move grants a fresh
+ * burst at once. A tier the view no longer wants gets none — it is not asked for again
+ * until a view wants it and its rest ends, or the map moves again while it is wanted.
+ */
+export function spentBursts(
+  wanted: readonly string[],
+  failures: ReadonlyMap<string, RetryFailure>,
+  maxAttempts: number = WHOLE_TIER_MAX_ATTEMPTS,
+): Set<string> {
+  const out = new Set<string>()
+  for (const lod of wanted) {
+    const f = failures.get(lod)
+    if (f && f.count >= maxAttempts) out.add(lod)
+  }
+  return out
 }
 
 /** The `DataStatus` line for a whole tier the view wants and does not have. */
@@ -72,7 +110,7 @@ export function wholeTierMessage(
   state: WholeTierState | undefined,
 ): { text: string; busy: boolean } {
   const size = bytes ? ` · ${Math.round(bytes / 1e6)} MB` : ''
-  if (state === 'failed') return { text: `Couldn’t load ${label} detail · will try again`, busy: false }
+  if (state === 'failed') return { text: `Couldn’t load ${label} detail · will retry when you move the map`, busy: false }
   if (state === 'retrying') return { text: `Retrying ${label} detail${size}`, busy: true }
   return { text: `Loading ${label} detail${size}`, busy: true }
 }
@@ -92,7 +130,8 @@ export interface WholeTierLoaderOptions {
 
 /**
  * The stateful shell around {@link planWholeTierRequests}: what is loaded, in flight and
- * failing, and the one retry timer. `want` hands it the plan; `stop` (the hook's cleanup)
+ * failing, the last view key, and the one retry timer. `want` hands it the plan and the
+ * view key; `stop` (the hook's cleanup)
  * cancels the timer and makes it ignore late results; `start` resumes. Results are
  * dropped while stopped — not delivered, not booked — so a later `start` asks again.
  */
@@ -101,6 +140,7 @@ export class WholeTierLoader {
   private readonly inflight = new Set<string>()
   private readonly failures = new Map<string, RetryFailure>()
   private wanted: readonly LodEntry[] = []
+  private viewKey: string | null = null
   private timer: unknown = null
   private active = true
   private readonly load: (entry: LodEntry) => Promise<LodData>
@@ -120,8 +160,8 @@ export class WholeTierLoader {
   ) {
     this.load = load
     this.deliver = deliver
-    this.maxAttempts = opts.maxAttempts ?? RETRY_MAX_ATTEMPTS
-    this.cooldownMs = opts.cooldownMs ?? RETRY_COOLDOWN_MS
+    this.maxAttempts = opts.maxAttempts ?? WHOLE_TIER_MAX_ATTEMPTS
+    this.cooldownMs = opts.cooldownMs ?? WHOLE_TIER_COOLDOWN_MS
     this.now = opts.now ?? Date.now
     this.setTimer = opts.setTimer ?? ((cb, ms) => setTimeout(cb, ms))
     this.clearTimer = opts.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>))
@@ -129,10 +169,17 @@ export class WholeTierLoader {
     this.onState = opts.onState ?? (() => {})
   }
 
-  /** The plan (`wholeTiersFor`, coarsest first): request what is due, arm the timer for the rest. */
-  want(entries: readonly LodEntry[]): void {
+  /**
+   * The plan (`wholeTiersFor`, coarsest first) and the key of the view it is for
+   * (`planMoveKey`; null under auto-rotate or when unknown): request what is due — and,
+   * when the key change is a map move ({@link isMapMove}), every wanted tier resting after
+   * a spent burst — and arm the timer for the rest.
+   */
+  want(entries: readonly LodEntry[], viewKey: string | null = null): void {
+    const moved = isMapMove(this.viewKey, viewKey)
+    this.viewKey = viewKey
     this.wanted = entries
-    this.pump()
+    this.pump(moved ? spentBursts(entries.map((e) => e.lod), this.failures, this.maxAttempts) : NONE)
   }
 
   /** Resume after {@link stop} (a StrictMode re-mount): re-plan with the last plan. */
@@ -162,7 +209,7 @@ export class WholeTierLoader {
     this.timer = null
   }
 
-  private pump(): void {
+  private pump(fresh: { has(lod: string): boolean } = NONE): void {
     this.disarm()
     if (!this.active) return
     const now = this.now()
@@ -174,6 +221,7 @@ export class WholeTierLoader {
       now,
       this.maxAttempts,
       this.cooldownMs,
+      fresh,
     )
     for (const lod of plan.request) this.fetch(this.wanted.find((e) => e.lod === lod)!)
     if (plan.wakeAt !== null) {
@@ -205,7 +253,7 @@ export class WholeTierLoader {
         this.failures.set(lod, f)
         if (f.count === 1) {
           this.report(
-            `LOD "${lod}" failed to load; retrying up to ${this.maxAttempts} attempts, then again after ${this.cooldownMs / 1000} s`,
+            `LOD "${lod}" failed to load; retrying up to ${this.maxAttempts} attempts, then again after ${this.cooldownMs / 1000} s or when the map moves`,
             err,
           )
         }

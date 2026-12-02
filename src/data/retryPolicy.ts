@@ -1,10 +1,12 @@
 /**
  * The bounded-retry policy shared by everything the data layer fetches and may have to
  * ask for again — a streamed tile (`tileStream.ts`) and a whole tier (`wholeTiers.ts`):
- * a burst of at most {@link RETRY_MAX_ATTEMPTS} attempts on a 2 s / 4 s backoff, then a
- * rest of {@link RETRY_COOLDOWN_MS} after the burst's last failure, after which a fresh
- * burst may start. One record per thing being fetched; a success deletes it. Pure, with
- * the clock passed in, so Node tests need no real waiting.
+ * a burst of at most `maxAttempts` attempts on a 2 s / 4 s backoff, then a rest of
+ * `cooldownMs` after the burst's last failure, after which a fresh burst may start. One
+ * record per thing being fetched; a success deletes it. Pure, with the clock passed in, so
+ * Node tests need no real waiting. Two sets of values: the tiles'
+ * ({@link RETRY_MAX_ATTEMPTS}, {@link RETRY_COOLDOWN_MS} — the defaults) and the whole
+ * tiers' gentler ones ({@link WHOLE_TIER_MAX_ATTEMPTS}, {@link WHOLE_TIER_COOLDOWN_MS}).
  */
 
 /** Failed attempts in one burst, after which the thing rests for the cool-down. */
@@ -17,6 +19,21 @@ export const RETRY_MAX_ATTEMPTS = 3
  * a Wi-Fi hand-off, a CDN hiccup) heals within half a minute instead of never.
  */
 export const RETRY_COOLDOWN_MS = 30_000
+
+/**
+ * A whole tier's burst: the first try and one retry after the backoff. Each attempt
+ * re-downloads the whole file (never range reads — CLAUDE.md), 31 MB for mid, and one that
+ * fails late costs all of it; the tiles' three-per-burst would cost up to ~93 MB per burst
+ * (owner's ruling 2026-12-02: "Gentle" — one retry, then wait).
+ */
+export const WHOLE_TIER_MAX_ATTEMPTS = 2
+
+/**
+ * A whole tier's rest after a spent burst: 5 minutes, unless the user moves the map first
+ * (`wholeTiers.ts` starts a fresh burst at once then). A dead tier with a still view costs
+ * one burst per ~5 min instead of the tiles' one per ~36 s.
+ */
+export const WHOLE_TIER_COOLDOWN_MS = 5 * 60_000
 
 /** Failure record of one fetched thing; deleted when it loads. */
 export interface RetryFailure {
