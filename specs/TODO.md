@@ -65,6 +65,17 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   settle); (C) accept. Also decide: should wheel / button zoom stop auto-rotate (today
   they do not, so those zooms never count as a move), and should a window resize count.
 
+- **Found by the sprint-close re-grade (2026-12-02), not yet queued.** (a) The ramp floor
+  squeezed the bottom decade: ΔE76 from 0.1 to 1 people/km² fell 20.4 → 8.2 and sparse
+  land reads as one flat purple field — try a lighter / less saturated floor hue or a
+  separate treatment for the bottom decade, never darker than the land, and re-measure.
+  (b) The first-run cue says "Drag to spin, scroll to zoom" on touch layouts
+  (`FirstRunCue.tsx`) — say "pinch". (c) On 390×844 with "About the data" open the
+  legend rises to y ≈ 533 and covers the disc's lower ≈ 40 px. (d) After a submitted
+  search is dismissed with Escape the field keeps the term — decide if intended.
+  (e) Relief at city zoom is a blocky blur (Cairo z8, no Nile valley): a higher-resolution
+  relief for z ≥ 7.
+
 - **Search leftovers from tick 28.** (a) The phone search button is 40×44 px — make it
   44 wide. (b) The keyboard footer reads "↵ to fly" while a search is pending, when Enter
   does nothing. (c) On phones say "Tap search" (or drop the key name) — the on-screen key

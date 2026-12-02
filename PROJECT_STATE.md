@@ -724,6 +724,51 @@ an owner decision first (all are in `specs/TODO.md`, Backlog).
 7. **Factory (66).** A curation pass over the 83 inbox entries; trim the 29 s unit suite;
    rule on the contract question above.
 
+### Addendum 2026-12-02 — the owner's seven rulings, ticks 26–29
+
+The owner ruled on the sprint's open decisions (verbatim in `knowledge/INBOX.md`); four
+ticks implemented them, each gated and reviewed. Scorecard at `54cbf558`, judged
+parameters re-graded the same day by an independent reviewer:
+
+| Category | Baseline (2026-11-30) | 2026-12-01 | Close (2026-12-02) |
+|---|---|---|---|
+| Rendering smoothness | 35.7 | 68.1 | 67.2 |
+| Tile streaming | 27.0 | 94.0 | 94.0 |
+| Data accuracy | 57.2 | 95.5 | 95.5 |
+| Cartography | 43.7 | 90.0 | 91.3 |
+| UI/UX and accessibility | 35.9 | 83.0 | 84.6 |
+| Globe realism | 31.7 | 61.3 | 64.0 |
+| Payload and first paint | 73.4 | 72.6 | 73.2 |
+| Factory health | 67.0 | 65.8 | 64.3 |
+
+Rendering and factory moved on noisy timing measures and the growing inbox, not on a
+code regression. Judged: cartographic design 70 → 74, interaction 66 → 74, terrain
+realism 50 → 58; the other five unchanged.
+
+| Tick | Item | Before → after |
+|---|---|---|
+| 26 | Ramp floor above a louder relief | 52 % of overview cells darker than the land → 0 % (0.5 % in Tibet); relief max luminance 0.037 → 0.050 |
+| 27 | Phone layout | 390×844 hero disc 238 → 296 px; first-run cue over half the disc → a one-line toast, 0 % overlap; readout clear of the rail; bottom stack 143 px |
+| 28 | True cell width, search on Enter | labels "22 km … 400 m" (edge lengths) → ≈ 45 / 17 / 6.5 / 2.4 / 0.9 km (width across flats); geocoder requests while typing: one per pause → 0, one per Enter |
+| 29 | Gentle whole-tier retry | dead tier, still view: 51 attempts in 10 min → 4 |
+
+What these ticks cost, measured by the reviewers and not yet resolved:
+
+- **The ramp floor flattened the bottom decade.** ΔE76 between 0.1 and 1 people/km² fell
+  20.4 → 8.2; the Sahara is a floor-purple carpet. This is the price of "no cell darker
+  than the land" on a single hue ramp; the level-up is a different floor treatment, not
+  a retreat from the ruling.
+- **A continuous pan across a dead whole tier now retries more than before** (~100
+  attempts / ≈ 3.1 GB in 10 min at 5 s late failures, vs ~35). OWNER DECISION in the
+  Backlog; recommended: at most one move-triggered burst per 60 s.
+- Phone leftovers: search button 40×44 px, the cue says "scroll to zoom" on touch, the
+  legend overlaps the rail at 360 px with "About the data" open and covers the disc's
+  south at 390 px, landscape rail taller than the screen. On phones the basemap credit
+  now lives inside "About the data"; the Kontur CC-BY row is always visible.
+
+Still not verified here: anything GPU-side (frame times, how sides read), the real
+geocoder, a real failing network, the 5-minute rest in a browser, a screen-reader pass.
+
 ## Iteration loop
 
 Human / sprint cadence (this file is the PM log):

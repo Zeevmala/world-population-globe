@@ -239,6 +239,135 @@
         "src/lib/footprint.ts",
         "src/lib/hero.ts"
       ]
+    },
+    {
+      "param": "render.gpu_smoothness",
+      "score": 62,
+      "reviewer": "sprint 11 close re-grade",
+      "date": "2026-12-02",
+      "commit": "54cbf558",
+      "evidence": "Re-confirmed 2026-12-02 at 54cbf558: since 86f6a82b the render path changed only in its colour accessor (densityColor = one multiply-add over inferno); geometry, cull, tier entry and the one-frame tier swap are as graded on 2026-12-01 (234 ms JS at mid entry, no warm, no fade). No GPU frame time measured - capped.",
+      "levelUp": "warm the next tier's unit vectors + boundary cache in idle time before the switch; then judge a cross-fade on a real GPU",
+      "paths": [
+        "src/layers",
+        "src/lib/lod.ts",
+        "src/lib/h3Boundary.ts",
+        "src/lib/columnGeometry.ts",
+        "src/components/Globe.tsx"
+      ]
+    },
+    {
+      "param": "tiling.perceived_streaming",
+      "score": 70,
+      "reviewer": "sprint 11 close re-grade",
+      "date": "2026-12-02",
+      "commit": "54cbf558",
+      "evidence": "Re-confirmed 2026-12-02 at 54cbf558: on a healthy network nothing a viewer sees changed (flight streaming, prefetch ring, r7 hard swap as on 2026-12-01). Tick 29 makes a dead whole tier retry gently (2 attempts, then 5 min or a map move); a still view now costs 4 attempts, not 51, but a continuous pan across a dead tier earns a burst per cull bucket (owner decision open). A flyTo landing still draws the overview while r8 loads; real-network timing unknown - capped.",
+      "levelUp": "request a small covering whole tier (r5) at take-off as the landing fallback; grade on a throttled real browser",
+      "paths": [
+        "src/data",
+        "src/lib/lod.ts",
+        "src/lib/tiles.ts",
+        "src/lib/flight.ts",
+        "src/lib/tierPlan.ts"
+      ]
+    },
+    {
+      "param": "carto.design",
+      "score": 74,
+      "reviewer": "sprint 11 close re-grade",
+      "date": "2026-12-02",
+      "commit": "54cbf558",
+      "evidence": "Mean of four aspects: hierarchy 66 (no cell darker than the land: 0.0 % of cell pixels below the land's median luminance over Sahara z4.2 / Andes / Cairo z8, 0.5 % in Tibet, was 52 % of overview cells; but the <=1/km2 desert is now a floor-purple carpet, L* 28 against land L* 15, 73 % of the Sahara frame, and dE76 from 0.1 to 1/km2 fell 20.4 -> 8.2), legend truth 82 (the 270 px ramp spans its 296 px panel, true-width '~ 45 km cells' labels agree with the ladder; '0 1' still 17 px apart), colour integrity 80 (darkest top (116,26,107) = the legend's left end; the scale is shorter, L* 28-100, dE per decade 26.6/41.3/35.4/35.6 vs 34.9/37.7/63.1/51.4), typography 70 (unchanged).",
+      "levelUp": "win back the low end without darkening below the land - a lighter / less saturated floor hue or a separate treatment for the bottom decade - and re-measure dE for 0.1 -> 1/km2",
+      "paths": [
+        "src/components",
+        "src/layers",
+        "src/lib/colorRamp.ts",
+        "src/lib/density.ts",
+        "src/lib/legendTicks.ts",
+        "src/index.css",
+        "src/lib/cellSize.ts"
+      ]
+    },
+    {
+      "param": "ux.interaction",
+      "score": 74,
+      "reviewer": "sprint 11 close re-grade",
+      "date": "2026-12-02",
+      "commit": "54cbf558",
+      "evidence": "Mean of first impression 74 (1280x800: 608 px disc, the 320x273 cue ends at x 336 where the limb is >= 340 px - no overlap; 390x844: 296 px disc, cue docked as a one-line 310x54 toast at y 627, disc bottom ~ 570 - 0 px overlap; the rail covers the disc's right ~ 30 px by ruling), mobile layout 68 (tap readout under the search, clear of the rail; all targets >= 44 px except the search button 40x44; About open lifts the legend over the disc's south), states 80 (Enter-only search with a 'Press Enter to search' hint and dense-place suggestions, 0 requests before Enter; the footer says 'to fly' while pending; the phone cue still says 'scroll to zoom').",
+      "levelUp": "the phone leftovers: a 44 px search button, touch-aware cue copy ('pinch to zoom'), a height-aware rail for landscape, a legend bounded by the rail",
+      "paths": [
+        "src/components",
+        "src/store/useGlobeStore.ts",
+        "src/App.tsx",
+        "src/lib/hero.ts",
+        "src/lib/searchState.ts",
+        "src/index.css",
+        "src/lib/cellSize.ts"
+      ]
+    },
+    {
+      "param": "ux.accessibility",
+      "score": 74,
+      "reviewer": "sprint 11 close re-grade",
+      "date": "2026-12-02",
+      "commit": "54cbf558",
+      "evidence": "HUD text over data measured from pixels at 54cbf558: legend labels 8.5-8.8:1, attribution 10.6-14.5:1, readout 19:1, header/search over bright cells >= 10:1 (>= 7.08 before). Search on Enter only, with a role=status hint (no debounce churn for AT). Lost: phone search button now 40x44. Still: no keyboard route to a cell value (WCAG 2.1.1), Tab wraps body -> unlabelled div.deck-events-root before the search, focus falls to BODY when the cue is dismissed. No screen-reader pass.",
+      "levelUp": "centre-reticle readout with a polite live region for keyboard panning; label or remove the deck root tab stop",
+      "paths": [
+        "src/components",
+        "src/index.css",
+        "src/App.tsx"
+      ]
+    },
+    {
+      "param": "globe.terrain_realism",
+      "score": 58,
+      "reviewer": "sprint 11 close re-grade",
+      "date": "2026-12-02",
+      "commit": "54cbf558",
+      "evidence": "The relief is louder and holds the ceiling: with the data hidden, Tibet reads 27,35,48 -> 52,61,80 (lum 0.017-0.046), Andes/Alps p1-p99 0.007-0.045, max 0.0498; Atlas, Ethiopian highlands and the Rift read on the hero (was Sahara 23,32,47 -> 27,36,52). With data on, it shows only in the holes (24 % of the Sahara z4.2 frame, 36 % of Tibet z4.5; the Andes are under cells) and never competes - darkest cell p5 0.053 vs land p95 0.044. Still: Sahara flat (30 +- 4 levels), Cairo z8 a blocky blur with no Nile valley, hero ocean vs page 1.04:1.",
+      "levelUp": "a higher-resolution relief for city zoom (z >= 7), plus stronger relief on low-amplitude land (Sahara ergs and massifs) within the 0.050 ceiling",
+      "paths": [
+        "src/layers",
+        "src/lib/basemap.ts",
+        "src/lib/colorRamp.ts",
+        "public/basemap",
+        "scripts/texture/encode_relief.py"
+      ]
+    },
+    {
+      "param": "globe.surface_material",
+      "score": 72,
+      "reviewer": "sprint 11 close re-grade",
+      "date": "2026-12-02",
+      "commit": "54cbf558",
+      "evidence": "Re-confirmed 2026-12-02 at 54cbf558: materials and lights unchanged since 86f6a82b; the ramp floor lifts the sparse tops to (116,26,107), so low columns now read as lit solids over the relief rather than dark holes, but top-down regional views (India z5.5) remain a flat hexagon mosaic; sides not measured; GPU look unjudged.",
+      "levelUp": "a stronger top/side split so columns read as solids at regional zoom - judge it on a real GPU",
+      "paths": [
+        "src/layers",
+        "src/components/Globe.tsx",
+        "src/lib/lighting.ts",
+        "src/lib/scales.ts",
+        "src/lib/colorRamp.ts"
+      ]
+    },
+    {
+      "param": "globe.atmosphere_space",
+      "score": 62,
+      "reviewer": "sprint 11 close re-grade",
+      "date": "2026-12-02",
+      "commit": "54cbf558",
+      "evidence": "Re-confirmed 2026-12-02 at 54cbf558: the rim follows the larger phone hero (296 px disc on 390x844, rim visible except under the control rail); otherwise as on 2026-12-01 - a thin uniform halo, no limb shading; in night mode the ocean (5,5,15) matches the page (5,7,13) and the rim is the only edge.",
+      "levelUp": "inner limb shading on the sphere (Fresnel-style tint over the last ~6% of the radius) and a rim near alpha 0.3",
+      "paths": [
+        "src/components/Atmosphere.tsx",
+        "src/components/Starfield.tsx",
+        "src/lib/footprint.ts",
+        "src/lib/hero.ts"
+      ]
     }
   ]
 }
