@@ -494,6 +494,13 @@ agent flagged the same thing it is listed once with all of them named.
   (3) phone hero — "okay" is ambiguous between the two options and was asked again;
   (4)–(7) — not ruled on: the owner asked for them to be explained.
 
+- [owner] 2026-12-02, chosen in a form — the cell-size wording: "True width" ("≈ 0.9 km
+  cells" and so on for each level), not the provider's side-length names and not the area —
+  context: `specs/TODO.md` Backlog, "OWNER DECISION … the cell-size wording".
+- [owner] 2026-12-02, chosen in a form — search: "Search on Enter only", not
+  search-as-you-type against public Nominatim and not a bundled gazetteer — context:
+  `specs/TODO.md` Backlog, "OWNER DECISION … search-as-you-type against public Nominatim".
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,
