@@ -514,6 +514,33 @@ agent flagged the same thing it is listed once with all of them named.
 - [owner] 2026-12-01 — relief strength: "okay" to making it louder, toward the encoder's
   0.050 luminance ceiling (see the verbatim entry above).
 
+### 2026-12-02 · tick 26 · Ramp floor above a louder relief
+
+- [missing] (maker) the relief encoder's correction loop raised every land pixel of a
+  failing block by 5 %; with the land reaching toward `MAX_Y`, blocks holding both a shadow
+  and a bright slope alternated between too dark and over 0.050 and never converged — a
+  louder retune needs the direction-aware correction now in `encode_bounded` — evidence:
+  the maker's trace (one pixel flipping 0.0136 ↔ 0.0504 each pass).
+- [missing] (maker) `basemap.ts` and `colorRamp.ts` cannot import each other —
+  `INFERNO_MID_LUMINANCE` calls `inferno` at module load, so a cycle hits an uninitialised
+  const; shared colour / basemap constants belong in `colorRamp.ts`.
+- [missing] (maker, checker) Inferno's 8-bit output is not strictly monotonic in luminance
+  at fine steps (a dip of 0.000217 Y at t ≈ 0.292, present before this tick) — a "strictly
+  monotonic" criterion needs a step count or a rounding slack.
+- [stale] (maker) the item's "at a 0.050 ceiling t0 is ≈ 0.30" — 0.321 with the 0.005
+  margin, 0.306 without.
+- [missing] (maker) putting a headless check on the flat basemap without a blocked request:
+  `__globe.setState({basemap: {...was, relief: 'failed'}})`, then restore — only 'loading'
+  triggers a fetch — evidence: `src/data/useBasemapTexture.ts`.
+- [stale] (checker) the tick-22 inbox entry on `lighting_qa`'s OCEAN probe — fixed here.
+- [missing] (checker) the decoded relief maximum has almost no margin (0.04995 against
+  0.050) and only `qa:basemap` checks the browser's decoder
+  suggest: target ~0.049 in the encoder, or re-run `qa:basemap` after any re-encode.
+- [missing] (checker) counting column tops in a screenshot — near the limb most top-centre
+  samples are occluded or edge-on, and raw pixel counts mix in sides and blends (62 by raw
+  count, 0 once pixels are matched to the expected colour × the lighting factor)
+  suggest: match the pixel to the expected colour before comparing it with the ground.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

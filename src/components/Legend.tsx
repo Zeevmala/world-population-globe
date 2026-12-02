@@ -1,4 +1,4 @@
-import { infernoCssStops } from '../lib/colorRamp'
+import { densityCssStops } from '../lib/colorRamp'
 import { densityDomainMax } from '../lib/density'
 import { formatLegendMax, legendTicks } from '../lib/legendTicks'
 import { useGlobeStore } from '../store/useGlobeStore'
@@ -43,7 +43,7 @@ export function Legend() {
 
       <div
         className="h-2.5 w-56 rounded-sm"
-        style={{ background: `linear-gradient(90deg, ${infernoCssStops()})` }}
+        style={{ background: `linear-gradient(90deg, ${densityCssStops()})` }}
         aria-hidden="true"
       />
 

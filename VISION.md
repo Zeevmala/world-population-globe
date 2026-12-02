@@ -14,7 +14,9 @@ in-browser columnar reads, truthful cartography) with zero backend.
 - **Open data, attributed.** Kontur Population (CC-BY 4.0) credited in the UI; MIT code.
 - **Truthful cartography.** Perceptually uniform ramp (Inferno), `log1p` over **people/km²**
   on one domain shared by every LOD tier, no fabricated class breaks,
-  data > labels > basemap.
+  data > labels > basemap. The colour uses the ramp from a floor upward — no column is darker
+  than the land it stands on, every column is opaque, and the terrain shows only between the
+  columns (the owner's ruling, 2026-12-01/02); height uses the full ramp position.
 - **Bounded render cost.** Any zoom renders ≤ 120 k culled cells/frame regardless of the
   33 M-cell dataset.
 - **Fast first paint.** Small entry chunk (~220 KB, gzip 70 KB — of which React + ReactDOM

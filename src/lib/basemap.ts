@@ -7,7 +7,7 @@
  * Nothing here imports deck.gl: the store (entry chunk) reads it, and deck.gl stays in the
  * lazy Globe chunk.
  */
-import { inferno } from './colorRamp.ts'
+import { BASEMAP_MAX_LUMINANCE, inferno, relativeLuminance } from './colorRamp.ts'
 
 /**
  * What the globe's surface shows: `flat` — the self-drawn ocean sphere + Natural Earth land
@@ -161,14 +161,9 @@ export function basemapTextureFor(kind: BasemapTextureKind, maxTextureSize: numb
   return files.find((t) => t.width <= maxTextureSize && t.height <= maxTextureSize) ?? files[files.length - 1]
 }
 
-/** WCAG relative luminance of an 8-bit sRGB colour (linear light, Rec. 709 weights). */
-export function relativeLuminance([r, g, b]: readonly [number, number, number]): number {
-  const lin = (c: number) => {
-    const s = c / 255
-    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-  }
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-}
+// The luminance helper and the default basemap's ceiling live with the ramp (the ramp's floor is
+// derived from that ceiling); re-exported here, where the textures' bounds are kept.
+export { BASEMAP_MAX_LUMINANCE, relativeLuminance }
 
 /**
  * data > basemap, as a number: no pixel of the night-lights texture may be brighter than

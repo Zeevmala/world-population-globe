@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  BASEMAP_MAX_LUMINANCE,
   BASEMAP_TEXTURES,
   INFERNO_MID_LUMINANCE,
   INITIAL_BASEMAP,
@@ -14,7 +15,7 @@ import {
   shownBasemap,
 } from './basemap'
 import type { BasemapEvent, BasemapState, BasemapTextureKind } from './basemap'
-import { inferno } from './colorRamp'
+import { RAMP_FLOOR, densityColor, inferno } from './colorRamp'
 
 const ROOT = join(__dirname, '..', '..')
 const run = (events: BasemapEvent[], from: BasemapState = INITIAL_BASEMAP) => events.reduce(basemapReducer, from)
@@ -206,12 +207,27 @@ describe('INFERNO_MID_LUMINANCE — the data > basemap bound', () => {
     expect(m?.slice(1).map(Number)).toEqual(inferno(0.5))
   })
 
-  it('the relief texture is held far under it (encode_relief.py MAX_Y, P999_Y)', () => {
+  it('the relief texture is held far under it, at the default basemap ceiling (encode_relief.py MAX_Y, P999_Y)', () => {
     const script = readFileSync(join(ROOT, 'scripts', 'texture', 'encode_relief.py'), 'utf8')
     const m = script.match(/^MAX_Y, P999_Y = ([\d.]+), ([\d.]+)$/m)
     const [max, p999] = (m?.slice(1) ?? []).map(Number)
-    expect(max).toBe(0.05)
-    expect(p999).toBe(0.04)
+    // One shared number: the ceiling the encoder asserts is the one the columns' floor derives from.
+    expect(max).toBe(BASEMAP_MAX_LUMINANCE)
+    expect(max).toBeLessThanOrEqual(0.05) // the owner's bound: louder, never past 0.050
+    expect(p999).toBeLessThanOrEqual(max)
     expect(max).toBeLessThan(INFERNO_MID_LUMINANCE / 2)
   })
+
+  it('the flat placeholder (ocean, land fill, outline) is under the same ceiling, so the floor holds on it too', () => {
+    const src = readFileSync(join(ROOT, 'src', 'layers', 'useGlobeLayers.ts'), 'utf8')
+    for (const name of ['OCEAN', 'LAND_FILL', 'LAND_LINE']) {
+      const m = src.match(new RegExp(`const ${name}: Color = \\[(\\d+), (\\d+), (\\d+)\\]`))
+      expect(m, name).not.toBeNull()
+      const rgb = m!.slice(1, 4).map(Number) as [number, number, number]
+      expect(relativeLuminance(rgb)).toBeLessThan(BASEMAP_MAX_LUMINANCE)
+      expect(relativeLuminance(densityColor(0))).toBeGreaterThan(relativeLuminance(rgb))
+    }
+    expect(RAMP_FLOOR).toBeGreaterThan(0)
+  })
+
 })

@@ -46,13 +46,16 @@ What it does
    vertical exaggeration x20 on land, x8 under the sea. The signed shade is
    s = (hillshade - sin 45) / sin 45, 0 on flat ground.
 7. Colour: a value-only blue-grey base, interpolated in linear light -- sea -6000 m
-   (5,12,24) -> 0 m (11,24,42); land 0 m (22,32,47) -> >= 4000 m (34,44,60) -- multiplied by
-   exp(s) in linear light, then held inside a luminance band per class by a smooth knee:
-   land to [LAND_FLOOR, LAND_CEIL], sea under SEA_CEIL. The 0 m sea colour itself is
-   Y 0.0089, at the 0.009 bound, so the flat shelf lands at ~Y 0.0077: the headroom
-   is for dither and JPEG. Land and sea are blended across the coast by a Gaussian
-   (sigma 0.6 px) of the land mask, so the coast is antialiased and always a positive tone
-   step.
+   (3,7,16) -> 0 m (12,28,50); land 0 m (26,37,54) -> >= 3500 m (48,58,76) -- multiplied by
+   exp(gain * s) in linear light (SHADE_GAIN_LAND 1.8, SHADE_GAIN_SEA 2.0), then held inside a
+   luminance band per class by a smooth knee: land to [LAND_FLOOR, LAND_CEIL], sea under
+   SEA_CEIL. The 0 m sea colour itself is Y 0.0114, so the flat shelf sits under the 0.0135
+   bound with ~0.001 to spare for dither and JPEG. Land and sea are blended across the coast
+   by a Gaussian (sigma 0.6 px) of the land mask, so the coast is antialiased and always a
+   positive tone step. The bands were raised on 2026-12-02 (the owner's "okay" to a louder
+   relief, ``knowledge/INBOX.md``) from land 0.011-0.036 / sea <= 0.008 to land 0.0155-0.046 /
+   sea <= 0.0125, so the relief reads at the hero; the columns' colour floor sits above MAX_Y
+   (``src/lib/colorRamp.ts``), so no column is darker than any pixel of this texture.
 8. Land/sea is the DEM's zero contour (z > 0 is land, after the area filter). What that
    gets wrong: land below sea level reads as sea (the Caspian depression and the Caspian
    itself, the Dead Sea rift, the Qattara and Turfan depressions, Danakil, Death Valley;
@@ -64,14 +67,14 @@ What it does
    then decoded and corrected: any 8x8 block whose decoded pixels break a class bound away
    from the coast has those pixels nudged in linear light and is re-encoded, until none does.
 
-``--check`` asserts on the DECODED committed files: max relative luminance <= 0.050 and
-p99.9 <= 0.040 (the data > basemap bound is 0.140, ``lib/basemap.ts``); a tonal gap between
-land and sea -- every pixel with 0.009 < Y < 0.0095 lies within 2 px of the other class (the
+``--check`` asserts on the DECODED committed files: max relative luminance <= 0.050 (the
+ceiling the columns' colour floor is derived from, ``lib/colorRamp.ts``) and p99.9 <= 0.047; a
+tonal gap between land and sea -- every pixel with 0.0135 < Y < 0.0145 lies within 2 px of the other class (the
 coast's antialiased pixels) -- with known land and sea probes on the right side of it and a
 sane land share; the two edge columns agree (the antimeridian seam is no rougher than any
 neighbouring pair of columns); and no pixel poleward of 85 deg differs from its row's median
 by more than RELIEF_AMPLITUDE (no stripes). With ``--tiles DIR`` it also rebuilds the DEM's
-land mask and asserts land >= 0.0095 and sea <= 0.009 against it, away from the coast.
+land mask and asserts land >= 0.0145 and sea <= 0.0135 against it, away from the coast.
 
 Reproducibility: numpy + Pillow, no row loops (the loops are over the 256 tiles and the few
 correction passes). Output bytes depend on the libjpeg build; the bounds are asserted on
@@ -107,27 +110,32 @@ SIGMA_PX = 1.0
 LIGHTS = ((315.0, 0.5), (270.0, 0.25), (360.0, 0.25))  # azimuth clockwise from north, weight
 ALTITUDE = 45.0
 VE_LAND, VE_SEA = 20.0, 8.0
-SEA_DEEP_M, LAND_HIGH_M = 6000.0, 4000.0
-SEA_DEEP, SEA_SHELF = (5, 12, 24), (11, 24, 42)
-LAND_LOW, LAND_HIGH = (22, 32, 47), (34, 44, 60)
+SEA_DEEP_M, LAND_HIGH_M = 6000.0, 3500.0
+SEA_DEEP, SEA_SHELF = (3, 7, 16), (12, 28, 50)
+LAND_LOW, LAND_HIGH = (26, 37, 54), (48, 58, 76)
+# exp(gain * s): how hard the hillshade modulates the base. Raised (2026-12-02, the owner's "okay"
+# to a louder relief) from 1 on both, with the bands below, so the terrain reads at the hero.
+SHADE_GAIN_LAND, SHADE_GAIN_SEA = 1.8, 2.0
 COAST_SIGMA_PX = 0.6
 
 # Luminance bands the texture is composed into (float targets, with headroom for dither + JPEG).
-SEA_KNEE, SEA_CEIL = 0.0066, 0.0080
-LAND_KNEE_LO, LAND_FLOOR = 0.0132, 0.0110
-LAND_KNEE_HI, LAND_CEIL = 0.0280, 0.0360
+SEA_KNEE, SEA_CEIL = 0.0105, 0.0125
+LAND_KNEE_LO, LAND_FLOOR = 0.0180, 0.0155
+LAND_KNEE_HI, LAND_CEIL = 0.0360, 0.0460
 
-# The bounds --check asserts on decoded pixels.
-MAX_Y, P999_Y = 0.050, 0.040
-LAND_MIN_Y, SEA_MAX_Y = 0.0095, 0.009
+# The bounds --check asserts on decoded pixels. MAX_Y is the default basemap's ceiling the
+# columns' colour floor is derived from (src/lib/colorRamp.ts BASEMAP_MAX_LUMINANCE, pinned to
+# this line by src/lib/basemap.test.ts): never raise it without that floor following.
+MAX_Y, P999_Y = 0.050, 0.047
+LAND_MIN_Y, SEA_MAX_Y = 0.0145, 0.0135
 COAST_PX = 2
 # Largest per-channel step (8-bit) a pixel poleward of 85 deg may sit from its row's median.
 # It is the relief this encoding draws on real ground: the largest |shaded - unshaded base|
-# the shade makes on land equatorward of 80 deg on the 4096 image, 20.5 levels (printed by
-# an encode). The prototype, which repeated the last Mercator row into the caps, reads 50
-# on this test (its relief_ve20.png). A per-column relax passes it, so STRIPE_RATIO below
+# the shade makes on land equatorward of 80 deg on the 4096 image, 30.4 levels (printed by
+# an encode; 20.5 before the louder relief of 2026-12-02). The prototype, which repeated the
+# last Mercator row into the caps, reads 50 on this test (its relief_ve20.png). A per-column relax passes it, so STRIPE_RATIO below
 # tests the stripes themselves.
-RELIEF_AMPLITUDE = 21
+RELIEF_AMPLITUDE = 31
 STRIPE_RATIO = 1.0
 
 QUALITY = 92
@@ -338,10 +346,10 @@ def scale_to(linear, y_new):
 
 def compose(z_blur, land_w, de, dn):
     """Linear-light RGB: per-class base x exp(shade), held in its luminance band, blended at the coast."""
-    sea = ramp(-z_blur / SEA_DEEP_M, SEA_SHELF, SEA_DEEP) * np.exp(signed_shade(de, dn, VE_SEA))[..., None]
+    sea = ramp(-z_blur / SEA_DEEP_M, SEA_SHELF, SEA_DEEP) * np.exp(SHADE_GAIN_SEA * signed_shade(de, dn, VE_SEA))[..., None]
     sea = scale_to(sea, knee_down(sea @ WEIGHTS, SEA_KNEE, SEA_CEIL))
     land_base = ramp(z_blur / LAND_HIGH_M, LAND_LOW, LAND_HIGH)
-    land = land_base * np.exp(signed_shade(de, dn, VE_LAND))[..., None]
+    land = land_base * np.exp(SHADE_GAIN_LAND * signed_shade(de, dn, VE_LAND))[..., None]
     y = land @ WEIGHTS
     land = scale_to(land, knee_down(knee_up(y, LAND_KNEE_LO, LAND_FLOOR), LAND_KNEE_HI, LAND_CEIL))
     w = land_w[..., None]
@@ -389,13 +397,27 @@ def encode_bounded(linear, land, seed):
         bad = interior & ((land & (y < LAND_MIN_Y)) | (~land & (y > SEA_MAX_Y)) | (y > MAX_Y))
         if not bad.any():
             return data, it
-        blocks = bad.reshape(h // 8, 8, w // 8, 8).any(axis=(1, 3))
-        in_block = np.repeat(np.repeat(blocks, 8, axis=0), 8, axis=1)
+        def blockwise(mask):
+            blocks = mask.reshape(h // 8, 8, w // 8, 8).any(axis=(1, 3))
+            return np.repeat(np.repeat(blocks, 8, axis=0), 8, axis=1)
+
+        in_block = blockwise(bad)
+        # A block that rings over MAX_Y (a bright slope beside a shadow, now that the land band
+        # reaches 0.046) gets its land contrast squeezed instead: its bright pixels darkened, its
+        # dark ones lifted. Lifting all of it, as for a block that is only too dark, pushes the
+        # bright side further over and the two corrections oscillate.
+        too_bright = blockwise(interior & (y > MAX_Y))
         # Move every interior pixel of a failing block one step further inside its band.
         lin = to_linear(u8.astype(np.float64) / 255)
         yl = lin @ WEIGHTS
         target = np.where(land, np.maximum(yl, LAND_FLOOR) * 1.05, np.minimum(yl, SEA_CEIL) * 0.95)
         target = np.where(yl > LAND_CEIL, np.minimum(target, LAND_CEIL), target)
+        squeezed = np.where(
+            yl > LAND_KNEE_HI,
+            np.minimum(yl, LAND_CEIL) * 0.95,
+            np.where(yl < LAND_KNEE_LO, np.maximum(yl, LAND_FLOOR) * 1.05, yl),
+        )
+        target = np.where(too_bright & land, squeezed, target)
         moved = scale_to(lin, target)
         fix = (in_block & interior)[..., None]
         u8 = np.where(fix, np.clip(np.round(to_srgb(moved) * 255), 0, 255).astype(np.uint8), u8)

@@ -1,7 +1,7 @@
 import type { Color, Layer, PickingInfo } from '@deck.gl/core'
 import { SolidPolygonLayer } from '@deck.gl/layers'
 
-import { inferno } from '../lib/colorRamp'
+import { densityColor } from '../lib/colorRamp'
 import { cellDensities, trueCellAreaKm2 } from '../lib/cellDensity'
 import { buildColumnGeometry } from '../lib/columnGeometry'
 import { cellAreaKm2, makeDensityNorm } from '../lib/density'
@@ -159,9 +159,12 @@ export function buildPopulationLayer(
     _normalize: false,
     _windingOrder: 'CCW',
     positionFormat: 'XY',
+    // Height: the full 0–1 log1p density. Colour: the same position on the ramp re-mapped
+    // above the basemap's ceiling (`densityColor`), so no cell is darker than the land under
+    // it. Opaque (alpha 255): the terrain shows only where there is no column.
     getElevation: (_: unknown, info: AccessorInfo) => normAt(info.index),
     getFillColor: (_: unknown, info: AccessorInfo): Color => {
-      const [r, g, b] = inferno(normAt(info.index))
+      const [r, g, b] = densityColor(normAt(info.index))
       return [r, g, b, 255]
     },
     onHover: (info: PickingInfo) => {

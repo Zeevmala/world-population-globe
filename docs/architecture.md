@@ -204,7 +204,7 @@ src/
     zoomLadder.ts       # the zoom ladder's tier bands + cell-size labels, from the manifest
     tiles.ts            # selectParents() (parents overlapping the cull window + ring), tileSetCovers(), tileKey()
     scales.ts           # zoom-continuous column height + earth constants
-    colorRamp.ts        # Inferno ramp (RGB + CSS)
+    colorRamp.ts        # Inferno ramp; the colour floor above the basemap ceiling; legend CSS stops; relative luminance
     basemap.ts          # basemap state machine (relief / night / flat), layer plan, outline fade, texture choice, the luminance bound
     globeBitmapMesh.ts  # 1° lng/lat mesh for the relief and night-lights BitmapLayers
     format.ts           # population / lat-lng formatting
@@ -256,6 +256,29 @@ src/
   size — can't oscillate and rebuild the layer every frame. The
   rendered tier is published to the store as `activeLod` and fed back in.
 - **Color** — Inferno (perceptually uniform). Rainbow/jet is banned (fabricates breaks).
+  - **A floor above the basemap** (decided by the owner 2026-12-01 / 12-02, `knowledge/INBOX.md`:
+    "the shaded relief … should be visible only where the population has no columns"; no cell
+    darker than the land, every column solid, no fading, no translucency). The colour is
+    `inferno(t0 + (1 − t0)·t)` (`lib/colorRamp.ts` `densityColor`): a linear re-map, so order and
+    spacing are kept — not a clamp, which would give every sparse cell one colour. t0 is derived,
+    not typed: the smallest ramp position whose 8-bit colour has relative luminance ≥ the default
+    basemap's ceiling (`BASEMAP_MAX_LUMINANCE` 0.050, which `encode_relief.py --check` holds the
+    decoded relief to, pinned by `basemap.test.ts`) + a 0.005 margin → t0 ≈ 0.321, colour(0) =
+    (116, 26, 107), Y 0.055 — a dim purple. Before it, 52 % of overview cells sat below ~5
+    people/km² where Inferno is darker than the land and read as holes over the Sahara, Tibet,
+    the Andes. Height is untouched (`getElevation` is the full 0–1 position; pinned by a digest
+    in `populationLayer.test.ts`); the legend draws the same re-mapped ramp (`densityCssStops`),
+    ticks at their `log1p` positions. The flat placeholder's colours sit under the ceiling too.
+    What it costs: the dark third of Inferno; sparse and mid-range cells are closer in colour,
+    and height carries more of that difference.
+    What holds where: on the relief and the flat basemap every column top at the view centre
+    (multiplier exactly 1, `lib/lighting.ts`) is brighter than every basemap pixel. Off-centre
+    the headlight dims tops (to ~0.72× at the limb in sRGB value), so near the limb a floor-colour
+    top can be darker than the brightest relief pixel, though not than the land typical there.
+    In night mode the bound is the Inferno midpoint (0.140), far above the floor: city lights can
+    be brighter than the sparsest cells — the ruling is about the land, and the night texture is
+    unchanged. (The floor helps there too: colours from t ≈ 0.26 up now clear 0.140, against t
+    0.5 before.)
 - **Performance budget**
   - overview (71 k): rendered whole.
   - r5 (394 k) and mid (2 M): **viewport-culled** to what the canvas actually shows
@@ -312,19 +335,24 @@ src/
   `x-amz-meta-x-imagery-sources` names only those), public domain, credited in the footer while
   shown (ETOPO1/NOAA, GMTED2010/USGS, "Mapzen" as the joerd attribution document asks). Encoded
   by `scripts/texture/encode_relief.py` (tile hashes in `relief_tiles.sha256`; the 18 MB of
-  tiles are not committed) into `public/basemap/relief-{4096,2048}.jpg` (~575 kB / ~170 kB,
+  tiles are not committed) into `public/basemap/relief-{4096,2048}.jpg` (~910 kB / ~270 kB,
   JPEG q92 4:4:4): Mercator → equirectangular with an area filter; the caps beyond ±85.05°
   (where Mercator ends) filled with the last row, low-passed, relaxed to its median (Arctic sea
   floor, Antarctic ice); σ 1 px Gaussian; multidirectional hillshade lit from the north-west
-  (315° ×0.5, 270°, 360° ×0.25, altitude 45°; ×20 land / ×8 sea) — the same side as the scene's
+  (315° ×0.5, 270°, 360° ×0.25, altitude 45°; ×20 land / ×8 sea; applied as exp(1.8·s) on land,
+  exp(2.0·s) at sea since 2026-12-02) — the same side as the scene's
   rim light, and drawn unlit so it is the only light on the texture; a value-only blue-grey base
   (no hypsometric hue), shade composed in linear light. Land/sea is the DEM's zero contour
   (wrong for land below sea level — the Caspian depression, the Dead Sea, Qattara — and for
   lakes above it, which read as flat land).
-  - **Data > basemap, with a margin.** Max relative luminance ≤ 0.050 and p99.9 ≤ 0.040 on the
-    decoded files (the Inferno-midpoint bound is 0.140); land ≥ 0.0095 and sea ≤ 0.009 away
-    from the coast, so the coast is always a positive tone step; the 0 m shelf colour (11,24,42)
-    is itself Y 0.0089, so the sea is held under 0.0080 (the flat shelf ~0.0077) for dither and JPEG headroom.
+  - **Data > basemap, with a margin.** Max relative luminance ≤ 0.050 and p99.9 ≤ 0.047 on the
+    decoded files — 0.050 is the ceiling the columns' colour floor is derived from (above), so
+    it may go down, never up, without the floor following; land ≥ 0.0145 and sea ≤ 0.0135 away
+    from the coast, so the coast is always a positive tone step; the 0 m shelf colour (12,28,50)
+    is itself Y 0.0114, and the sea is held under 0.0125 for dither and JPEG headroom. Louder
+    since 2026-12-02 (the owner's "okay"): land p5–p95 Y 0.0173–0.0396 (was 0.0135–0.0230), sea
+    0.0026–0.0115 (was 0.0039–0.0075) on the 4096 file; a block whose JPEG ringing overshoots
+    0.050 has its land contrast squeezed by the encoder's correction pass.
     `encode_relief.py --check` asserts these, the antimeridian seam and no stripes at the poles
     (with `--tiles` it asserts land/sea against the DEM's own mask).
   - **Route**: the night lights' 1° `GlobeBitmapLayer` (`layers/nightLayer.ts`

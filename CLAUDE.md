@@ -50,7 +50,8 @@ CDN-propagation retries).
   Marble, opt-in night-lights toggle) comes from `scripts/texture/encode_black_marble.py`, is
   fetched only when the toggle is on, and no pixel may be brighter than the Inferno ramp's
   midpoint (data > basemap). `relief-*` (the default shaded relief, AWS Terrain Tiles) comes from
-  `scripts/texture/encode_relief.py` (`--check` holds it to max luminance 0.050), is fetched only
+  `scripts/texture/encode_relief.py` (`--check` holds it to max luminance 0.050 — the ceiling the
+  colour floor derives from; never higher), is fetched only
   after the overview tier has painted, and a failed fetch leaves the flat basemap.
 - Kontur source geometry is EPSG:3857; client centroids are EPSG:4326 (`always_xy`).
   The H3 index itself is CRS-free and drives hexagon geometry client-side.
@@ -58,11 +59,14 @@ CDN-propagation retries).
   and ranges apply to the compressed stream (postmortem 2026-06-08 in PROJECT_STATE.md).
 - GlobeView quirks: no `FlyToInterpolator` (Web Mercator math), no `around`-anchored zoom —
   center-zoom + time-based rAF tweens only.
-- Encoding: `log1p` → Inferno for **both** column height and color, over **people/km²**
-  (never raw per-cell population — cell area changes 2,400× between r4 and r8, so
+- Encoding: `log1p` over **people/km²** for **both** column height and color (never raw
+  per-cell population — cell area changes 2,400× between r4 and r8, so
   per-tier population normalization made one place render differently on each side of a
   zoom threshold). One density domain, shared by every tier, derived from the manifest
-  (`lib/density.ts`). No linear scaling on right-skewed data, no rainbow ramps.
+  (`lib/density.ts`). Height is the full 0–1 position; color is Inferno re-mapped linearly
+  onto [t0, 1], t0 derived from the default basemap's luminance ceiling (`lib/colorRamp.ts`
+  `densityColor`; the owner's ruling 2026-12-01/02: no cell darker than the land, columns
+  opaque). No linear scaling on right-skewed data, no rainbow ramps.
 - Column height is continuous in **zoom**, never stepped per tier (`lib/scales.ts`
   `maxColumnHeightM`) — a tier switch must change mesh resolution, never column scale.
 - mid/r7/r8 render path stays viewport-culled + capped (120 k cells/frame); data stays columnar

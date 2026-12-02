@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { _GlobeViewport as GlobeViewport, createIterable } from '@deck.gl/core'
 import type { Layer } from '@deck.gl/core'
@@ -13,7 +14,7 @@ import { diffProps } from '../../node_modules/@deck.gl/core/dist/lifecycle/props
 // The fill sublayer's tesselator (not a package export) — the other `getPolygon` caller.
 import PolygonTesselator from '../../node_modules/@deck.gl/layers/dist/solid-polygon-layer/polygon-tesselator.js'
 import { h3Column, packH3 } from '../data/h3Column'
-import { inferno } from '../lib/colorRamp'
+import { densityColor } from '../lib/colorRamp'
 import { cellAreaKm2, densityDomainMax, makeDensityNorm } from '../lib/density'
 import { BoundaryCache } from '../lib/h3Boundary'
 import { maxColumnHeightM } from '../lib/scales'
@@ -339,8 +340,34 @@ describe('population layer density (true cell area)', () => {
       const t = (props.getElevation as (o: unknown, i: { index: number }) => number)(null, { index: 0 })
       expect(Math.abs(t - norm(pop / cellArea(id, 'km2')))).toBeLessThan(0.001)
       const [r, g, b] = (props.getFillColor as (o: unknown, i: { index: number }) => number[])(null, { index: 0 })
-      expect([r, g, b]).toEqual(inferno(t))
+      expect([r, g, b]).toEqual(densityColor(t))
     }
+  })
+})
+
+describe('population layer height (unchanged by the colour floor)', () => {
+  // SHA-256 of every `getElevation` value (as float64, draw order) for the sample tier below —
+  // whole and through a scrambled cull — computed from the layer as it stood before the
+  // ramp's floor (commit f4023555). The floor re-maps the colour only; height stays the full
+  // 0–1 log1p density.
+  const HEAD_DIGEST = '398509af3822c659c59cd191e0ae5752d2c7a646387107add422b886c5e90e58'
+
+  it('getElevation is byte-identical to the layer before the colour floor', () => {
+    const data = h3Lod()
+    const indices = Uint32Array.from({ length: 150 }, (_, k) => (k * 37) % data.h3.length)
+    const domainMax = densityDomainMax(MANIFEST)
+    const hash = createHash('sha256')
+    for (const idx of [null, indices]) {
+      const layer = buildPopulationLayer(data, idx, 's', true, domainMax, 1, vi.fn(), new BoundaryCache(1024))
+      const props = layer.props as unknown as Props
+      const n = (props.data as DataContainer).length
+      const out = new Float64Array(n)
+      for (let i = 0; i < n; i++) out[i] = (props.getElevation as (o: unknown, i: Info) => number)(null, { index: i })
+      expect(Math.min(...out)).toBeGreaterThanOrEqual(0)
+      expect(Math.max(...out)).toBeLessThanOrEqual(1)
+      hash.update(new Uint8Array(out.buffer))
+    }
+    expect(hash.digest('hex')).toBe(HEAD_DIGEST)
   })
 })
 

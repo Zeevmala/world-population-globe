@@ -10,15 +10,17 @@
  *   tops    At zoom 5 over each PLACE, once the tier the app wants is on screen and stable:
  *           for the densest cells within RADIUS_PX of the screen centre, the pixel at the
  *           projected top-centre of the column against the legend's colour
- *           `inferno(log1p(density) / log1p(domainMax))` (the app's own `lib/density.ts` and
- *           `lib/colorRamp.ts`; `density` is the drawn cell's people/km² over its true area,
+ *           `densityColor(log1p(density) / log1p(domainMax))` — Inferno re-mapped above the
+ *           basemap's ceiling (the app's own `lib/density.ts` and `lib/colorRamp.ts`; `density` is the drawn cell's people/km² over its true area,
  *           read from the layer's data container, `lib/cellDensity.ts`). Pass: the median rendered ÷ legend is within RATIO_BAND per
  *           channel (channels whose legend value is under MIN_CHANNEL are skipped — a ratio of
  *           small integers is mostly rounding).
  *   pair    Two centres 120° of longitude apart (PAIR): the cells are binned by ramp position
  *           (CLASS_WIDTH wide); in each class present at both centres the median residual
  *           (rendered − legend) per channel is compared. Pass: they differ by ≤ PAIR_TOL.
- *   ocean   Over the mid-Pacific with every layer but the ocean sphere filtered out: no pixel
+ *   ocean   Over the mid-Pacific on the flat basemap (the relief, the default, hides the sphere:
+ *           the store is switched to a failed relief for this capture, then restored), with
+ *           every layer but the ocean sphere filtered out: no pixel
  *           exceeds the sphere's base colour (`OCEAN` in useGlobeLayers.ts) by more than
  *           OCEAN_TOL on every channel — specular glare brightens all three.
  *
@@ -29,7 +31,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { inferno } from '../../src/lib/colorRamp.ts'
+import { densityColor } from '../../src/lib/colorRamp.ts'
 import { densityDomainMax } from '../../src/lib/density.ts'
 import { launchBrowser } from './browser.mjs'
 import { appReady, setCamera } from './page-probe.mjs'
@@ -174,7 +176,7 @@ async function measureTops(page, place) {
   await sleep(1500)
   const img = await capture(page, `tops-${place.id}.png`)
   const res = await page.evaluate(topsNearCentre, { radiusPx: RADIUS_PX, minNorm: MIN_NORM, max: MAX_CELLS, domainMax: DOMAIN_MAX })
-  const cells = res.cells.map((c) => ({ ...c, exp: inferno(c.t), got: px(img, c.x, c.y) }))
+  const cells = res.cells.map((c) => ({ ...c, exp: densityColor(c.t), got: px(img, c.x, c.y) }))
   const ratios = [0, 1, 2].map((k) => cells.filter((c) => c.exp[k] >= MIN_CHANNEL).map((c) => c.got[k] / c.exp[k]))
   const med = ratios.map(median)
   return { id: place.id, lod: st.lod, cells, n: cells.length, med }
@@ -240,10 +242,19 @@ try {
 
   // ocean
   await page.evaluate(setCamera, PACIFIC)
+  // The flat basemap: with the relief marked failed `shownBasemap` is 'flat' and the sphere draws
+  // (no request is made — a fetch starts only on the toggle or the first paint).
+  const reliefWas = await page.evaluate(() => {
+    const store = window.__globe
+    const was = store.getState().basemap
+    store.setState({ basemap: { ...was, relief: 'failed' } })
+    return was
+  })
   await sleep(3000)
   await page.evaluate(() => window.__deck.setProps({ layerFilter: ({ layer }) => layer.id === 'earth-sphere' }))
   const sea = await capture(page, 'ocean-pacific.png')
   await page.evaluate(() => window.__deck.setProps({ layerFilter: null }))
+  await page.evaluate((was) => window.__globe.setState({ basemap: was }), reliefWas)
   let disc = 0
   let over = 0
   let brightest = [0, 0, 0]

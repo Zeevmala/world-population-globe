@@ -43,59 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Ramp floor above a louder relief — no cell darker than the land, terrain only between
-      the columns: decided by the owner 2026-12-01 / 12-02 (`knowledge/INBOX.md`): "The
-      shaded relief and the globe vision should be visible only where the population has no
-      columns, so the globe would appear more real", confirmed as: no cell darker than the
-      land it stands on (the darkest become a dim purple), every column solid, no fading, no
-      translucency; and the relief louder, "okay", toward the encoder's ceiling. Measured
-      2026-11-30 / 12-01 (design review and the re-grade, screenshots under the scratchpad's
-      `design/` and `regrade/`): 52 % of overview cells sit below ~5 people/km² where Inferno
-      is darker than the land (cells render (0,0,5)-ish on a (24,33,48) land and read as
-      holes over the Sahara, Tibet and the Andes); the relief uses a maximum luminance of
-      0.037 of the 0.050 `encode_relief.py` allows — at the hero the ocean varies ± 3 levels
-      of 8 bit and the Sahara 23,32,47 → 27,36,52: imperceptible, and on a phone invisible.
-      This changes a locked rule on the owner's authority: `CLAUDE.md`'s encoding invariant
-      and `VISION.md` say log1p → Inferno; after this item the COLOUR uses the ramp from a
-      floor upward, HEIGHT is unchanged.
-      Change: (1) one shared number, the basemap's luminance ceiling (today `MAX_Y = 0.050`
-      in `scripts/texture/encode_relief.py`, pinned to `src/lib/basemap.ts` by a test).
-      (2) Colour: `inferno(t0 + (1 − t0)·t)` — a linear re-map onto the ramp's upper part,
-      so order and perceptual uniformity are kept (NOT a clamp, which would give every
-      sparse cell one colour) — with t0 the smallest ramp position whose relative luminance
-      is ≥ that ceiling plus a stated margin, derived in code from the ceiling (a pure,
-      tested function in `src/lib/colorRamp.ts`), not typed. Column tops keep `opacity` 1.
-      (3) The legend draws the same re-mapped ramp (its ticks stay at their log1p
-      positions; say in its note or title nothing more than is needed — the ramp simply
-      starts at the floor colour). (4) Height is untouched: `getElevation` still the full
-      0–1 log1p density. (5) The relief louder: retune `encode_relief.py` so the texture
-      uses the headroom — keep max ≤ 0.050 and the coast a positive tone step; raise the
-      land and sea amplitude and the land's local contrast so that relief is visible at the
-      hero; re-encode both sizes; `--check` stays green with its bounds restated to what
-      you chose (never loosened past 0.050). (6) `scripts/qa/lighting_qa.mjs` expects the
-      re-mapped colour (its TOPS / PAIR parts must pass; fix its OCEAN part to capture on
-      the flat basemap — it has failed since the relief hid the sphere). (7) Docs:
-      `CLAUDE.md` invariant line, `VISION.md` "Truthful cartography", `docs/architecture.md`.
-      Accept: (a) Node tests: `t0` is derived from the ceiling and `relativeLuminance(
-      colour(t))` ≥ the ceiling for every t in [0, 1] (so no cell can be darker than any
-      basemap pixel), colour is strictly monotonic in luminance across t, colour(1) =
-      inferno(1), and the legend's CSS stops equal the layer's colours at 16 positions;
-      (b) `encode_relief.py --check --tiles <dir>` green on the new files: max ≤ 0.050,
-      land ≥ sea at the coast, no stripes at the caps, seam closed; and the decoded texture's
-      p5–p95 luminance spread over land and over sea is at least 2× the committed files'
-      (print both); (c) headless, hero at 1280×800 with the relief ready: the ocean's p5–p95
-      spread in 8-bit levels is at least 2× today's (print before and after), no rendered
-      column-top pixel is darker than the darkest basemap pixel in the frame, and
-      `lighting_qa.mjs` passes all three parts; (d) `basemap_qa.mjs --only main,relieffail`
-      still passes (georeferencing, luminance bound, fetch after first paint, fallback);
-      (e) height unchanged: a test that `getElevation` is byte-identical to HEAD's for a
-      sample tier; Σ-pop and `public/data/**` untouched; (f) LOOK at the hero and a regional
-      view over the Sahara / Tibet at both 1280×800 and 390×844 (Read the PNGs) and say
-      what you saw: sparse cells are a readable dim purple, not holes; the terrain reads
-      between them; the densest cores are still the brightest thing on the globe.
-      Not verified here, to be said so: the look on a real GPU and display.
-      Gate: verify + qa:render.
-
 - [ ] Phone layout pass — larger hero, a docked first-run cue, a readout clear of the rail:
       decided by the owner 2026-12-02: the phone hero is "Larger" (≈ 296 px across on a
       390 px phone, the globe's edge running under the buttons). Measured 2026-12-01 (the
@@ -1892,3 +1839,91 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       eval probe no longer looks at the hook, so a hook that stopped using the loader would
       still score yes; under headless stalls a late retry timer books a new burst and logs
       a second error. The retry cost of a dead whole tier is an owner decision (Backlog).)*
+
+- [x] Ramp floor above a louder relief — no cell darker than the land, terrain only between
+      the columns: decided by the owner 2026-12-01 / 12-02 (`knowledge/INBOX.md`): "The
+      shaded relief and the globe vision should be visible only where the population has no
+      columns, so the globe would appear more real", confirmed as: no cell darker than the
+      land it stands on (the darkest become a dim purple), every column solid, no fading, no
+      translucency; and the relief louder, "okay", toward the encoder's ceiling. Measured
+      2026-11-30 / 12-01 (design review and the re-grade, screenshots under the scratchpad's
+      `design/` and `regrade/`): 52 % of overview cells sit below ~5 people/km² where Inferno
+      is darker than the land (cells render (0,0,5)-ish on a (24,33,48) land and read as
+      holes over the Sahara, Tibet and the Andes); the relief uses a maximum luminance of
+      0.037 of the 0.050 `encode_relief.py` allows — at the hero the ocean varies ± 3 levels
+      of 8 bit and the Sahara 23,32,47 → 27,36,52: imperceptible, and on a phone invisible.
+      This changes a locked rule on the owner's authority: `CLAUDE.md`'s encoding invariant
+      and `VISION.md` say log1p → Inferno; after this item the COLOUR uses the ramp from a
+      floor upward, HEIGHT is unchanged.
+      Change: (1) one shared number, the basemap's luminance ceiling (today `MAX_Y = 0.050`
+      in `scripts/texture/encode_relief.py`, pinned to `src/lib/basemap.ts` by a test).
+      (2) Colour: `inferno(t0 + (1 − t0)·t)` — a linear re-map onto the ramp's upper part,
+      so order and perceptual uniformity are kept (NOT a clamp, which would give every
+      sparse cell one colour) — with t0 the smallest ramp position whose relative luminance
+      is ≥ that ceiling plus a stated margin, derived in code from the ceiling (a pure,
+      tested function in `src/lib/colorRamp.ts`), not typed. Column tops keep `opacity` 1.
+      (3) The legend draws the same re-mapped ramp (its ticks stay at their log1p
+      positions; say in its note or title nothing more than is needed — the ramp simply
+      starts at the floor colour). (4) Height is untouched: `getElevation` still the full
+      0–1 log1p density. (5) The relief louder: retune `encode_relief.py` so the texture
+      uses the headroom — keep max ≤ 0.050 and the coast a positive tone step; raise the
+      land and sea amplitude and the land's local contrast so that relief is visible at the
+      hero; re-encode both sizes; `--check` stays green with its bounds restated to what
+      you chose (never loosened past 0.050). (6) `scripts/qa/lighting_qa.mjs` expects the
+      re-mapped colour (its TOPS / PAIR parts must pass; fix its OCEAN part to capture on
+      the flat basemap — it has failed since the relief hid the sphere). (7) Docs:
+      `CLAUDE.md` invariant line, `VISION.md` "Truthful cartography", `docs/architecture.md`.
+      Accept: (a) Node tests: `t0` is derived from the ceiling and `relativeLuminance(
+      colour(t))` ≥ the ceiling for every t in [0, 1] (so no cell can be darker than any
+      basemap pixel), colour is strictly monotonic in luminance across t, colour(1) =
+      inferno(1), and the legend's CSS stops equal the layer's colours at 16 positions;
+      (b) `encode_relief.py --check --tiles <dir>` green on the new files: max ≤ 0.050,
+      land ≥ sea at the coast, no stripes at the caps, seam closed; and the decoded texture's
+      p5–p95 luminance spread over land and over sea is at least 2× the committed files'
+      (print both); (c) headless, hero at 1280×800 with the relief ready: the ocean's p5–p95
+      spread in 8-bit levels is at least 2× today's (print before and after), no rendered
+      column-top pixel is darker than the darkest basemap pixel in the frame, and
+      `lighting_qa.mjs` passes all three parts; (d) `basemap_qa.mjs --only main,relieffail`
+      still passes (georeferencing, luminance bound, fetch after first paint, fallback);
+      (e) height unchanged: a test that `getElevation` is byte-identical to HEAD's for a
+      sample tier; Σ-pop and `public/data/**` untouched; (f) LOOK at the hero and a regional
+      view over the Sahara / Tibet at both 1280×800 and 390×844 (Read the PNGs) and say
+      what you saw: sparse cells are a readable dim purple, not holes; the terrain reads
+      between them; the densest cores are still the brightest thing on the globe.
+      Not verified here, to be said so: the look on a real GPU and display.
+      Gate: verify + qa:render.
+      *(Done 2026-12-02, factory tick 26. What shipped: `src/lib/colorRamp.ts` —
+      `BASEMAP_MAX_LUMINANCE` 0.050 (pinned to `encode_relief.py`'s `MAX_Y` by a test),
+      `rampFloor` (bisection; t0 = 0.3214 with the 0.005 margin), `densityColor(t) =
+      inferno(t0 + (1 − t0)·t)`: colour(0) = (116,26,107), Y 0.0551; the layer and the legend
+      (16 CSS stops) both draw it; height untouched. `encode_relief.py` retuned and both
+      textures re-encoded (575 → 912 kB, 169 → 271 kB): land now 0.0145–0.0500, sea
+      0–0.0135, shade gains 1.8 / 2.0, and a direction-aware correction loop (the old one
+      oscillated once the land reached toward the ceiling). `lighting_qa.mjs` expects the
+      re-mapped colour and its OCEAN part captures on the flat basemap again. `CLAUDE.md`'s
+      encoding invariant, `VISION.md` and `docs/architecture.md` restated. First-pass PASS.
+      Gate green: 606 tests, build, `qa:render --quick` PASS in 425 s.
+      Evidence (checker, own code): min luminance of `densityColor` over 1,000,001 values of
+      t is 0.0551 ≥ 0.050; decoded texture max 0.04995 / 0.04996, 0 pixels over; p5–p95
+      spread on land 2.26× and at sea 2.49× HEAD's; a re-encode reproduces both JPEGs byte
+      for byte; `getElevation` identical to HEAD's on four sample tiers incl. pole and
+      antimeridian cells; `lighting_qa` TOPS 1.000 at five places, PAIR 0, OCEAN ok;
+      `basemap_qa --only main,relieffail` PASS (74 checks). The ruling itself, counted in a
+      headless capture with tops matched by colour: hero 24,753 tops, Sahara 7,426, Tibet
+      29,927 — none darker than the darkest basemap pixel in the frame, none darker than the
+      basemap pixel under it (worst top ÷ under: 1.03 at the hero's limb, where the
+      headlight dims tops to ~0.72).
+      The cost, for the owner: the picture is warmer and the scale shorter — lightness now
+      runs L* 28–100, not 0–100; colour difference per decade of density (ΔE76) is 26.6 /
+      41.3 / 35.4 / 35.6 for 1→10 / 10→100 / 100→1k / 1k→10k, against 34.9 / 37.7 / 63.1 /
+      51.4 before. A lower ceiling buys little: at 0.040 t0 = 0.289 (25.7 / 43.1 / 38.0 /
+      37.6), at 0.030 t0 = 0.254 (25.7 / 44.4 / 42.1 / 39.9), and gives back most of the
+      relief's headroom — the checker recommends keeping 0.050.
+      Where the ruling does not hold, documented: in night-lights mode city lights (to
+      0.126) can be brighter than the sparsest cells (0.055).
+      Not verified: the look on a real GPU and display.
+      Minor left open: the decoded maximum is 0.00005 under the ceiling and only
+      `qa:basemap` (not the gate) checks the browser's decoder — a re-encode under another
+      libjpeg should target ~0.049; the monotonicity test allows a 0.0005 dip where
+      Inferno's own is 0.000217; the high plateaus (Tibet, Antarctica, Greenland) sit in
+      the knee under the ceiling and read flat-bright.)*

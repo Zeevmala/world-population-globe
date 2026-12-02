@@ -44,7 +44,7 @@ const { cullForView } = await import('../../src/lib/lod.ts')
 const { h3Column, packH3 } = await import('../../src/data/h3Column.ts')
 const { BoundaryCache, HI_WORD, LO_WORD, h3Words } = await import('../../src/lib/h3Boundary.ts')
 const { buildColumnGeometry } = await import('../../src/lib/columnGeometry.ts')
-const { inferno } = await import('../../src/lib/colorRamp.ts')
+const { densityColor } = await import('../../src/lib/colorRamp.ts')
 const { cellAreaKm2, densityDomainMax, makeDensityNorm } = await import('../../src/lib/density.ts')
 const { cellDensities } = await import('../../src/lib/cellDensity.ts')
 const { unitVectors } = await import('../../src/lib/lod.ts')
@@ -175,7 +175,7 @@ for (const N of SIZES) {
   const tFill = time(() => {
     for (let k = 0; k < N; k++) {
       const t = norm(density[k])
-      const [r, g, b] = inferno(t)
+      const [r, g, b] = densityColor(t)
       const c = k + 1
       for (let j = starts[k]; j < starts[k + 1]; j++) {
         elev[j] = t
