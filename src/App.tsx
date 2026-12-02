@@ -14,6 +14,7 @@ import { DataStatus } from './components/DataStatus'
 import { KeyboardShortcuts } from './components/KeyboardShortcuts'
 import { useGlobeStore } from './store/useGlobeStore'
 import { viewUrl } from './lib/urlState'
+import { cellWidthLabel } from './lib/cellSize'
 
 // deck.gl + luma.gl + h3-js + hyparquet (~1 MB) are reachable only through `Globe`.
 // Lazy-load it so the UI shell + a spinner paint from a small entry chunk while the
@@ -116,8 +117,8 @@ export default function App() {
           reader, so state the encoding and the keyboard model up front. */}
       <p className="sr-only">
         An interactive 3D globe of world population. Every hexagon is drawn as a column whose
-        height and colour both encode people per square kilometre on a logarithmic scale, from
-        22 km cells at globe scale down to 400 m city blocks. Use the search field to fly to a
+        height and colour both encode people per square kilometre on a logarithmic scale, from{' '}
+        {cellWidthLabel(4)} cells at globe scale down to {cellWidthLabel(8)} city blocks. Use the search field to fly to a
         place, the arrow keys to pan, plus and minus to zoom, and press question mark for the
         full list of keyboard shortcuts.
       </p>

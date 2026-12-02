@@ -1,12 +1,8 @@
+import { cellWidthLabel } from '../lib/cellSize'
 import { densityCssStops } from '../lib/colorRamp'
 import { densityDomainMax } from '../lib/density'
 import { LEGEND_PANEL_PX, formatLegendMax, legendTicks } from '../lib/legendTicks'
 import { useGlobeStore } from '../store/useGlobeStore'
-
-/** Human cell size for a tier, e.g. "22 km" / "400 m". */
-function cellSize(approxKm: number): string {
-  return approxKm >= 1 ? `${Math.round(approxKm)} km` : `${Math.round(approxKm * 1000)} m`
-}
 
 /**
  * The encoding's key. Tick *positions* come from the same `log1p` transform the columns use
@@ -36,8 +32,8 @@ export function Legend() {
           )}
         </figcaption>
         {entry && (
-          <span className="text-[11px] text-white/70" title="Cell size of the tier on screen">
-            {cellSize(entry.approxKm)} cells
+          <span className="whitespace-nowrap text-[11px] text-white/70" title="Width of a cell in the tier on screen">
+            {cellWidthLabel(entry.h3Res)} cells
           </span>
         )}
       </div>

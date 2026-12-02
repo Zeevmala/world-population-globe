@@ -1,12 +1,8 @@
+import { cellWidthLabel } from '../lib/cellSize'
 import { wantedTier } from '../lib/tierBands'
 import { flightTier, pendingWholeTier, planView } from '../lib/tierPlan'
 import { useGlobeStore } from '../store/useGlobeStore'
 import { wholeTierMessage } from '../data/wholeTiers'
-
-/** Nominal cell edge as a human label: 22 → "22 km", 0.4 → "400 m". */
-function cellLabel(km: number): string {
-  return km >= 1 ? `${Math.round(km)} km` : `${Math.round(km * 1000)} m`
-}
 
 /**
  * Background-load feedback for the tiers that arrive *after* first paint: a whole tier the
@@ -55,14 +51,14 @@ export function DataStatus() {
 
   const pending = pendingWhole ?? pendingTiles
   const { text: message, busy } = pendingWhole
-    ? wholeTierMessage(cellLabel(pendingWhole.approxKm), pendingWhole.bytes, pendingState)
-    : { text: pendingTiles ? `Streaming ${cellLabel(pendingTiles.approxKm)} tiles` : '', busy: true }
+    ? wholeTierMessage(cellWidthLabel(pendingWhole.h3Res), pendingWhole.bytes, pendingState)
+    : { text: pendingTiles ? `Streaming ${cellWidthLabel(pendingTiles.h3Res)} tiles` : '', busy: true }
 
   return (
     <>
       {/* Tier changes are visible in the legend; this makes them audible too. */}
       <p className="sr-only" role="status" aria-live="polite">
-        {`Detail level: ${cellLabel(shown.approxKm)} cells`}
+        {`Detail level: ${cellWidthLabel(shown.h3Res)} cells`}
       </p>
       {pending && status !== 'loading' ? (
         <div className="hud-panel hud-fade mx-auto mt-1.5 w-fit px-2.5 py-1.5" role="status" aria-live="polite">

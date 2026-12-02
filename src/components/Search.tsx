@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, RefObject } from 'react'
 import { geocode, type GeoResult } from '../lib/geocode'
-import { MIN_QUERY, SEARCH_CREDIT, searchListKind, searchListMessage } from '../lib/searchState'
+import {
+  MIN_QUERY,
+  SEARCH_CREDIT,
+  enterAction,
+  initialSearchState,
+  searchListKind,
+  searchListMessage,
+  searchStep,
+  suggestionsFor,
+  type SearchEvent,
+  type SearchState,
+} from '../lib/searchState'
 import { useGlobeStore } from '../store/useGlobeStore'
 import { IconClose, IconSearch } from './icons'
 
@@ -14,7 +25,7 @@ interface Place {
 /**
  * Shown on an empty field: the densest places in the dataset. Doubles as orientation —
  * a first-time visitor who doesn't know what to type still has a way in, and each one
- * lands in the 400 m tier where the data is most striking.
+ * lands in the finest (r8) tier where the data is most striking.
  */
 const SUGGESTIONS: Place[] = [
   { name: 'Tokyo, Japan', lng: 139.69, lat: 35.69 },
@@ -31,65 +42,65 @@ interface SearchProps {
 }
 
 /**
- * Place search: debounced Nominatim geocode → keyboard-navigable result list →
- * animated fly-to on select. In-flight requests are aborted as the query changes.
- * The empty state offers curated dense cities instead of a blank dropdown.
+ * Place search: Nominatim geocode on Enter (or the search button) — one request per
+ * submit, none while typing (`lib/searchState.ts` decides) → keyboard-navigable result list
+ * → animated fly-to on select. A newer submit aborts the request before it. The empty field
+ * offers curated dense cities instead of a blank dropdown; a typed term lists the ones that
+ * match and says how to search.
  */
 export function Search({ inputRef }: SearchProps) {
   const flyTo = useGlobeStore((s) => s.flyTo)
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<GeoResult[]>([])
+  const [search, setSearch] = useState<SearchState<GeoResult>>(initialSearchState)
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  // The last geocoder request failed (network, blocked, HTTP error) — shown as such, not as
-  // an empty result.
-  const [failed, setFailed] = useState(false)
+  // The highlighted option; −1 = none (a typed term starts with none, so Enter searches).
   const [active, setActive] = useState(0)
   const abortRef = useRef<AbortController | null>(null)
   const blurTimer = useRef<number | undefined>(undefined)
   const localRef = useRef<HTMLInputElement | null>(null)
   const field = inputRef ?? localRef
 
+  const { query, loading } = search
   const term = query.trim()
-  const kind = searchListKind({ term, loading, resultCount: results.length, failed })
-  const showSuggestions = kind === 'suggestions'
-  const options: Place[] = showSuggestions ? SUGGESTIONS : results
+  const kind = searchListKind(search)
+  const suggestions = suggestionsFor(kind, term, SUGGESTIONS)
+  const showSuggestions = suggestions.length > 0
+  const options: Place[] = kind === 'results' ? search.results : suggestions
   const message = searchListMessage(kind, term)
+  // The geocoder's results (or its answer that there are none) can be on screen.
+  const geocoderShown = kind !== 'suggestions' && kind !== 'idle'
 
-  useEffect(() => () => window.clearTimeout(blurTimer.current), [])
-
-  useEffect(() => {
-    const q = query.trim()
-    // All state updates run inside the debounce timer (never synchronously in the
-    // effect body) so a new keystroke cancels the prior request + its renders.
-    const timer = setTimeout(() => {
-      if (q.length < MIN_QUERY) {
-        setResults([])
-        setFailed(false)
-        setActive(0)
-        return
-      }
-      setLoading(true)
+  useEffect(
+    () => () => {
+      window.clearTimeout(blurTimer.current)
       abortRef.current?.abort()
-      const ac = new AbortController()
-      abortRef.current = ac
-      geocode(q, ac.signal)
-        .then((r) => {
-          setResults(r)
-          setFailed(false)
-          setActive(0)
-          setOpen(true)
-        })
-        .catch((e: unknown) => {
-          if ((e as Error)?.name !== 'AbortError') {
-            setResults([])
-            setFailed(true)
-          }
-        })
-        .finally(() => setLoading(false))
-    }, 350)
-    return () => clearTimeout(timer)
-  }, [query])
+    },
+    [],
+  )
+
+  /** Apply an answer to whatever the state is by then (a stale term is ignored). */
+  const apply = (e: SearchEvent<GeoResult>) => setSearch((s) => searchStep(s, e).state)
+
+  /** Enter / the search button: at most one geocoder request, for the typed term. */
+  const submit = () => {
+    const { state, request } = searchStep(search, { type: 'submit' })
+    setSearch(state)
+    setOpen(true)
+    if (request === null) return
+    abortRef.current?.abort()
+    const ac = new AbortController()
+    abortRef.current = ac
+    geocode(request, ac.signal)
+      .then((results) => {
+        apply({ type: 'done', term: request, results })
+        setActive(0)
+      })
+      .catch((e: unknown) => apply({ type: (e as Error)?.name === 'AbortError' ? 'abort' : 'fail', term: request }))
+  }
+
+  const setQuery = (q: string) => {
+    setSearch((s) => searchStep(s, { type: 'input', query: q }).state)
+    setActive(q.trim().length < MIN_QUERY ? 0 : -1)
+  }
 
   const choose = (p: Place) => {
     flyTo(p.lng, p.lat)
@@ -101,8 +112,6 @@ export function Search({ inputRef }: SearchProps) {
 
   const clear = () => {
     setQuery('')
-    setResults([])
-    setActive(0)
     field.current?.focus()
   }
 
@@ -115,16 +124,20 @@ export function Search({ inputRef }: SearchProps) {
       else field.current?.blur()
       return
     }
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      const action = enterAction(kind, open ? active : -1, options.length)
+      if (action === 'choose') choose(options[active])
+      else if (action === 'search') submit()
+      return
+    }
     if (!open || options.length === 0) return
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       setActive((i) => (i + 1) % options.length)
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      setActive((i) => (i - 1 + options.length) % options.length)
-    } else if (e.key === 'Enter') {
-      e.preventDefault()
-      choose(options[active])
+      setActive((i) => (i <= 0 ? options.length - 1 : i - 1))
     }
   }
 
@@ -151,18 +164,27 @@ export function Search({ inputRef }: SearchProps) {
           aria-controls="place-results"
           aria-autocomplete="list"
           aria-busy={loading}
-          aria-activedescendant={open && options.length ? `place-opt-${active}` : undefined}
+          aria-activedescendant={open && active >= 0 && active < options.length ? `place-opt-${active}` : undefined}
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
           enterKeyHint="search"
-          className="hud-panel h-11 w-full pl-9 pr-12 text-sm text-white/90 outline-none placeholder:text-white/60 focus:border-white/30 sm:h-10 sm:pr-10"
+          className="hud-panel h-11 w-full pl-10 pr-12 text-sm text-white/90 outline-none placeholder:text-white/60 focus:border-white/30 sm:h-10 sm:pl-9 sm:pr-10"
         />
         {/* After the input, so it paints above it: the input's backdrop blur makes it a
-            stacking context, which covered an icon declared before it. */}
-        <IconSearch
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/70"
-        />
+            stacking context, which covered an icon declared before it. The search button —
+            Enter's twin for a pointer; out of the tab order, as Enter in the field is the
+            keyboard's way (tabbing to it would close the list). */}
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={submit}
+          aria-label="Search"
+          tabIndex={-1}
+          className="hud-btn absolute left-0 top-1/2 h-11 w-10 -translate-y-1/2 text-white/70 sm:left-0.5 sm:h-8 sm:w-8"
+        >
+          <IconSearch className="h-4 w-4" />
+        </button>
         {loading ? (
           <span
             aria-hidden="true"
@@ -182,14 +204,14 @@ export function Search({ inputRef }: SearchProps) {
 
       {open ? (
         <div className="hud-panel mt-1.5 overflow-hidden hud-fade">
-          {showSuggestions ? (
-            <p className="px-3 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-white/70">
-              Dense places to try
-            </p>
-          ) : null}
           {message ? (
             <p role="status" className={`px-3 py-2.5 text-sm ${kind === 'error' ? 'text-white/85' : 'text-white/70'}`}>
               {message}
+            </p>
+          ) : null}
+          {showSuggestions ? (
+            <p className="px-3 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-white/70">
+              Dense places to try
             </p>
           ) : null}
           <ul id="place-results" role="listbox" aria-label="Place results" className="max-h-64 overflow-auto text-sm">
@@ -215,7 +237,7 @@ export function Search({ inputRef }: SearchProps) {
             ))}
           </ul>
           {/* Results come from OSM Nominatim (ODbL): credit it wherever they can appear. */}
-          {showSuggestions ? null : (
+          {geocoderShown ? (
             <p className="border-t border-white/10 px-3 text-[11px] text-white/70 sm:py-1">
               Search ©{' '}
               <a
@@ -231,10 +253,10 @@ export function Search({ inputRef }: SearchProps) {
                 {SEARCH_CREDIT}
               </a>
             </p>
-          )}
+          ) : null}
           <p className="hidden border-t border-white/10 px-3 py-1.5 text-[11px] text-white/70 sm:block">
             <kbd className="hud-kbd">↑</kbd> <kbd className="hud-kbd">↓</kbd> to move ·{' '}
-            <kbd className="hud-kbd">↵</kbd> to fly · <kbd className="hud-kbd">Esc</kbd> to close
+            <kbd className="hud-kbd">↵</kbd> {enterAction(kind, active, options.length) === 'search' ? 'to search' : 'to fly'} · <kbd className="hud-kbd">Esc</kbd> to close
           </p>
         </div>
       ) : null}

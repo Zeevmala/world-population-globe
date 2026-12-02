@@ -10,7 +10,7 @@ const wrapLng = (lng: number): number => ((((lng + 180) % 360) + 360) % 360) - 1
 
 /**
  * Pan step in degrees for one arrow press. Scales with zoom so a press moves a
- * comparable fraction of the viewport at 22 km cells and at 400 m cells.
+ * comparable fraction of the viewport at r4 cells and at r8 cells.
  */
 function panStep(zoom: number, fast: boolean): number {
   return Math.max(0.35, 24 / Math.pow(2, zoom)) * (fast ? 3 : 1)

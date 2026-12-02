@@ -11,7 +11,7 @@ committed Parquet (FULL mode, `ALL PASS`; 2026-08-28 for r4/r6/r8, 2026-11-18 fo
 and r7, ≈ 58 s and ~0.86 GB peak RSS since the r7 ↔ r8 roll-up was added — it was
 ≈ 22 s before r7).
 
-| tier | H3 res | ≈ cell | cells | Σ population | max cell | storage | zoom band |
+| tier | H3 res | `approxKm` (Kontur's name — not the cell width, see `docs/architecture.md` §LOD tiers) | cells | Σ population | max cell | storage | zoom band |
 |---|---|---|---|---|---|---|---|
 | `overview` | r4 | 22 km | 71,283 | 8,031,924,025 | 22,732,636 | `overview.parquet`, 1,189,303 B | −2 – 3.78 |
 | `r5` | r5 | 9 km | 393,791 | 8,031,924,024 | 8,333,304 | `r5.parquet`, 6,428,136 B | 3.78 – 5.18 |

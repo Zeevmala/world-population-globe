@@ -25,7 +25,7 @@ export interface Flight {
 /** Length of a search / reset flight when the target names none (`FlyTarget.durationMs`). */
 export const FLIGHT_MS = 1600
 
-/** Zoom change per +/− press (`Controls` `ZOOM_STEP`) — about two presses per tier band (22 km → 9 km → 3 km → 1 km → 400 m). */
+/** Zoom change per +/− press (`Controls` `ZOOM_STEP`) — about two presses per tier band (r4 → r5 → r6 → r7 → r8). */
 export const NUDGE_ZOOM = 0.7
 
 /**

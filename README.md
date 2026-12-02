@@ -27,9 +27,9 @@ npm run dev      # http://localhost:5173
 ```
 
 `npm run data` requires Python with `pip install -r pipeline/requirements.txt`. It downloads
-the Kontur 22 km (6.6 MB) and 3 km (185 MB) tiers, reprojects centroids, derives the 9 km r5
-tier as the H3-parent roll-up of the 3 km one and the 1 km r7 tier (tiled by r2 parent) as the
-roll-up of the committed 400 m r8 tiles (`npm run data:tiles`, run first on a refresh), and
+the Kontur r4 (6.6 MB) and r6 (185 MB) tiers, reprojects centroids, derives the r5
+tier as the H3-parent roll-up of the r6 one and the r7 tier (tiled by r2 parent) as the
+roll-up of the committed r8 tiles (`npm run data:tiles`, run first on a refresh), and
 writes `public/data/*.parquet`, `public/data/tiles/r7/**` + `manifest.json` (zoom bands from
 `pipeline/tiers.py`). Artifacts are committed, so `npm run dev`
 works without re-running the pipeline.
@@ -48,9 +48,12 @@ works without re-running the pipeline.
 
 ## How it works
 
-- **Data** — Kontur publishes population on the H3 grid at multiple resolutions; r4 ≈ 22 km,
-  r6 ≈ 3 km and r8 ≈ 400 m double as LOD levels; r5 ≈ 9 km is summed from r6 and r7 ≈ 1 km
-  from r8 into their H3 parents. The pipeline extracts `(h3, population)` + an EPSG:4326
+- **Data** — Kontur publishes population on the H3 grid at multiple resolutions; r4, r6 and
+  r8 double as LOD levels; r5 is summed from r6 and r7 from r8 into their H3 parents. Cells
+  are ≈ 45 / 17 / 6.5 / 2.4 / 0.9 km across (r4 … r8: width across flats from H3's mean cell
+  area — what the UI prints, `src/lib/cellSize.ts`). Kontur names the same resolutions by
+  their H3 edge length (22 km / 8.5 km / 3 km / 1.2 km / 400 m — the manifest's `approxKm`),
+  about half the width. The pipeline extracts `(h3, population)` + an EPSG:4326
   centroid and writes compact SNAPPY Parquet (r7 as 2,409 r2-parent tiles, r8 as 12,761
   r3-parent tiles).
 - **Rendering** — each tier switches on where its hexagons are ~3 px across: `overview` (r4)

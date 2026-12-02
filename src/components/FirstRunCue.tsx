@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import { cellWidthLabel } from '../lib/cellSize'
 import { useGlobeStore } from '../store/useGlobeStore'
 import { HudButton } from './HudButton'
 import { IconClose, IconDrag, IconSearch, IconZoomIn } from './icons'
@@ -11,7 +12,7 @@ interface FirstRunCueProps {
 /**
  * First-run orientation. A visitor who lands on a rotating field of orange spikes has
  * no way to know the height is density, that places are searchable, or that the data
- * goes down to 400 m — this says all three in one restrained card, then gets out of the
+ * goes down to r8's sub-kilometre cells — this says all three in one restrained card, then gets out of the
  * way for good (dismissal is remembered by `App` in localStorage).
  *
  * Two forms of the same content, by room (`roomy`, `index.css`: ≥ 640 px wide and ≥ 576 px
@@ -75,7 +76,7 @@ export function FirstRunCue({ onDismiss, onShowHelp }: FirstRunCueProps) {
           </li>
           <li className="flex items-center gap-2 text-[11px] text-white/70">
             <IconZoomIn className="h-4 w-4 shrink-0 text-white/60" />
-            Keep zooming for 400 m blocks
+            Keep zooming for {cellWidthLabel(8)} blocks
           </li>
         </ul>
 

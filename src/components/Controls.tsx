@@ -23,7 +23,8 @@ export const ZOOM_STEP = NUDGE_ZOOM
 export type ShareState = 'idle' | 'copied' | 'failed'
 
 /**
- * Vertical zoom ladder: shows *where in the scale* the camera is (globe → 9 km → 3 km → 1 km → 400 m)
+ * Vertical zoom ladder: shows *where in the scale* the camera is (r4 → r5 → r6 → r7 → r8, each tier
+ * labelled by its cell width, `zoomLadder.ts` `ladderLabel`)
  * rather than just offering two anonymous buttons. It is `h-40` (160 px): five tiers about
  * 1.4 zoom levels apart need ~14.5 px per zoom level to keep their labels two label-heights
  * apart over the −1 … 10 range (`zoomLadder.test.ts`). The painted ladder is `aria-hidden`;
@@ -118,8 +119,8 @@ export function Controls({ onShowHelp, onShare, shareState }: ControlsProps) {
   const flyTo = useGlobeStore((s) => s.flyTo)
   const manifest = useGlobeStore((s) => s.manifest)
   // The tier actually on screen, published by the layer — not re-derived from zoom here.
-  // Zoom alone would light "400 m" the instant the camera passes the r8 band, while the globe is
-  // still drawing 3 km cells because the r8 tiles have not merged yet (and it would ignore
+  // Zoom alone would light r8's label the instant the camera passes the r8 band, while the globe
+  // is still drawing r6 cells because the r8 tiles have not merged yet (and it would ignore
   // the LOD hysteresis band). The ladder and the legend must name the same tier.
   const activeLod = useGlobeStore((s) => s.activeLod)
   // Primitive selectors: the rail re-renders on zoom, not on every rotation frame.

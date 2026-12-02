@@ -42,7 +42,7 @@ export function planView(view: GlobeViewState, flight: Flight | null | undefined
  *    within {@link PREFETCH_LEAD} above it;
  *  - when the view wants a whole tier that has not loaded (a cold deep link into r6's
  *    band), the whole tier just below it as an interim: the 6 MB r5 arrives long before
- *    the 31 MB r6 and draws 9 km cells instead of the overview's 22 km meanwhile. It is
+ *    the 31 MB r6 and draws r5 cells instead of the overview's r4 meanwhile. It is
  *    requested at the same time, not after — a failed interim must not hold the tier back.
  * Nothing is fetched as a fallback under a tiled tier: its tiles are small and come
  * first, and the overview is under them. So a cold deep link to zoom 9 fetches the
@@ -103,7 +103,7 @@ const ARRIVAL_MARGIN = 0.5
 
 /**
  * Default zoom for a fly-to (place search): half a zoom level past the finest tier's
- * threshold for the destination's latitude and this canvas, so the flight ends on 400 m
+ * threshold for the destination's latitude and this canvas, so the flight ends on r8
  * cells rather than on the threshold or its hysteresis band — and on a large canvas, where
  * the threshold is later, still on them. Capped at the deepest zoom (a 3840×2160 canvas at
  * the equator cannot reach r8's threshold and lands on r7 at zoom 10). Before the manifest

@@ -565,6 +565,23 @@ agent flagged the same thing it is listed once with all of them named.
   visible. The checker judged this adequate (public-domain sources; Mapzen asks for
   credit, not always-visible credit).
 
+### 2026-12-02 · tick 28 · True cell width; search on Enter
+
+- [missing] What the manifest's `approxKm` is was recorded nowhere: it is Kontur's
+  product name, roughly the H3 edge length (22 / 8.5 / 3 / 1.2 / 0.4 km), not the width.
+  Widths across flats are 45.21 / 17.09 / 6.459 / 2.441 / 0.9227 km (`hexWidthKm`).
+  `src/lib/cellSize.ts` is the only place UI sizes are formatted.
+- [wrong] The item's formatter rule "two significant figures" gives "≈ 0.92 km" for r8,
+  not the required "≈ 0.9 km". The rule that yields every stated string is "2 s.f.,
+  at most one decimal" — state it that way.
+- [missing] The zoom ladder's labels sit in a 36 px (`w-9`) right-aligned column
+  (`Controls.tsx` `ZoomLadder`); anything wider wraps at a space, which is why the
+  ladder drops the "≈". Measured label widths 30–33 px at 1280×800.
+- [missing] Headless interaction after a flight to r8 under SwiftShader: Playwright
+  `press` / `click` time out at 30 s while r8 tiles stream on the main thread. Order
+  UI steps before deep flights, or use `focus()` / `evaluate` with long timeouts
+  (belongs in `knowledge/verification-limits.md`).
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

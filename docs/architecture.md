@@ -4,7 +4,7 @@
 
 An interactive 3D globe ("Google Earth" feel) that renders **world population** as
 extruded H3 hexagon columns — height and color encode population per cell. Built as a
-static, CDN-served MVP designed to scale toward fine-grained (400 m) global detail.
+static, CDN-served MVP designed to scale toward fine-grained (r8, ≈ 0.9 km cells) global detail.
 
 ## 2. System decisions (locked)
 
@@ -35,13 +35,20 @@ Kontur *.gpkg.gz  ──download──▶  gunzip  ──DuckDB(spatial)──�
 
 ### LOD tiers (Kontur pre-aggregated resolutions)
 
-| LOD | H3 res | ≈ cell | cells | Parquet | role |
+Cell width is the mean width across flats, √(2A/√3) over H3's mean cell area
+(`lib/screenScale.ts` `hexWidthKm`) — what the UI prints, through one formatter
+(`lib/cellSize.ts`). Kontur's resolution names (the manifest's `approxKm`) are H3 edge
+lengths, about half the width: 22 km / 8.5 km / 3 km / 1.2 km / 400 m for r4 … r8. They stay
+in the manifest; the UI never prints them (owner's ruling 2026-12-02 — "400 m" overstated r8's
+resolution about 2×).
+
+| LOD | H3 res | cell width | cells | Parquet | role |
 |---|---|---|---|---|---|
-| `overview` | r4 | 22 km | 71,283 | 1.2 MB | global hero, always loaded (zoom < 3.78) |
-| `r5` | r5 | 9 km | 393,791 | 6.4 MB | lazy whole-load, viewport-culled (3.78–5.18) — **H3-parent roll-up of `mid`** |
-| `mid` | r6 | 3 km | 2,016,971 | 31 MB | lazy whole-load, viewport-culled (5.18–6.59) |
-| `r7` | r7 | 1 km | 9,012,014 | 141 MB · 2,409 tiles | **tiled by r2 parent**, streamed per-viewport (6.59–7.99) — **H3-parent roll-up of `r8`** |
-| `r8` | r8 | 400 m | 32,957,699 | 502 MB · 12,761 tiles | **tiled**, streamed per-viewport (7.99 to the zoom-10 maximum) |
+| `overview` | r4 | ≈ 45 km | 71,283 | 1.2 MB | global hero, always loaded (zoom < 3.78) |
+| `r5` | r5 | ≈ 17 km | 393,791 | 6.4 MB | lazy whole-load, viewport-culled (3.78–5.18) — **H3-parent roll-up of `mid`** |
+| `mid` | r6 | ≈ 6.5 km | 2,016,971 | 31 MB | lazy whole-load, viewport-culled (5.18–6.59) |
+| `r7` | r7 | ≈ 2.4 km | 9,012,014 | 141 MB · 2,409 tiles | **tiled by r2 parent**, streamed per-viewport (6.59–7.99) — **H3-parent roll-up of `r8`** |
+| `r8` | r8 | ≈ 0.9 km | 32,957,699 | 502 MB · 12,761 tiles | **tiled**, streamed per-viewport (7.99 to the zoom-10 maximum) |
 
 **Bands are cut by on-screen cell size** (decided 2026-11-18, Option A in `specs/TODO.md`):
 a tier starts where its hexagon is **3 CSS px across flats at the equator**. On deck.gl's
@@ -104,11 +111,11 @@ one per 16 px; the threshold cache keeps the last four canvases.
 
 **Integrity check:** every tier sums to **≈ 8.03 B** (2023 world population) — r4 to
 8,031,924,025, r5/r6, the 9 M-cell r7 and the 33 M-cell r8 pyramids to 8,031,924,024. The densest r4 cells resolve to
-Cairo/Jakarta/Manila/Karachi/Mumbai; the Tokyo r3 tile holds 13,586 × 400 m cells (23.4 M pop).
+Cairo/Jakarta/Manila/Karachi/Mumbai; the Tokyo r3 tile holds 13,586 r8 cells (23.4 M pop).
 
 ## 3b. r8 tile pyramid & streaming (`pipeline/build_tiles.py`; r7 likewise, `build_parents.py`)
 
-The 400 m tier (33 M cells) is too large to load whole, so it is **partitioned by a coarse
+The r8 tier (33 M cells) is too large to load whole, so it is **partitioned by a coarse
 H3 parent** and streamed per-viewport. Fetch granularity (coarse tiles, few files) is
 deliberately decoupled from render granularity (fine viewport cull).
 
@@ -479,7 +486,7 @@ src/
 
 ## 6. Scale roadmap
 
-1. ✅ **400 m deep zoom** (Sprint 2) — r8 tiled into an H3-parent pyramid, streamed per-viewport.
+1. ✅ **r8 deep zoom** (Sprint 2) — r8 tiled into an H3-parent pyramid, streamed per-viewport.
 2. Sub-tile frustum culling + tile prefetch on pan; optional migration of tiles to a CDN/release
    asset if the in-repo set outgrows GitHub Pages (currently 502 MB, within limits).
 3. Time-series / animation; search + fly-to; bilingual RTL (he/en) UI; share-state URL; PWA offline.

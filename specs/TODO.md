@@ -43,35 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Cell sizes by their true width; search on Enter only: decided by the owner 2026-12-02.
-      (1) Labels: the UI says "22 km / 9 km / 3 km / 1 km / 400 m cells" — H3 side lengths,
-      the provider's product names; an r8 hexagon is ~0.92 km across (0.74 km²), so the
-      label overstates resolution about 2×. The owner chose "True width": "≈ 0.9 km cells"
-      and so on. The width across flats is already in the code (`hexWidthKm` in
-      `src/lib/screenScale.ts`, from H3's mean cell area) — derive every label from it with
-      one formatter (two significant figures, "≈", km or m), in `Legend`, the zoom ladder
-      (`src/lib/zoomLadder.ts`), `DataStatus`, `FirstRunCue`, the screen-reader text in
-      `App.tsx`, the "About the data" copy ("the 9 km and 1 km levels"), `index.html` /
-      OG text if they name a size, `README.md`, `VISION.md`, `docs/architecture.md`'s tier
-      table (keep the H3 resolution and say which number is which). The manifest's
-      `approxKm` is pipeline output and stays; nothing in `src/` should print it as a cell
-      size any more. (2) Search: `Search.tsx` geocodes on a 350 ms debounce as you type; the
-      owner chose "Search on Enter only". Typing shows only the built-in suggestions (if
-      any exist today) and a hint ("Press Enter to search"); Enter (or the search button)
-      sends ONE request; the pending / error / empty / results states of
-      `src/lib/searchState.ts` gain "idle with a typed term" so "No places match" can never
-      show before a request was made (the ~350 ms flash tick 24's checker saw).
-      Accept: (a) Node test: one formatter gives ≈ 45 km / 17 km / 6.5 km / 2.4 km / 0.9 km
-      (state the exact strings) from `hexWidthKm` for r4–r8, and a grep-style test finds no
-      remaining "400 m" / "22 km cells"-style literal or `approxKm`-as-label in `src/`;
-      (b) the zoom ladder's labels still fit (its existing layout test, updated, no
-      overlap); (c) Node test on `searchState`: typing fires no request and never yields
-      the empty state; Enter fires exactly one; a failed request yields the error copy; a
-      new term after results resets to idle; (d) headless: type a term → zero requests to
-      the geocoder host; press Enter → exactly one; (e) LOOK at the legend, ladder and
-      search (typed, submitted with the geocoder blocked) at 1280×800 and 390×844.
-      Gate: verify + qa:render.
-
 - [ ] Gentle retry for a failed whole tier: decided by the owner 2026-12-02 — "Gentle": one
       retry, then wait a few minutes or until the user moves the map — not the tiles'
       policy (3 attempts per burst, 30 s cool-down), which for `mid.parquet` failing late
@@ -105,6 +76,13 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   once, then after a few minutes or when the map moves. (6) Cell sizes are labelled by
   their true width ("≈ 0.9 km cells"). (7) Search geocodes on Enter only. Items 1–3 and
   5–7 are queued; 4 is the shipped behaviour.
+
+- **Search leftovers from tick 28.** (a) The phone search button is 40×44 px — make it
+  44 wide. (b) The keyboard footer reads "↵ to fly" while a search is pending, when Enter
+  does nothing. (c) On phones say "Tap search" (or drop the key name) — the on-screen key
+  is labelled "search". (d) `cellSize.test.ts`' scan misses `{entry.approxKm} km cells`
+  in JSX and a bare "9 km" literal; widen the patterns. (e) Decide whether
+  `scripts/qa/search_enter.mjs` joins the gate's render step.
 
 - **Small-screen leftovers from tick 27 (phone layout).** (a) Bound the phone legend's
   width by the rail (W − 12 − 56), not the viewport: on 360 px with "About the data" open
@@ -1948,3 +1926,47 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       it new — the fixed 296 px panel) and on a 320 px phone it would cover the help button;
       844×390 landscape keeps 36 px targets and a rail taller than the screen; 1024×600
       desktop readout overlaps the rail; focus falls to BODY after Dismiss.)*
+
+- [x] Cell sizes by their true width; search on Enter only: decided by the owner 2026-12-02.
+      (1) Labels: the UI says "22 km / 9 km / 3 km / 1 km / 400 m cells" — H3 side lengths,
+      the provider's product names; an r8 hexagon is ~0.92 km across (0.74 km²), so the
+      label overstates resolution about 2×. The owner chose "True width": "≈ 0.9 km cells"
+      and so on. The width across flats is already in the code (`hexWidthKm` in
+      `src/lib/screenScale.ts`, from H3's mean cell area) — derive every label from it with
+      one formatter (two significant figures, "≈", km or m), in `Legend`, the zoom ladder
+      (`src/lib/zoomLadder.ts`), `DataStatus`, `FirstRunCue`, the screen-reader text in
+      `App.tsx`, the "About the data" copy ("the 9 km and 1 km levels"), `index.html` /
+      OG text if they name a size, `README.md`, `VISION.md`, `docs/architecture.md`'s tier
+      table (keep the H3 resolution and say which number is which). The manifest's
+      `approxKm` is pipeline output and stays; nothing in `src/` should print it as a cell
+      size any more. (2) Search: `Search.tsx` geocodes on a 350 ms debounce as you type; the
+      owner chose "Search on Enter only". Typing shows only the built-in suggestions (if
+      any exist today) and a hint ("Press Enter to search"); Enter (or the search button)
+      sends ONE request; the pending / error / empty / results states of
+      `src/lib/searchState.ts` gain "idle with a typed term" so "No places match" can never
+      show before a request was made (the ~350 ms flash tick 24's checker saw).
+      Accept: (a) Node test: one formatter gives ≈ 45 km / 17 km / 6.5 km / 2.4 km / 0.9 km
+      (state the exact strings) from `hexWidthKm` for r4–r8, and a grep-style test finds no
+      remaining "400 m" / "22 km cells"-style literal or `approxKm`-as-label in `src/`;
+      (b) the zoom ladder's labels still fit (its existing layout test, updated, no
+      overlap); (c) Node test on `searchState`: typing fires no request and never yields
+      the empty state; Enter fires exactly one; a failed request yields the error copy; a
+      new term after results resets to idle; (d) headless: type a term → zero requests to
+      the geocoder host; press Enter → exactly one; (e) LOOK at the legend, ladder and
+      search (typed, submitted with the geocoder blocked) at 1280×800 and 390×844.
+      Gate: verify + qa:render.
+      *(Done 2026-12-02, tick 28. Gate green (verify 77 s, qa:render 418 s); checker PASS.
+      `src/lib/cellSize.ts` is the one formatter (2 s.f., at most one decimal, km down to
+      0.5 km): ≈ 45 km / ≈ 17 km / ≈ 6.5 km / ≈ 2.4 km / ≈ 0.9 km from `hexWidthKm`; every
+      label in Legend, ladder (no "≈" — a 36 px column), DataStatus, FirstRunCue, the
+      screen-reader text and "About the data" comes from it, and a scan test keeps nominal
+      sizes and `approxKm`-as-label out of `src/` and `index.html`. `searchState` is a pure
+      step function: only a submit yields a request; a typed, unsearched term is `idle`
+      with "Press Enter to search". Headless at 1280×800 and 390×844 with the geocoder
+      stubbed: typing = 0 requests, Enter or the search button = exactly 1, a late answer
+      for an older term is ignored. `scripts/qa/search_enter.mjs` is a manual check, not in
+      the gate. Not verified: the real Nominatim service (blocked here); Escape after a
+      deep flight (harness timeout under SwiftShader). Minors left open, in Backlog: the
+      phone search button is 40×44 px; footer says "↵ to fly" while a search is pending;
+      the hint says "Enter" where a phone keyboard says "search"; the scan misses a
+      JSX-interpolated `{x.approxKm} km cells`.)*

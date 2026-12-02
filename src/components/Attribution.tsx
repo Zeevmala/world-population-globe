@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { shownBasemap } from '../lib/basemap'
+import { cellWidthLabel } from '../lib/cellSize'
 import { useGlobeStore } from '../store/useGlobeStore'
 
 const LINE = 'text-right text-[11px] leading-tight text-white/70'
@@ -84,7 +85,8 @@ export function Attribution() {
         </p>
         <p>
           Re-encoded from the original: re-projected to longitude/latitude, repacked for the
-          browser, the 9 km and 1 km levels summed from finer cells.
+          browser, the {cellWidthLabel(5)} and {cellWidthLabel(7)} levels summed
+          from finer cells.
         </p>
         {/* The keyboard route to the credit the search list shows (its link is out of the tab
             order). Not on phones: there the list's own link is a 44 px tap target, and this line's
