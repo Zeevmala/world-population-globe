@@ -12,24 +12,17 @@ import type { Canvas } from './footprint.ts'
 export const HERO_CENTER = { longitude: 25, latitude: 20 } as const
 
 /**
- * The hero's limb radius as a share of the canvas's shorter side: the whole disc stays on
- * screen with 12 % of that side to spare at each end, on a phone (width-bound) as on a
- * desktop (height-bound) — less on a phone, where the rail bounds it first
- * ({@link HERO_RAIL_CLEARANCE_PX}). GlobeView's disc is absolute pixels set by the canvas height and
- * the zoom (`footprint.ts` `limbRadiusPx`), so a fixed hero zoom gave a 46 %-of-height disc
+ * The hero's limb radius as a share of the canvas's shorter side, on every canvas: the whole
+ * disc stays on screen with 12 % of that side to spare at each end, on a phone (width-bound)
+ * as on a desktop (height-bound). GlobeView's disc is absolute pixels set by the canvas height
+ * and the zoom (`footprint.ts` `limbRadiusPx`), so a fixed hero zoom gave a 46 %-of-height disc
  * on 1280×800 and a disc wider than a 390 px phone.
+ *
+ * On a phone the disc's right edge runs under the control rail (≈ 296 px across on 390×844,
+ * the rail's 44 px buttons over its limb): the owner's ruling of 2026-12-02 ("Larger", over the
+ * 238 px disc a 76 px rail clearance gave) — knowledge/INBOX.md. Nothing here keeps it clear.
  */
 export const HERO_LIMB_SHARE = 0.38
-
-/**
- * Room the disc leaves on its right for the control rail, CSS px from the canvas's right
- * edge: the rail's 44 px buttons plus gutters (`App.tsx` keeps the first-run cue
- * `right-[4.25rem]`, 68 px, clear of it for the same reason) and an 8 px gap. GlobeView
- * centres the disc, so this caps the radius at W/2 − 76. It binds only on narrow
- * portrait canvases — a 390 px phone, where 0.38 × 390 = 148 px would run the disc
- * 20 px under the rail (headless screenshot, 390×844) — never from Tailwind's `sm` (640 px) up.
- */
-export const HERO_RAIL_CLEARANCE_PX = 76
 
 /**
  * Deepest hero zoom: on any canvas the on-load tier stays the overview (no eager r5 parse
@@ -41,9 +34,9 @@ export const HERO_RAIL_CLEARANCE_PX = 76
  */
 export const HERO_MAX_ZOOM = 3.45
 
-/** The hero's limb radius on a canvas, CSS px: {@link HERO_LIMB_SHARE} × its shorter side, clear of the rail. */
+/** The hero's limb radius on a canvas, CSS px: {@link HERO_LIMB_SHARE} × its shorter side. */
 export function heroLimbRadius(canvas: Canvas): number {
-  return Math.min(HERO_LIMB_SHARE * Math.min(canvas.width, canvas.height), canvas.width / 2 - HERO_RAIL_CLEARANCE_PX)
+  return HERO_LIMB_SHARE * Math.min(canvas.width, canvas.height)
 }
 
 /** The hero zoom for a canvas: the limb at {@link heroLimbRadius}, clamped (≥ MIN_ZOOM, ≤ {@link HERO_MAX_ZOOM}). */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { _GlobeViewport as GlobeViewport } from '@deck.gl/core'
 import { MANIFEST } from '../test/fixtures'
 import { limbRadiusPx } from './footprint'
-import { HERO_CENTER, HERO_LIMB_SHARE, HERO_MAX_ZOOM, HERO_RAIL_CLEARANCE_PX, heroLimbRadius, heroZoom } from './hero'
+import { HERO_CENTER, HERO_LIMB_SHARE, HERO_MAX_ZOOM, heroLimbRadius, heroZoom } from './hero'
 import { wantedIndex } from './tierBands'
 
 const lods = MANIFEST.lods
@@ -34,18 +34,19 @@ describe('the hero view', () => {
       // Margin on each side of the disc, as a share of that canvas side.
       expect((canvas.width / 2 - r) / canvas.width).toBeGreaterThanOrEqual(0.08)
       expect((canvas.height / 2 - r) / canvas.height).toBeGreaterThanOrEqual(0.08)
-      // …the size the rule asks for (no zoom clamp on these canvases)…
+      // …and the size the rule asks for (no zoom clamp on these canvases).
       expect(r).toBeCloseTo(heroLimbRadius(canvas), 6)
-      // …and clear of the control rail on the right.
-      expect(canvas.width / 2 + r).toBeLessThanOrEqual(canvas.width - HERO_RAIL_CLEARANCE_PX + 1e-6)
     }
   })
 
-  it('is 0.38 of the shorter side wherever the rail leaves room, and the rail bound only on a phone', () => {
-    for (const canvas of ACCEPT.slice(1).concat([{ width: 640, height: 800 }, { width: 768, height: 1024 }])) {
+  // The owner's "Larger" phone hero (2026-12-02): no rail clearance, the disc's right edge
+  // runs under the control rail — ≈ 296 px across on 390×844, where the rail rule gave 238.
+  it('is 0.38 of the shorter side on every canvas, phones included — no rail clearance', () => {
+    for (const canvas of ACCEPT.concat([{ width: 360, height: 740 }, { width: 844, height: 390 }, { width: 640, height: 800 }, { width: 768, height: 1024 }])) {
       expect(heroLimbRadius(canvas)).toBeCloseTo(HERO_LIMB_SHARE * Math.min(canvas.width, canvas.height), 9)
+      expect(deckDisc(canvas).r).toBeCloseTo(heroLimbRadius(canvas), 6)
     }
-    expect(heroLimbRadius({ width: 390, height: 844 })).toBe(195 - HERO_RAIL_CLEARANCE_PX)
+    expect(2 * deckDisc({ width: 390, height: 844 }).r).toBeCloseTo(296.4, 1)
   })
 
   it('keeps the overview as the on-load tier on every accepted canvas, and at the clamp on any canvas', () => {
@@ -61,9 +62,9 @@ describe('the hero view', () => {
     expect(HERO_MAX_ZOOM).toBeLessThanOrEqual(lods[1].minZoom + Math.log2(Math.cos((HERO_CENTER.latitude * Math.PI) / 180)) - 0.2)
   })
 
-  it('solves the rule in closed form: ≈ 2.17 on 1280×800, ≈ 0.59 on 390×844 (rail-bound)', () => {
+  it('solves the rule in closed form: ≈ 2.17 on 1280×800, ≈ 0.94 on 390×844', () => {
     expect(heroZoom({ width: 1280, height: 800 })).toBeCloseTo(2.17, 2)
-    expect(heroZoom({ width: 390, height: 844 })).toBeCloseTo(0.59, 2)
+    expect(heroZoom({ width: 390, height: 844 })).toBeCloseTo(0.94, 2)
     expect(heroZoom({ width: 1920, height: 1080 })).toBeCloseTo(2.6, 1)
     expect(heroZoom({ width: 2560, height: 1300 })).toBeCloseTo(2.87, 1)
   })

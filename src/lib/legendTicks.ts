@@ -8,8 +8,17 @@
  * in its title row instead ({@link formatLegendMax}).
  */
 
-/** The ramp's width, CSS px — `Legend.tsx` draws it `w-56` at every viewport. */
-export const LEGEND_RAMP_PX = 224
+/**
+ * The legend panel's width, CSS px (border box) — `Legend.tsx` sets it at every viewport, so the
+ * 1280 px and the 390 px layouts share one ramp. Fixed, not shrink-to-fit: a panel sized by its
+ * text would change width (and move every tick) when the tier's cell-size label changes. It
+ * fits a 360 px phone with the HUD's 12 px gutters.
+ */
+export const LEGEND_PANEL_PX = 296
+/** The panel's 1 px border (`.hud-panel`) and `px-3` padding, each side, CSS px. */
+export const LEGEND_PANEL_INSET_PX = 1 + 12
+/** The ramp's width, CSS px: the panel's inner width — the ramp spans its panel (`w-full`). */
+export const LEGEND_RAMP_PX = LEGEND_PANEL_PX - 2 * LEGEND_PANEL_INSET_PX
 
 /** Decades that get a tick and a label. */
 export const LEGEND_DECADES = [0, 1, 10, 100, 1_000, 10_000] as const

@@ -541,6 +541,30 @@ agent flagged the same thing it is listed once with all of them named.
   count, 0 once pixels are matched to the expected colour × the lighting factor)
   suggest: match the pixel to the expected colour before comparing it with the ground.
 
+### 2026-12-02 · tick 27 · Phone layout pass
+
+- [wrong] The item's Accept "bottom stack ≤ 150 px tall with the relief credit shown"
+  contradicted its own Change list (second credit line inside "About the data"): the
+  credit is not shown in the closed state. "Stack" was also ambiguous — panel extent
+  (143 px) or distance from the screen edge (155 px). Phrase such criteria as "with the
+  relief basemap loaded, its credit reachable on the panel" and "top of the topmost
+  panel to the bottom of the lowest". Evidence: checker's results.json p390.hero.
+- [wrong] "The legend overlaps zoom-out on 360 px with About open — pre-existing" is
+  only partly true: HEAD's legend was ~288 px wide (title row), ~1 px of overlap; the
+  fixed 296 px panel adds ~8 px. A phone legend's width should be bounded by the rail
+  (W − 12 − 56), not the viewport (W − 24), if 320–360 px phones matter.
+- [missing] Headless pick near the limb hits far-side columns that stick up past the
+  horizon (a 1280 hero centred on 25° E returned a Florida cell, `8444a13ffffffff`).
+  A "tap a populated cell" step should pick well inside the disc (distance < 0.8 r).
+- [missing] `legendTicks.test.ts`' "no overlap" test is a floor check (overlap first
+  appears below a 190 px ramp) and "spans the panel" restates constants — only the
+  in-page measurement proves ramp width = panel inner width.
+- [missing] Consequence of this tick, for the owner to see: on phones the basemap
+  credit (ETOPO1 / GMTED2010 / Mapzen, or NASA Black Marble / GIBS) is inside "About
+  the data", not on the closed footer. The data licence row (Kontur CC-BY) is always
+  visible. The checker judged this adequate (public-domain sources; Mapzen asks for
+  credit, not always-visible credit).
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

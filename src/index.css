@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Room for the full first-run card (`FirstRunCue.tsx`): a desktop-wide AND tall-enough canvas.
+   Below it — a phone, or a short landscape phone that is `sm`-wide — the card docks as a
+   one-line toast that expands on demand. */
+@custom-variant roomy (@media (min-width: 40rem) and (min-height: 36rem));
+
 html,
 body,
 #root {

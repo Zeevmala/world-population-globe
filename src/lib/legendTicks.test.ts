@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { densityDomainMax } from './density'
-import { LEGEND_RAMP_PX, formatLegendMax, formatTick, legendTicks } from './legendTicks'
+import { LEGEND_PANEL_PX, LEGEND_RAMP_PX, formatLegendMax, formatTick, legendTicks } from './legendTicks'
 import type { Manifest } from '../types'
 
 const manifest = JSON.parse(
@@ -49,8 +49,17 @@ describe('legend ticks', () => {
     expect(formatLegendMax(DOMAIN)).toBe('46,439')
   })
 
-  // The ramp is a fixed width (`w-56`) at every viewport, so the 1280 px and 390 px layouts
-  // share these boxes; the headless check of the same item measures them in the page.
+  // The ramp spans the legend panel's inner width, and the panel is one fixed width at every
+  // viewport, so the 1280 px and 390 px layouts share these boxes (the headless check of the
+  // same item measures ramp and panel in the page, on both).
+  it('spans the panel: a 296 px panel, a 270 px ramp, on a 1280 px desktop and a 360–390 px phone alike', () => {
+    expect(LEGEND_PANEL_PX).toBe(296)
+    expect(LEGEND_RAMP_PX).toBe(270)
+    // The HUD's gutters: 12 px each side on a phone, 16 px from `sm` up.
+    for (const viewport of [360, 390]) expect(LEGEND_PANEL_PX).toBeLessThanOrEqual(viewport - 2 * 12)
+    expect(LEGEND_PANEL_PX).toBeLessThanOrEqual(1280 / 2 - 16)
+  })
+
   it('no two label boxes overlap, and none leaves the ramp, for the committed domain', () => {
     const b = boxes(DOMAIN, LEGEND_RAMP_PX)
     for (let i = 1; i < b.length; i++) expect(b[i].left - b[i - 1].right).toBeGreaterThanOrEqual(MIN_GAP_PX)

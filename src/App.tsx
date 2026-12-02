@@ -157,6 +157,15 @@ export default function App() {
             <Search inputRef={searchRef} />
             <DataStatus />
           </div>
+          {/* The readout on a phone: under the search, left-aligned — in the sky above the hero
+              disc, never under the control rail (a 224 px panel ends ~60 px short of it on a
+              360 px phone), and out of the bottom stack, so a tap moves nothing under the thumb.
+              The same on a short landscape phone (under the header), where the top-right rail
+              runs down past the bottom-right corner. With room (`roomy`, index.css) it sits
+              bottom-right (below). */}
+          <div className="pointer-events-auto w-fit self-start sm:mt-2 roomy:hidden">
+            <InfoPanel />
+          </div>
         </div>
 
         {/* Control rail: right edge, vertically centred on phones (thumb reach), tucked
@@ -165,29 +174,33 @@ export default function App() {
           <Controls onShowHelp={openHelp} onShare={share} shareState={shareState} />
         </div>
 
-        {/* Read-out zone. One grid: phones stack (readout → legend → credit), desktop
-            places the legend bottom-left and the readout + credit bottom-right. */}
+        {/* Read-out zone. One grid: phones stack (first-run cue → legend → credit; the readout
+            sits up top, as on any canvas short of `roomy`), desktop places the cue above the
+            legend bottom-left and the readout + credit bottom-right. Rows are explicit, so the
+            cue keeps its place last in the DOM (and in the tab order) while it docks above the
+            legend. */}
         <div className="absolute inset-x-3 bottom-3 grid gap-2 sm:inset-x-4 sm:bottom-4 sm:grid-cols-2 sm:items-end">
-          <div className="pointer-events-auto justify-self-end sm:col-start-2 sm:row-start-1">
+          <div className="pointer-events-auto hidden justify-self-end sm:col-start-2 sm:row-start-1 roomy:block">
             <InfoPanel />
           </div>
-          <div className="pointer-events-auto justify-self-start sm:col-start-1 sm:row-start-2">
+          <div className="pointer-events-auto row-start-2 justify-self-start sm:col-start-1 sm:row-start-2">
             <Legend />
           </div>
-          <div className="pointer-events-auto justify-self-end sm:col-start-2 sm:row-start-2">
+          <div className="pointer-events-auto row-start-3 justify-self-end sm:col-start-2 sm:row-start-2">
             <Attribution />
           </div>
-        </div>
 
-        {/* First-run cue. On phones it stays clear of the right-hand rail (44 px + gutters)
-            so it never covers a control; on desktop it centres in the space below the globe. */}
-        {introOpen && status === 'ready' ? (
-          <div className="pointer-events-auto absolute bottom-28 left-3 right-[4.25rem] flex justify-center sm:inset-x-0 sm:bottom-24">
-            <Suspense fallback={null}>
-              <FirstRunCue onDismiss={dismissIntro} onShowHelp={openHelp} />
-            </Suspense>
-          </div>
-        ) : null}
+          {/* First-run cue, docked above the legend: covering neither the legend nor more than a
+              sliver of the hero disc. On phones it stops 68 px short of the right edge, clear of
+              the rail's 44 px buttons and gutters; with room it is the full card (`FirstRunCue`). */}
+          {introOpen && status === 'ready' ? (
+            <div className="pointer-events-auto row-start-1 w-[calc(100%-3.5rem)] justify-self-start sm:col-start-1 sm:row-start-1 sm:w-80 sm:max-w-full">
+              <Suspense fallback={null}>
+                <FirstRunCue onDismiss={dismissIntro} onShowHelp={openHelp} />
+              </Suspense>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {helpOpen && (

@@ -43,35 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Phone layout pass — larger hero, a docked first-run cue, a readout clear of the rail:
-      decided by the owner 2026-12-02: the phone hero is "Larger" (≈ 296 px across on a
-      390 px phone, the globe's edge running under the buttons). Measured 2026-12-01 (the
-      re-grade and tick 24's checker, 390×844): the hero disc is 238 px; on first run the
-      cue (445–732 px) covers the whole legend (637–726 px) and the lower half of the globe;
-      the tap readout sits at y ≈ 515–628, over the zoom-out and help buttons; the bottom
-      HUD stack is ~200 px (24 % of the screen), the credit panel alone 98 px (two 44 px
-      rows); the legend's ramp is a fixed 224 px inside a ~290 px panel on desktop.
-      Change: `HERO_RAIL_CLEARANCE_PX` → 0 (the item-19 rule, limb radius = 0.38·min(W, H),
-      on every canvas) with its tests; the first-run cue on phone becomes a one-line docked
-      toast above the legend (or wherever it covers neither the legend nor more than a
-      sliver of the globe) and keeps its dismiss / "start exploring" behaviour and its
-      desktop form no longer covers the disc's lower third; the tap / hover readout on phone
-      is placed clear of the control rail in every state; the bottom stack is tightened
-      without any target under 44×44 px (e.g. one credit row with the second line inside
-      "About the data", or tighter row spacing — your call, show it); the legend ramp spans
-      its panel. No change to desktop targets, the encoding or the copy.
-      Accept: (a) Node: the hero tests updated for the rule (disc centred, on-load tier the
-      overview on 390×844, 1280×800, 1920×1080, 2560×1300); (b) headless on 390×844 and
-      360×740, getBoundingClientRect: on first run the cue's box intersects neither the
-      legend's nor more than 10 % of the globe's disc; the readout's box intersects no rail
-      button; every visible interactive target ≥ 44×44; the bottom stack ≤ 150 px tall with
-      the relief credit shown; (c) on 1280×800 the cue covers ≤ 10 % of the disc and the
-      legend's ramp width equals its panel's inner width; (d) LOOK at the phone first-run,
-      hero, tapped-cell and disclosure-open screenshots and the desktop first-run one, and
-      say what you saw; (e) the existing a11y behaviour holds (cue dismiss by keyboard,
-      focus order, reduced motion) — say how checked.
-      Gate: verify + qa:render.
-
 - [ ] Cell sizes by their true width; search on Enter only: decided by the owner 2026-12-02.
       (1) Labels: the UI says "22 km / 9 km / 3 km / 1 km / 400 m cells" — H3 side lengths,
       the provider's product names; an r8 hexagon is ~0.92 km across (0.74 km²), so the
@@ -134,6 +105,14 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   once, then after a few minutes or when the map moves. (6) Cell sizes are labelled by
   their true width ("≈ 0.9 km cells"). (7) Search geocodes on Enter only. Items 1–3 and
   5–7 are queued; 4 is the shipped behaviour.
+
+- **Small-screen leftovers from tick 27 (phone layout).** (a) Bound the phone legend's
+  width by the rail (W − 12 − 56), not the viewport: on 360 px with "About the data" open
+  the 296 px panel overlaps Zoom in / Zoom out / Help by up to 9 px and takes their taps;
+  on 320 px it would cover the help button in the hero state. (b) 844×390 landscape: the
+  rail runs to y = 489 on a 390 px screen and targets are 36 px — needs a height-aware
+  rail. (c) 1024×600: the desktop hover readout overlaps the rail's lower buttons.
+  (d) Return focus somewhere sensible after the first-run cue is dismissed (falls to BODY).
 - **OWNER DECISION — the 120 k cell cap against large canvases.** With tiers banded by
   on-screen size and the cull window guaranteed to fit the cap (ticks 8–12), the cap is
   now what limits detail on a big screen: 1920×1080 cannot show cells finer than ~4.5 px
@@ -1927,3 +1906,45 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       libjpeg should target ~0.049; the monotonicity test allows a 0.0005 dip where
       Inferno's own is 0.000217; the high plateaus (Tibet, Antarctica, Greenland) sit in
       the knee under the ceiling and read flat-bright.)*
+
+- [x] Phone layout pass — larger hero, a docked first-run cue, a readout clear of the rail:
+      decided by the owner 2026-12-02: the phone hero is "Larger" (≈ 296 px across on a
+      390 px phone, the globe's edge running under the buttons). Measured 2026-12-01 (the
+      re-grade and tick 24's checker, 390×844): the hero disc is 238 px; on first run the
+      cue (445–732 px) covers the whole legend (637–726 px) and the lower half of the globe;
+      the tap readout sits at y ≈ 515–628, over the zoom-out and help buttons; the bottom
+      HUD stack is ~200 px (24 % of the screen), the credit panel alone 98 px (two 44 px
+      rows); the legend's ramp is a fixed 224 px inside a ~290 px panel on desktop.
+      Change: `HERO_RAIL_CLEARANCE_PX` → 0 (the item-19 rule, limb radius = 0.38·min(W, H),
+      on every canvas) with its tests; the first-run cue on phone becomes a one-line docked
+      toast above the legend (or wherever it covers neither the legend nor more than a
+      sliver of the globe) and keeps its dismiss / "start exploring" behaviour and its
+      desktop form no longer covers the disc's lower third; the tap / hover readout on phone
+      is placed clear of the control rail in every state; the bottom stack is tightened
+      without any target under 44×44 px (e.g. one credit row with the second line inside
+      "About the data", or tighter row spacing — your call, show it); the legend ramp spans
+      its panel. No change to desktop targets, the encoding or the copy.
+      Accept: (a) Node: the hero tests updated for the rule (disc centred, on-load tier the
+      overview on 390×844, 1280×800, 1920×1080, 2560×1300); (b) headless on 390×844 and
+      360×740, getBoundingClientRect: on first run the cue's box intersects neither the
+      legend's nor more than 10 % of the globe's disc; the readout's box intersects no rail
+      button; every visible interactive target ≥ 44×44; the bottom stack ≤ 150 px tall with
+      the relief credit shown; (c) on 1280×800 the cue covers ≤ 10 % of the disc and the
+      legend's ramp width equals its panel's inner width; (d) LOOK at the phone first-run,
+      hero, tapped-cell and disclosure-open screenshots and the desktop first-run one, and
+      say what you saw; (e) the existing a11y behaviour holds (cue dismiss by keyboard,
+      focus order, reduced motion) — say how checked.
+      Gate: verify + qa:render.
+      *(Done 2026-12-02, tick 27. Gate green (verify 78 s, qa:render 430 s); checker PASS.
+      `heroZoom` no longer reserves the rail column — the disc is 0.38·min(W,H) everywhere
+      (296 px across on 390×844, its right limb under the rail, as the owner ruled "Larger");
+      the first-run cue is a one-line toast docked above the legend on phones and a 320 px
+      card bottom-left on desktop (0 % of the disc at 390, 360 and 1280); the phone readout
+      sits under the search box, clear of the rail, and tapping a cell reflows nothing; the
+      legend panel is a fixed 296 px with a 270 px ramp; the bottom stack is 143 px. Below
+      `sm` the basemap credit moved inside "About the data" — the Kontur CC-BY row stays
+      in the closed footer at every width. Minors left open, filed in Backlog: on 360 px
+      with About open the legend overlaps the rail's lower buttons by up to 9 px (≈ 8 px of
+      it new — the fixed 296 px panel) and on a 320 px phone it would cover the help button;
+      844×390 landscape keeps 36 px targets and a rail taller than the screen; 1024×600
+      desktop readout overlaps the rail; focus falls to BODY after Dismiss.)*

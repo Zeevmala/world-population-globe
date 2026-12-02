@@ -18,7 +18,8 @@ const LINK = `${HIT} underline decoration-white/40 underline-offset-2 hover:text
  * for "Mapzen"), or NASA Black Marble and GIBS (public-domain imagery; GIBS asks to be
  * acknowledged). On a phone every link is a 44 px target, so each credit keeps to one line there:
  * the release date (in the disclosure and the header) and the agencies (behind the links)
- * show from `sm` up. "About the data" discloses what the numbers are and what was changed from
+ * show from `sm` up, and the basemap's credit sits inside "About the data", so the closed panel
+ * is one 44 px row. "About the data" discloses what the numbers are and what was changed from
  * Kontur's release (CC-BY's "indicate changes").
  */
 export function Attribution() {
@@ -37,8 +38,39 @@ export function Attribution() {
     toggleRef.current?.focus()
   }
 
+  // The basemap's credit, while one is on screen. From `sm` up it is the panel's second line; on
+  // a phone it moves inside "About the data" — a second 44 px row of links made the panel 98 px
+  // and the bottom stack ~200 px (24 % of a 390×844 screen) — and the Kontur CC-BY line stays.
+  const basemapCredit = night ? (
+    <>
+      Night lights:{' '}
+      <a href="https://blackmarble.gsfc.nasa.gov/" target="_blank" rel="noreferrer" className={LINK}>
+        NASA Black Marble
+      </a>
+      <span className="hidden sm:inline"> (VIIRS 2016)</span> via{' '}
+      <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noreferrer" className={LINK}>
+        NASA GIBS
+      </a>
+    </>
+  ) : shown === 'relief' ? (
+    <>
+      Relief:{' '}
+      <a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noreferrer" className={LINK}>
+        ETOPO1
+      </a>
+      <span className="hidden sm:inline"> (NOAA)</span> ·{' '}
+      <a href="https://www.usgs.gov/coastal-changes-and-impacts/gmted2010" target="_blank" rel="noreferrer" className={LINK}>
+        GMTED2010
+      </a>
+      <span className="hidden sm:inline"> (USGS)</span> via{' '}
+      <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noreferrer" className={LINK}>
+        Mapzen Terrain Tiles
+      </a>
+    </>
+  ) : null
+
   return (
-    <div className="hud-panel px-3 py-1 sm:py-1.5" onKeyDown={onKeyDown}>
+    <div className="hud-panel px-3 py-0 sm:py-1.5" onKeyDown={onKeyDown}>
       {/* Always in the DOM (hidden when closed) so the button's aria-controls names a real node. */}
       <div
         id="about-data"
@@ -63,6 +95,8 @@ export function Attribution() {
             OpenStreetMap contributors
           </a>
         </p>
+        {/* The basemap's credit on a phone (its own line from `sm` up, below). */}
+        {basemapCredit ? <p className="sm:hidden">{basemapCredit}</p> : null}
       </div>
       <p className={LINE}>
         Data:{' '}
@@ -88,34 +122,7 @@ export function Attribution() {
           </span>
         </button>
       </p>
-      {night ? (
-        <p className={LINE}>
-          Night lights:{' '}
-          <a href="https://blackmarble.gsfc.nasa.gov/" target="_blank" rel="noreferrer" className={LINK}>
-            NASA Black Marble
-          </a>
-          <span className="hidden sm:inline"> (VIIRS 2016)</span> via{' '}
-          <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noreferrer" className={LINK}>
-            NASA GIBS
-          </a>
-        </p>
-      ) : null}
-      {shown === 'relief' ? (
-        <p className={LINE}>
-          Relief:{' '}
-          <a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noreferrer" className={LINK}>
-            ETOPO1
-          </a>
-          <span className="hidden sm:inline"> (NOAA)</span> ·{' '}
-          <a href="https://www.usgs.gov/coastal-changes-and-impacts/gmted2010" target="_blank" rel="noreferrer" className={LINK}>
-            GMTED2010
-          </a>
-          <span className="hidden sm:inline"> (USGS)</span> via{' '}
-          <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noreferrer" className={LINK}>
-            Mapzen Terrain Tiles
-          </a>
-        </p>
-      ) : null}
+      {basemapCredit ? <p className={`${LINE} hidden sm:block`}>{basemapCredit}</p> : null}
     </div>
   )
 }
