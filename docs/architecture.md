@@ -286,6 +286,24 @@ src/
     be brighter than the sparsest cells — the ruling is about the land, and the night texture is
     unchanged. (The floor helps there too: colours from t ≈ 0.26 up now clear 0.140, against t
     0.5 before.)
+  - **A greyer low end** (decided by the owner 2026-12-03, "Greyer low end", `knowledge/INBOX.md`).
+    The floor squeezed the sparse decades into one purple: ΔE76 from 0.1 to 1 people/km² fell
+    20.4 → 8.2, and sparse land read as one flat field. Below t = 0.2 (≈ 7.6 people/km²,
+    `LOW_END_BLEND`) the colour is now built in CIELAB as I(t) + (1 − t/0.2)²·(S − I(0)), where
+    I is the re-mapped Inferno above and S is its t0 colour lifted 3 L* and greyed to chroma 8 at
+    the same hue: colour(0) = (82, 70, 79), Y 0.067 — a greyed mauve, lighter than the old floor
+    (Y 0.055). The weight's slope is steepest at t = 0 (spreading the bottom decade) and 0 at the
+    blend point (no kink); from t = 0.2 up the colour is exactly the re-mapped Inferno, so the top
+    four fifths, the night-mode bound and everything the lighting checks read are unchanged.
+    What holds (`colorRamp.test.ts`): L* rises strictly (as designed; 8-bit rounding of the
+    greyish low end can dip one level of green between close samples), every colour is at least
+    as light as the t0 colour, the CIELAB hue only advances (Inferno's violet → red → yellow, no
+    added hue), and on the committed domain ΔE76 is 20.6 from 0.1 to 1 people/km² and 27.3 from 1
+    to 10 (8.2 and 26.6 before). The columns read the low end from a 1,025-sample table built at
+    load (the CIELAB round trip per cell cost ≈ 0.7 µs, ×13); the legend uses 32 stops, not 16,
+    so the browser's straight sRGB segments follow the low end's curve to ≈ 1.3 ΔE76.
+    What it costs: the low end is less saturated, so the sparsest cells read as grey-purple
+    rather than purple, and the lightness range below 10 people/km² starts higher (L* 31, not 28).
 - **Performance budget**
   - overview (71 k): rendered whole.
   - r5 (394 k) and mid (2 M): **viewport-culled** to what the canvas actually shows

@@ -650,6 +650,25 @@ agent flagged the same thing it is listed once with all of them named.
   spin in the store (`zoomNudge`), as `flyTo` does; gestures all go through Globe's one
   `onInteractionStateChange`.
 
+### 2026-12-03 · tick 31 · Greyer low end for the ramp
+
+- [wrong] "Luminance monotonic non-decreasing over [0,1]" cannot hold exactly for an 8-bit
+  ramp: HEAD dipped up to 0.0002 (one blue level), the greyer low end up to 0.00124 (one
+  green level). Write the constraint as "L* before 8-bit rounding rises; drawn luminance
+  dips by at most one 8-bit level". check: `src/lib/colorRamp.test.ts`.
+- [stale] The "20.4" quoted for the bottom decade was plain, un-floored Inferno; the
+  floored ramp measured 8.17.
+- [missing] `src/lib/colorRamp.ts` now exports `cielab`, `deltaE76`, `densityLab`; there
+  was no CIELAB helper in `src/` before (`ui.mjs` has OKLab only).
+- [missing] `densityColor` runs once per cell on every re-cull; a per-call colour-space
+  conversion costs ~13× (0.7 µs vs 55 ns). Ramp variants belong in a table built at load.
+- [missing] The tier at a zoom depends on latitude (z5.9 → r5 at 13.5° N, mid at 52° N):
+  a headless capture for a named tier must check `wantedIndex` or wait for `activeLod`.
+- [missing] `scripts/qa/out/` is gitignored — an item that asks for owner-facing captures
+  must say how they reach the owner.
+- [missing] A `*/` inside JSDoc (e.g. "dL*/dt") ends the comment; Node's type stripping
+  reports it as a TypeScript syntax error far from the cause.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

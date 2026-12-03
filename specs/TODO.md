@@ -43,24 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Greyer low end for the colour ramp: decided by the owner 2026-12-03 ("Greyer low
-      end"). The floor t0 (no cell darker than the land — ruling 2026-12-01/02, P0)
-      squeezed the bottom decade: ΔE76 between 0.1 and 1 people/km² fell 20.4 → 8.2 and
-      sparse land reads as one flat purple field. Change `densityColor`
-      (`src/lib/colorRamp.ts`) so the low end starts from a lighter, less saturated tone
-      and blends into Inferno, with the legend drawn from the same function. Constraints:
-      luminance monotonic non-decreasing over [0,1]; every colour's luminance ≥ the
-      relief ceiling the floor derives from (never darker than the land); the top half of
-      the ramp unchanged (ΔE76 < 1 against today for t ≥ 0.5); still a single-hue-order
-      sequential ramp, no rainbow; CLAUDE.md's encoding invariant sentence and
-      `docs/architecture.md` updated to say exactly what the ramp is now.
-      Accept: (a) Node tests for each constraint above; (b) ΔE76 from 0.1 to 1 people/km²
-      ≥ 15 and from 1 to 10 ≥ 15 (print before/after; 8.2 today); (c) the eval's carto
-      measures do not regress (`npm run eval -- --only=carto`); (d) LOOK: before/after
-      captures of the Sahara / Sahel, Siberia and the Ganges plain at overview and r6,
-      saved under `scripts/qa/out/` and named in the Done note for the owner.
-      Gate: verify + qa:render.
-
 - [ ] One-command GPU benchmark for the owner's PC: decided 2026-12-03 ("I'll measure on
       my PC"). The 120 k cap, the tier-entry hitch and the basemap toggle have never been
       timed on a real GPU. Build `npm run bench:gpu` (Win11 / PowerShell 7 must work: no
@@ -2221,3 +2203,40 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       `qa:render`); the resize test asserts arity only; DataStatus copy "will retry when
       you move the map" is optimistic inside the 60 s gap; a move inside the gap is
       dropped, not remembered.
+
+- [x] Greyer low end for the colour ramp: decided by the owner 2026-12-03 ("Greyer low
+      end"). The floor t0 (no cell darker than the land — ruling 2026-12-01/02, P0)
+      squeezed the bottom decade: ΔE76 between 0.1 and 1 people/km² fell 20.4 → 8.2 and
+      sparse land reads as one flat purple field. Change `densityColor`
+      (`src/lib/colorRamp.ts`) so the low end starts from a lighter, less saturated tone
+      and blends into Inferno, with the legend drawn from the same function. Constraints:
+      luminance monotonic non-decreasing over [0,1]; every colour's luminance ≥ the
+      relief ceiling the floor derives from (never darker than the land); the top half of
+      the ramp unchanged (ΔE76 < 1 against today for t ≥ 0.5); still a single-hue-order
+      sequential ramp, no rainbow; CLAUDE.md's encoding invariant sentence and
+      `docs/architecture.md` updated to say exactly what the ramp is now.
+      Accept: (a) Node tests for each constraint above; (b) ΔE76 from 0.1 to 1 people/km²
+      ≥ 15 and from 1 to 10 ≥ 15 (print before/after; 8.2 today); (c) the eval's carto
+      measures do not regress (`npm run eval -- --only=carto`); (d) LOOK: before/after
+      captures of the Sahara / Sahel, Siberia and the Ganges plain at overview and r6,
+      saved under `scripts/qa/out/` and named in the Done note for the owner.
+      Gate: verify + qa:render.
+      DONE 2026-12-03 (tick 31; gate green: verify 75 s + qa:render PASS; checker PASS a–d).
+      `densityColor` below density position 0.2 blends in CIELAB from S = the t0 colour
+      +3 L*, chroma 8, same hue, into the re-mapped Inferno (weight (1 − t/0.2)², value and
+      slope matched at 0.2); 1,025-entry table at module load. ΔE76 on the committed domain,
+      recomputed independently by the checker: 0.1→1 8.17 → 20.62; 1→10 26.64 → 27.25; higher
+      decades unchanged; colours identical for t ≥ 0.2. Lowest luminance 0.0667 (ceiling
+      0.050, old floor 0.0551). Drawn 8-bit luminance dips by at most one green level
+      (0.00124) on the low end; unrounded L* rises strictly. Legend: 32 stops (1.27 ΔE from
+      the ramp; 2.54 with 16). Carto eval --check OK. Captures (gitignored; the Sahel
+      overview pair was sent to the owner in session):
+      `scripts/qa/out/ramp-{before,after}-{sahel,siberia,ganges}-{overview,r6}.png`.
+      The orchestrator tightened two phrases of the CLAUDE.md sentence after review
+      ("density position 0.2"; "L* never falls before 8-bit rounding") — the checker's
+      wording finding. OPEN for the owner: at chroma 8 the sparse end reads near-neutral
+      grey, close to a "no data" convention; chroma 15–20 would keep the purple family.
+      Left over: table built 3× per sample (~6 ms at load → ~2 ms); per call ~10–15 %
+      slower than before (second array in `round8`); stale comment `populationLayer.ts:162`;
+      `scripts/make_og_image.py` still plain Inferno; `lighting_qa.mjs` not re-run;
+      `carto.design` judgment stale; `docs/architecture.md` floor paragraph is history.

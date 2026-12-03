@@ -64,9 +64,12 @@ CDN-propagation retries).
   per-tier population normalization made one place render differently on each side of a
   zoom threshold). One density domain, shared by every tier, derived from the manifest
   (`lib/density.ts`). Height is the full 0–1 position; color is Inferno re-mapped linearly
-  onto [t0, 1], t0 derived from the default basemap's luminance ceiling (`lib/colorRamp.ts`
-  `densityColor`; the owner's ruling 2026-12-01/02: no cell darker than the land, columns
-  opaque). No linear scaling on right-skewed data, no rainbow ramps.
+  onto [t0, 1], t0 derived from the default basemap's luminance ceiling, except below
+  density position 0.2, where it blends in CIELAB from a lighter, greyer start (the t0 colour
+  +3 L*, chroma 8, same hue) — L* never falls before 8-bit rounding, luminance never drops
+  below the t0 colour's, hue order stays Inferno's (`lib/colorRamp.ts` `densityColor`; the owner's rulings 2026-12-01/02: no cell
+  darker than the land, columns opaque; 2026-12-03: a greyer low end). No linear scaling on
+  right-skewed data, no rainbow ramps.
 - Column height is continuous in **zoom**, never stepped per tier (`lib/scales.ts`
   `maxColumnHeightM`) — a tier switch must change mesh resolution, never column scale.
 - mid/r7/r8 render path stays viewport-culled + capped (120 k cells/frame); data stays columnar
