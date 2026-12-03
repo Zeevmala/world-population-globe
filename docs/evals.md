@@ -85,6 +85,58 @@ attribute fills — on the committed data, and leaves the GPU side to a judged p
 timings still move with machine load: compare runs taken under similar load, which is what
 the tolerances allow for.
 
+## Run it on your machine — the GPU benchmark (`npm run bench:gpu`)
+
+The scorecard cannot time the GPU. `npm run bench:gpu` does, on the machine it runs on (the
+owner's decision of 2026-12-03, "I'll measure on my PC"). It builds the app, serves the build
+on `127.0.0.1` only, opens it with `?bench=gpu` in a browser window and drives it:
+
+1. **cells** — real r8 cells from the committed tiles (no synthetic cells) around Tokyo, Delhi
+   and Lagos, at 120 k, 200 k and 300 k cells per frame, orbiting for 10 s each. The cells are
+   the app's own cull with the cap raised (`cullForView`'s `cap`, passed only by the bench) at
+   the zoom where the window holds 300 k; the shipped 120 k cap is unchanged everywhere else.
+2. **tiers** — the normal render path at Delhi, crossing each tier threshold up and back 5 times.
+3. **basemap** — the night lights toggled on and off 3 times.
+
+Per phase it records the frame interval's p50 / p95 / max, the frames over 50 ms, and the
+cells drawn and zoom; once per run the WebGL renderer string, the canvas size (CSS px and
+drawing buffer) and the DPR. It prints a table, writes
+`evals/gpu/<date>-<renderer>.json` (schema and checks in `scripts/bench/gpu/summary.mjs`; the
+schema refuses any key it does not name — no host name, user name, path or user agent; the
+browser is recorded by family only) and prints a Markdown block to paste.
+
+In PowerShell 7 (Windows 11), from the repo folder — the same commands work in any shell:
+
+```powershell
+git pull
+npm ci
+npm run bench:gpu -- --short
+npm run bench:gpu
+```
+
+- `--short` (a few minutes) runs every phase, shrunk: 1.5 s orbits, one crossing trip, one
+  toggle. Run it first to see the bench works on your machine, then run the full one.
+- The browser is Playwright's Chromium if it is installed, else the installed Microsoft Edge,
+  else Google Chrome. It opens maximised with its frame-rate limit lifted
+  (`--disable-gpu-vsync --disable-frame-rate-limit`), so a frame's interval is its cost, not
+  the display's refresh; `--vsync` keeps the limit. **Leave the window in front and do not
+  touch it** until the terminal prints the table: a hidden or minimised window throttles
+  `requestAnimationFrame` and the numbers mean nothing.
+- `--manual` opens no browser and prints the URL to open yourself; the page sends the result
+  back to the terminal (or, if it cannot, shows it in a box to copy).
+- `--port <n>` if 4178 is taken; `--chunks-only` builds and prints the chunk sizes and the
+  check that the bench runner is in no chunk a normal load fetches.
+- Send back the block between `--- paste from here ---` and `--- to here ---`, or commit the
+  JSON file it names.
+
+What it can and cannot say: frame intervals in the browser, while the camera moves every
+frame (deck.gl gets a new view each frame; a production build exposes no redraw counter, so
+redraws are not counted). It does not separate CPU from GPU time inside a frame, and the
+first night-lights "on" includes fetching the texture. Here (Linux, no display) the same
+command runs headless on SwiftShader; such a result is named `…-software-smoke.json`, marked
+`softwareRenderer: true` and says nothing about a GPU
+(`knowledge/verification-limits.md`).
+
 ## Judged parameters
 
 `evals/judgments.json` holds `{ "judgments": [ … ] }`. One entry per grade:

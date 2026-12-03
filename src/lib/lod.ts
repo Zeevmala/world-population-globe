@@ -7,7 +7,7 @@ import { flightDestination } from './flight.ts'
 import type { Flight } from './flight.ts'
 
 /** Hard cap on rendered cells per frame for the dense tier (perf guard). */
-const MAX_RENDERED_CELLS = 120_000
+export const MAX_RENDERED_CELLS = 120_000
 
 /**
  * A tier's threshold for this view, lowered by the hysteresis band while it is the tier on
@@ -308,7 +308,7 @@ export function cullWindowCells(data: LodData, view: GlobeViewState, canvas: Can
  * same float32 unit vectors, widened by half a pixel and {@link F32_SLACK} at the
  * horizon so rounding can only promote a cell on the edge, never demote one.
  */
-function keepPastCap(inside: number[], u: UnitColumns, population: Float32Array, bucket: CullBucket): Uint32Array {
+function keepPastCap(inside: number[], u: UnitColumns, population: Float32Array, bucket: CullBucket, cap: number): Uint32Array {
   const cam = cameraFor(bucketView(bucket), { width: bucket.width, height: bucket.height })
   const [cx, cy, cz] = cam.c
   const [ex, ey, ez] = cam.e
@@ -334,11 +334,11 @@ function keepPastCap(inside: number[], u: UnitColumns, population: Float32Array,
       marginCells.push(i)
     }
   }
-  if (shown.length >= MAX_RENDERED_CELLS) return topKByPopulation(shown, population, MAX_RENDERED_CELLS)
+  if (shown.length >= cap) return topKByPopulation(shown, population, cap)
   // Ranked by position in the margin list (`nearness` is indexed by it), then mapped back.
   const positions = Array.from(marginCells.keys())
-  const kept = topKByPopulation(positions, nearness, MAX_RENDERED_CELLS - shown.length)
-  const out = new Uint32Array(MAX_RENDERED_CELLS)
+  const kept = topKByPopulation(positions, nearness, cap - shown.length)
+  const out = new Uint32Array(cap)
   out.set(shown)
   let o = shown.length
   for (const m of kept) out[o++] = marginCells[m]
@@ -353,11 +353,17 @@ function keepPastCap(inside: number[], u: UnitColumns, population: Float32Array,
  * around it: a cap around a 16:10 canvas is ~3× its area and would spend the 120 k cap
  * off screen. Past the cap, what is kept is a function of the key alone: the key's
  * reference view's on-screen cells, then the margin nearest them ({@link keepPastCap}).
+ *
+ * `cap` is the shipped {@link MAX_RENDERED_CELLS} for every caller but the GPU benchmark
+ * (`src/bench/gpuBench.ts`, loaded only under `?bench=gpu`), which draws 200 k and 300 k
+ * cells to time them. It moves only the past-cap selection: whether a tier is culled at all
+ * still reads the shipped constant, and so does tier selection (`tierBands.ts` `CAP`).
  */
 export function cullForView(
   data: LodData | undefined,
   view: GlobeViewState,
   canvas: Canvas,
+  cap: number = MAX_RENDERED_CELLS,
 ): CullResult {
   if (!data) return { indices: null, key: 'none' }
   if (data.h3.length <= MAX_RENDERED_CELLS) {
@@ -365,8 +371,8 @@ export function cullForView(
   }
   const inside = cullWindowCells(data, view, canvas)
   const indices =
-    inside.length > MAX_RENDERED_CELLS
-      ? keepPastCap(inside, unitVectors(data), data.population, cullBucket(view, canvas))
+    inside.length > cap
+      ? keepPastCap(inside, unitVectors(data), data.population, cullBucket(view, canvas), cap)
       : Uint32Array.from(inside)
   return { indices, key: cullKeyFor(data, view, canvas) }
 }

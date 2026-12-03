@@ -669,6 +669,21 @@ agent flagged the same thing it is listed once with all of them named.
 - [missing] A `*/` inside JSDoc (e.g. "dL*/dt") ends the comment; Node's type stripping
   reports it as a TypeScript syntax error far from the cause.
 
+### 2026-12-03 · tick 32 · GPU benchmark for the owner's machine
+
+- [missing] Vite 8 / rolldown: a lazy chunk that statically imports modules already in
+  the `Globe` chunk makes the bundler split them into a new shared chunk on EVERY load
+  (Globe 949 → 717 kB + a 232 kB `tiles-*.js`), which also moves the eval's Globe-chunk
+  measure. Lazy features reach Globe-chunk code by injection (`src/bench/deps.ts`).
+  check: `npm run bench:gpu -- --chunks-only`; `src/bench/plan.test.ts`.
+- [missing] `__globe` / `__deck` handles are DEV-only, so every headless tool drives the
+  dev server; a production-build harness must run in-page code (the `?bench=gpu` pattern).
+- [stale] `knowledge/verification-limits.md`, "Only a real machine can settle these":
+  frame times at 120 / 200 / 300 k now have a one-command harness (`npm run bench:gpu`);
+  point the row at it once the owner has run it.
+- [missing] `npm run x -- --flag` under PowerShell passes `--` only because npm ≥ ~9's
+  `npm.ps1` re-parses the command line; checked by reading the shim, never run on Windows.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

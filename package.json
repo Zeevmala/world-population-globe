@@ -20,6 +20,7 @@
     "queue": "node scripts/factory/queue.mjs",
     "check:freshness": "node scripts/check_freshness.mjs",
     "eval": "node scripts/eval/eval.mjs",
+    "bench:gpu": "node scripts/bench/gpu_bench.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -68,13 +68,17 @@ export function useGlobeLayers(): Layer[] {
     setActiveLod(shownLod)
   }, [shownLod, setActiveLod])
 
-  const cullKey = cullKeyFor(lodData, viewState, canvas)
+  // The GPU benchmark's fixed cell set (null in every normal load) replaces the cull: the
+  // tier selection above still runs, so `activeLod` and the streams behave as they would.
+  const bench = useGlobeStore((s) => s.benchCells)
+  const cullKey = bench ? `bench:${bench.key}` : cullKeyFor(lodData, viewState, canvas)
   const cull = useMemo(
-    () => cullForView(lodData, viewState, canvas),
+    () => (bench ? { indices: bench.indices, key: cullKey } : cullForView(lodData, viewState, canvas)),
     // cullKey encodes lodData + coarse view + canvas size; recompute only when it changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lodData, cullKey],
+    [lodData, cullKey, bench],
   )
+  const drawData = bench ? bench.data : lodData
 
   // Height is continuous in zoom (not stepped per tier), so tier switches change the
   // mesh resolution without changing column scale — no collapse at a threshold.
@@ -108,10 +112,10 @@ export function useGlobeLayers(): Layer[] {
         visible: landFill || lineOpacity > 0,
       }),
     ]
-    if (lodData) {
+    if (drawData) {
       layers.push(
         buildPopulationLayer(
-          lodData,
+          drawData,
           cull.indices,
           styleKey,
           !isDragging,
@@ -122,5 +126,5 @@ export function useGlobeLayers(): Layer[] {
       )
     }
     return layers
-  }, [lodData, cull, styleKey, isDragging, domainMax, elevationScale, setHover, showSphere, landFill, lineOpacity, bitmapImage, bitmapKind])
+  }, [drawData, cull, styleKey, isDragging, domainMax, elevationScale, setHover, showSphere, landFill, lineOpacity, bitmapImage, bitmapKind])
 }

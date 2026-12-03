@@ -19,6 +19,8 @@ import { stopsAutoRotate } from '../lib/autoRotate'
 import type { InteractionState } from '../lib/autoRotate'
 import { formatHash } from '../lib/urlState'
 import { AMBIENT_INTENSITY, HEADLIGHT_INTENSITY, RIM_INTENSITY, aimLights } from '../lib/lighting'
+import { parseBenchFlag } from '../bench/flag'
+import { BENCH_DEPS } from '../bench/deps'
 
 const GLOBE_VIEW = new GlobeView({ id: 'globe' })
 
@@ -82,6 +84,14 @@ export function Globe() {
   const basemapPainted = useGlobeStore((s) => s.basemapPainted)
   const populationDrawn = layers.some((l) => l.id === 'population')
   const paintedRef = useRef(false)
+
+  // `?bench=gpu` (`npm run bench:gpu`) starts the GPU benchmark: its runner is a chunk of its
+  // own, fetched only under the flag, and borrows the render path through `BENCH_DEPS`
+  // (`bench/deps.ts` says why). Once per page.
+  useEffect(() => {
+    const bench = parseBenchFlag(location.search)
+    if (bench) void import('../bench/gpuBench').then((m) => m.startGpuBenchOnce(bench, BENCH_DEPS))
+  }, [])
 
   // Re-aim the lights on every camera write, synchronously in the store update — before
   // deck.gl draws the frame that view state produces, whichever path wrote it (drag,

@@ -34,6 +34,17 @@ const INITIAL_VIEW: GlobeViewState = {
 
 type Status = 'idle' | 'loading' | 'ready' | 'error'
 
+/**
+ * A fixed cell set drawn instead of the selected tier's cull — set only by the GPU benchmark
+ * (`src/bench/gpuBench.ts`, lazy-loaded under `?bench=gpu`); null in every normal load.
+ */
+export interface BenchCells {
+  data: LodData
+  indices: Uint32Array
+  /** Distinguishes one set from the next in the layer's style key. */
+  key: string
+}
+
 /** A requested camera destination; `id` makes repeat flights to the same place retrigger. */
 export interface FlyTarget extends Flight {
   id: number
@@ -81,6 +92,8 @@ interface GlobeStore {
   basemap: BasemapState
   /** The decoded textures, once loaded; kept so switching back costs no request. */
   basemapImages: Partial<Record<BasemapTextureKind, ImageBitmap>>
+  /** The GPU benchmark's cells ({@link BenchCells}); always null outside `?bench=gpu`. */
+  benchCells: BenchCells | null
 
   setManifest: (m: Manifest) => void
   addData: (d: LodData) => void
@@ -106,6 +119,7 @@ interface GlobeStore {
   basemapPainted: () => void
   basemapLoaded: (texture: BasemapTextureKind, image: ImageBitmap) => void
   basemapFailed: (texture: BasemapTextureKind, message: string) => void
+  setBenchCells: (cells: BenchCells | null) => void
 }
 
 /** Pending switch of `selectionCanvas` back to the real canvas once resizing stops. */
@@ -130,6 +144,7 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   selectionCanvas: { width: window.innerWidth, height: window.innerHeight },
   basemap: INITIAL_BASEMAP,
   basemapImages: {},
+  benchCells: null,
 
   setManifest: (manifest) => set({ manifest }),
   addData: (d) => set((s) => ({ data: { ...s.data, [d.lod]: d } })),
@@ -208,6 +223,7 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
       const basemap = basemapReducer(s.basemap, { type: 'failed', texture, message })
       return basemap === s.basemap ? s : { basemap }
     }),
+  setBenchCells: (benchCells) => set({ benchCells }),
 }))
 
 // Dev-only debug handle (stripped from production builds): lets tooling inspect

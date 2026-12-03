@@ -43,28 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] One-command GPU benchmark for the owner's PC: decided 2026-12-03 ("I'll measure on
-      my PC"). The 120 k cap, the tier-entry hitch and the basemap toggle have never been
-      timed on a real GPU. Build `npm run bench:gpu` (Win11 / PowerShell 7 must work: no
-      bash-isms; headed Chromium via the installed Playwright, or print a URL to open in
-      the owner's own browser if Playwright has no browser): it serves the built app,
-      opens a bench route / query flag that (1) draws synthetic-free REAL r8 cells around
-      Tokyo, Delhi and Lagos at caps of 120 k, 200 k and 300 k (cap overridden only under
-      the bench flag — the shipped cap constant and its tests stay), orbiting for 10 s
-      each; (2) crosses each tier threshold 5 times; (3) toggles the night basemap 3
-      times; and records per phase p50 / p95 / max frame time, long frames > 50 ms, the
-      WebGL renderer string, canvas size and DPR. Output: a table on screen, a JSON file
-      under `evals/gpu/` named by date + renderer, and a paste-ready summary. No personal
-      data in the file beyond the renderer string and screen size. `docs/evals.md` gets a
-      "Run it on your machine" section with the exact commands.
-      Accept: (a) the bench flag is inert in a normal load (test: default cap unchanged,
-      no bench code in the entry chunk — print chunk sizes); (b) runs end to end here on
-      SwiftShader with a `--short` option and writes a schema-valid JSON (Node test on the
-      schema + the summariser's p50/p95 maths); (c) the commands in `docs/evals.md` are
-      the ones that ran; (d) invariants: typed arrays, no per-cell objects in the bench
-      path either.
-      Gate: verify + qa:render.
-
 - [ ] Sharper relief at city zoom: owner 2026-12-03, group "Globe realism". At z ≥ 7 the
       4096 px relief is magnified until Cairo at z8 is a blocky blur with no Nile valley.
       Read `knowledge/` notes on the basemap first. Add a higher-resolution relief level
@@ -2240,3 +2218,43 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       slower than before (second array in `round8`); stale comment `populationLayer.ts:162`;
       `scripts/make_og_image.py` still plain Inferno; `lighting_qa.mjs` not re-run;
       `carto.design` judgment stale; `docs/architecture.md` floor paragraph is history.
+
+- [x] One-command GPU benchmark for the owner's PC: decided 2026-12-03 ("I'll measure on
+      my PC"). The 120 k cap, the tier-entry hitch and the basemap toggle have never been
+      timed on a real GPU. Build `npm run bench:gpu` (Win11 / PowerShell 7 must work: no
+      bash-isms; headed Chromium via the installed Playwright, or print a URL to open in
+      the owner's own browser if Playwright has no browser): it serves the built app,
+      opens a bench route / query flag that (1) draws synthetic-free REAL r8 cells around
+      Tokyo, Delhi and Lagos at caps of 120 k, 200 k and 300 k (cap overridden only under
+      the bench flag — the shipped cap constant and its tests stay), orbiting for 10 s
+      each; (2) crosses each tier threshold 5 times; (3) toggles the night basemap 3
+      times; and records per phase p50 / p95 / max frame time, long frames > 50 ms, the
+      WebGL renderer string, canvas size and DPR. Output: a table on screen, a JSON file
+      under `evals/gpu/` named by date + renderer, and a paste-ready summary. No personal
+      data in the file beyond the renderer string and screen size. `docs/evals.md` gets a
+      "Run it on your machine" section with the exact commands.
+      Accept: (a) the bench flag is inert in a normal load (test: default cap unchanged,
+      no bench code in the entry chunk — print chunk sizes); (b) runs end to end here on
+      SwiftShader with a `--short` option and writes a schema-valid JSON (Node test on the
+      schema + the summariser's p50/p95 maths); (c) the commands in `docs/evals.md` are
+      the ones that ran; (d) invariants: typed arrays, no per-cell objects in the bench
+      path either.
+      Gate: verify + qa:render.
+      DONE 2026-12-03 (tick 32; gate green: verify 67 s + qa:render PASS; checker PASS a–d).
+      `npm run bench:gpu` (`scripts/bench/gpu_bench.mjs`, plain Node, no shell): builds
+      in-process, serves on 127.0.0.1, drives the lazy `src/bench/gpuBench.ts` behind
+      `?bench=gpu` — real r8 cells at 120 / 200 / 300 k around Tokyo, Delhi, Lagos; each
+      tier threshold crossed; night lights toggled — and writes a schema-checked JSON under
+      `evals/gpu/` (renderer string, canvas, DPR, browser family; no host, user or path).
+      The cap is raised only by an explicit `cullForView(…, cap)` argument; the shipped
+      constant, tier selection and their tests are unchanged. Chunks vs HEAD: entry +67 B,
+      Globe +511 B, new lazy `gpuBench` 8.2 kB; runner marker in that chunk only.
+      `--short` ran end to end here twice (maker, checker; ~3 m 50 s, SwiftShader, all 15
+      phases); the committed sample is named and flagged a software smoke run and the eval
+      does not read `evals/gpu/`. `docs/evals.md` "Run it on your machine".
+      NOT VERIFIED: Windows 11 / PowerShell 7 (read, not run — no pwsh here; npm older
+      than ~9 may swallow `--`), the headed Edge / Chrome fallbacks, the full plan, any
+      real GPU number. Left over: record each cells phase's on-screen count beside the
+      submitted count (the fill past the canvas is vertex work only); all caps are timed
+      at the 300 k zoom, not r8's entry zoom; a > 16 MB POST leaves the launcher waiting;
+      `import('../bench/gpuBench')` has no `.catch`.
