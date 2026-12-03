@@ -43,26 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Cap move-triggered whole-tier retries; zoom stops auto-rotate: decided by the owner
-      2026-12-03 ("Once per 60 s"; "Yes, stop it"). Today every cull-bucket change after a
-      spent burst starts a fresh 2-attempt burst with no minimum gap (`wholeTiers.ts`
-      `planWholeTierRequests` / `isMapMove`): a continuous pan across a dead `mid.parquet`
-      costs ~100 attempts in 10 min. Change: a map move may start a fresh burst only when
-      ≥ 60 s have passed since that tier's last burst was spent (constant in
-      `retryPolicy.ts`; the 5-minute rest for a still view is unchanged; tiles untouched).
-      Wheel zoom and the +/- buttons stop auto-rotate exactly as a drag does (find the one
-      place a drag does it; no second mechanism), so `planMoveKey` is non-null after them.
-      A window resize still does not count as a move. Update the eval probe
-      `tiling.whole_tier_retry` with a second figure: attempts in 10 min under a
-      continuous pan.
-      Accept: (a) fake-clock tests: after a spent burst, moves at +1 s … +59 s start
-      nothing; the first move at ≥ 60 s starts one burst; a still view still rests 5 min;
-      (b) a dead tier under a pan that changes the move key every 2 s makes ≤ 24 attempts
-      in 10 min (print it; it was ~100); (c) pure test: wheel zoom and button zoom clear
-      auto-rotate; headless: after one wheel zoom the globe's longitude stops changing;
-      (d) tiles' retry tests unchanged and green.
-      Gate: verify + qa:render.
-
 - [ ] Greyer low end for the colour ramp: decided by the owner 2026-12-03 ("Greyer low
       end"). The floor t0 (no cell darker than the land — ruling 2026-12-01/02, P0)
       squeezed the bottom decade: ΔE76 between 0.1 and 1 people/km² fell 20.4 → 8.2 and
@@ -2205,3 +2185,39 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       per cull bucket with no minimum gap (fake clock: 100 attempts ≈ 3.1 GB in 10 min at
       5 s late failures, vs ~35 under the old policy; one headless drag = 6 requests in
       ~20 s). It is the ruling's literal wording, and worse than before for that case.)*
+
+- [x] Cap move-triggered whole-tier retries; zoom stops auto-rotate: decided by the owner
+      2026-12-03 ("Once per 60 s"; "Yes, stop it"). Today every cull-bucket change after a
+      spent burst starts a fresh 2-attempt burst with no minimum gap (`wholeTiers.ts`
+      `planWholeTierRequests` / `isMapMove`): a continuous pan across a dead `mid.parquet`
+      costs ~100 attempts in 10 min. Change: a map move may start a fresh burst only when
+      ≥ 60 s have passed since that tier's last burst was spent (constant in
+      `retryPolicy.ts`; the 5-minute rest for a still view is unchanged; tiles untouched).
+      Wheel zoom and the +/- buttons stop auto-rotate exactly as a drag does (find the one
+      place a drag does it; no second mechanism), so `planMoveKey` is non-null after them.
+      A window resize still does not count as a move. Update the eval probe
+      `tiling.whole_tier_retry` with a second figure: attempts in 10 min under a
+      continuous pan.
+      Accept: (a) fake-clock tests: after a spent burst, moves at +1 s … +59 s start
+      nothing; the first move at ≥ 60 s starts one burst; a still view still rests 5 min;
+      (b) a dead tier under a pan that changes the move key every 2 s makes ≤ 24 attempts
+      in 10 min (print it; it was ~100); (c) pure test: wheel zoom and button zoom clear
+      auto-rotate; headless: after one wheel zoom the globe's longitude stops changing;
+      (d) tiles' retry tests unchanged and green.
+      Gate: verify + qa:render.
+      DONE 2026-12-03 (tick 30; gate green: verify 74 s + qa:render PASS; checker PASS a–d).
+      `WHOLE_TIER_MOVE_GAP_MS = 60_000` (`retryPolicy.ts`); `spentBursts(…, now, …, gapMs)`
+      grants a move-triggered burst only ≥ 60 s after the last one was spent
+      (`wholeTiers.ts`). Dead tier, key every 2 s, 10 min: 300 → 20 attempts (failures at
+      once), 86 → 17 (5 s late); eval probe prints "20 attempts (bound 22)" and its control
+      (gap 0 → 300) fails. The item's "~100" was one cadence, not a bound. Still view: 5 min
+      rest unchanged. `src/lib/autoRotate.ts`: `stopsAutoRotate` (drag OR zoom — deck's
+      wheel sets `isZooming`, never `isDragging`) used in Globe's one interaction handler;
+      `zoomNudge` turns the spin off for +/- buttons and keys. Headless: after one wheel the
+      longitude holds (six samples equal); at HEAD the wheel zoom was swallowed outright by
+      the rotation rAF. `planMoveKey` no longer takes a canvas (fixed 1280×800 bucket), so
+      a resize is not a move — it WAS one before this tick; the owner was told so, not asked.
+      Left over: the wheel-stops-spin check lives only in a scratch script (fold into
+      `qa:render`); the resize test asserts arity only; DataStatus copy "will retry when
+      you move the map" is optimistic inside the 60 s gap; a move inside the gap is
+      dropped, not remembered.

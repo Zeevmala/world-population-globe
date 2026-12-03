@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { RETRY_COOLDOWN_MS, RETRY_MAX_ATTEMPTS, WHOLE_TIER_COOLDOWN_MS, WHOLE_TIER_MAX_ATTEMPTS, retryDelayMs } from './retryPolicy'
+import { RETRY_COOLDOWN_MS, RETRY_MAX_ATTEMPTS, WHOLE_TIER_COOLDOWN_MS, WHOLE_TIER_MAX_ATTEMPTS, WHOLE_TIER_MOVE_GAP_MS, retryDelayMs } from './retryPolicy'
 import { WholeTierLoader, isMapMove, planWholeTierRequests, spentBursts, wholeTierMessage } from './wholeTiers'
 import type { WholeTierState } from './wholeTiers'
 import type { LodData, LodEntry } from '../types'
@@ -18,7 +18,7 @@ const flush = async () => {
  * A loader over a scripted fetch (`fail(lod, attempt)`), a hand-advanced clock and a fake
  * timer queue: `advance(ms)` moves the clock and fires every timer due by then.
  */
-function harness(fail: (lod: string, attempt: number) => boolean = () => false) {
+function harness(fail: (lod: string, attempt: number) => boolean = () => false, latencyMs = 0) {
   const clock = { t: 1_000_000 }
   const timers = new Map<number, { at: number; cb: () => void }>()
   let nextTimer = 1
@@ -30,6 +30,8 @@ function harness(fail: (lod: string, attempt: number) => boolean = () => false) 
     const n = (attempts.get(e.lod) ?? 0) + 1
     attempts.set(e.lod, n)
     await Promise.resolve()
+    // A late failure (a download that dies part-way): settles `latencyMs` later on the fake clock.
+    if (latencyMs > 0) await new Promise<void>((resolve) => timers.set(nextTimer++, { at: clock.t + latencyMs, cb: resolve }))
     if (fail(e.lod, n)) throw new Error(`fetch failed: ${e.lod}#${n}`)
     return data(e.lod)
   })
@@ -75,17 +77,26 @@ describe('planWholeTierRequests — the request / retry decision', () => {
     expect(planWholeTierRequests(['r5'], none, none, failures, 10 * WHOLE_TIER_COOLDOWN_MS)).toEqual({ request: ['r5'], wakeAt: null })
   })
   it('a fresh burst granted by a map move is due at once, a backoff inside a burst is not', () => {
+    const now = 1000 + WHOLE_TIER_MOVE_GAP_MS
     const failures = new Map([
-      ['r5', { count: 1, lastAt: 1000 }],
+      ['r5', { count: 1, lastAt: now - 1 }],
       ['mid', { count: WHOLE_TIER_MAX_ATTEMPTS, lastAt: 1000 }],
     ])
-    const fresh = spentBursts(['r5', 'mid'], failures)
+    const fresh = spentBursts(['r5', 'mid'], failures, now)
     expect([...fresh]).toEqual(['mid'])
-    expect(planWholeTierRequests(['r5', 'mid'], none, none, failures, 1001, WHOLE_TIER_MAX_ATTEMPTS, WHOLE_TIER_COOLDOWN_MS, fresh)).toEqual({
+    expect(planWholeTierRequests(['r5', 'mid'], none, none, failures, now, WHOLE_TIER_MAX_ATTEMPTS, WHOLE_TIER_COOLDOWN_MS, fresh)).toEqual({
       request: ['mid'],
-      wakeAt: 1000 + retryDelayMs(1),
+      wakeAt: now - 1 + retryDelayMs(1),
     })
-    expect([...spentBursts(['r5'], failures)]).toEqual([])
+    expect([...spentBursts(['r5'], failures, now)]).toEqual([])
+  })
+  it('(a) a map move grants a fresh burst only once the move gap has passed since the burst was spent', () => {
+    const spentAt = 1000
+    const failures = new Map([['mid', { count: WHOLE_TIER_MAX_ATTEMPTS, lastAt: spentAt }]])
+    for (let s = 1; s < 60; s++) expect(spentBursts(['mid'], failures, spentAt + s * 1000).size).toBe(0)
+    expect(spentBursts(['mid'], failures, spentAt + WHOLE_TIER_MOVE_GAP_MS - 1).size).toBe(0)
+    expect([...spentBursts(['mid'], failures, spentAt + WHOLE_TIER_MOVE_GAP_MS)]).toEqual(['mid'])
+    expect(WHOLE_TIER_MOVE_GAP_MS).toBe(60_000)
   })
   it('the whole tiers are gentler than the tiles (whose values are their own)', () => {
     expect(WHOLE_TIER_MAX_ATTEMPTS).toBe(2)
@@ -175,6 +186,44 @@ describe('WholeTierLoader — a failed whole tier', () => {
     expect(h.delivered).toEqual([])
   })
 
+  it('(a) after a spent burst, moves at +1 s … +59 s start nothing; the first move at ≥ 60 s starts one burst', async () => {
+    const h = harness((lod) => lod === 'mid')
+    h.loader.want([MID], 'k0')
+    await flush()
+    await h.advance(retryDelayMs(1))
+    expect(h.attempts.get('mid')).toBe(2)
+    expect(h.states.at(-1)).toEqual(['mid', 'failed'])
+    const spentAt = h.clock.t
+    for (let s = 1; s <= 59; s++) {
+      await h.advance(1000)
+      h.loader.want([MID], `k${s}`)
+      await flush()
+      expect(h.attempts.get('mid')).toBe(2)
+    }
+    // Just short of the gap, still nothing; at it, one burst (first try, then its one retry).
+    await h.advance(999)
+    h.loader.want([MID], 'k59b')
+    await flush()
+    expect(h.attempts.get('mid')).toBe(2)
+    await h.advance(1)
+    expect(h.clock.t - spentAt).toBe(WHOLE_TIER_MOVE_GAP_MS)
+    h.loader.want([MID], 'k60')
+    await flush()
+    expect(h.attempts.get('mid')).toBe(3)
+    expect(h.report).toHaveBeenCalledTimes(2)
+    // Moves inside that burst's backoff do not stack a second burst on it.
+    h.loader.want([MID], 'k61')
+    await flush()
+    expect(h.attempts.get('mid')).toBe(3)
+    await h.advance(retryDelayMs(1))
+    expect(h.attempts.get('mid')).toBe(4)
+    // …and the gap starts over from this burst's end.
+    await h.advance(WHOLE_TIER_MOVE_GAP_MS - 1)
+    h.loader.want([MID], 'k62')
+    await flush()
+    expect(h.attempts.get('mid')).toBe(4)
+  })
+
   it('(a) a map move after a spent burst starts a fresh burst at once while the tier is still wanted', async () => {
     const h = harness((lod) => lod === 'mid')
     h.loader.want([R5, MID], 'k1')
@@ -186,9 +235,10 @@ describe('WholeTierLoader — a failed whole tier', () => {
     await h.advance(retryDelayMs(1))
     expect(h.attempts.get('mid')).toBe(2)
     expect(h.states.at(-1)).toEqual(['mid', 'failed'])
-    await h.advance(60_000)
+    await h.advance(WHOLE_TIER_MOVE_GAP_MS)
     expect(h.attempts.get('mid')).toBe(2)
-    // The user moves the map (a new plan key) and the view still wants mid: at once.
+    // The user moves the map (a new plan key) the move gap after the burst was spent, and
+    // the view still wants mid: at once.
     h.loader.want([R5, MID], 'k3')
     await flush()
     expect(h.attempts.get('mid')).toBe(3)
@@ -210,10 +260,33 @@ describe('WholeTierLoader — a failed whole tier', () => {
     await flush()
     expect(h.attempts.get('mid')).toBe(2)
     expect(h.timers.size).toBe(0)
-    // Back in the band before the rest ends: that is another move, and it wants mid → a burst.
+    // Back in the band past the move gap, before the rest ends: another move, and it wants mid → a burst.
+    await h.advance(WHOLE_TIER_MOVE_GAP_MS)
+    expect(h.attempts.get('mid')).toBe(2)
     h.loader.want([R5, MID], 'k1')
     await flush()
     expect(h.attempts.get('mid')).toBe(3)
+  })
+
+  it('(b) a dead tier under a continuous pan (a new move key every 2 s): at most 24 attempts in 10 min', async () => {
+    // Failures at once (an unreachable host) and 5 s late (a download that dies part-way).
+    const runs = []
+    for (const latencyMs of [0, 5000]) {
+      const h = harness((lod) => lod === 'mid', latencyMs)
+      for (let i = 0; i < (10 * 60_000) / 2000; i++) {
+        h.loader.want([MID], `pan${i}`)
+        await h.advance(2000)
+      }
+      h.loader.stop()
+      const attempts = h.attempts.get('mid') ?? 0
+      console.log(`dead whole tier, pan (key every 2 s, failures ${latencyMs / 1000} s late): ${attempts} attempts in 10 min (${h.report.mock.calls.length} bursts)`)
+      runs.push({ attempts, bursts: h.report.mock.calls.length, delivered: h.delivered })
+    }
+    for (const r of runs) {
+      expect(r.attempts).toBeLessThanOrEqual(24)
+      expect(r.attempts).toBeLessThanOrEqual(r.bursts * WHOLE_TIER_MAX_ATTEMPTS)
+      expect(r.delivered).toEqual([])
+    }
   })
 
   it('(a) auto-rotate alone never starts a fresh burst — not while turning, not when it stops', async () => {
@@ -223,7 +296,7 @@ describe('WholeTierLoader — a failed whole tier', () => {
     await h.advance(retryDelayMs(1))
     expect(h.attempts.get('mid')).toBe(2) // spent
     // Auto-rotate on: the hook hands no key, however far the globe turns.
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < WHOLE_TIER_MOVE_GAP_MS / 1000 + 10; i++) {
       h.loader.want([MID], null)
       await h.advance(1000)
     }
@@ -316,6 +389,7 @@ describe('WholeTierLoader — (d) nothing outlives the hook', () => {
     await flush()
     await h.advance(retryDelayMs(1))
     expect(h.timers.size).toBe(1) // the rest
+    await h.advance(WHOLE_TIER_MOVE_GAP_MS)
     h.loader.want([MID], 'k2')
     await flush()
     expect(h.attempts.get('mid')).toBe(3)

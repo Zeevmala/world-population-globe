@@ -30,10 +30,20 @@ export const WHOLE_TIER_MAX_ATTEMPTS = 2
 
 /**
  * A whole tier's rest after a spent burst: 5 minutes, unless the user moves the map first
- * (`wholeTiers.ts` starts a fresh burst at once then). A dead tier with a still view costs
- * one burst per ~5 min instead of the tiles' one per ~36 s.
+ * once {@link WHOLE_TIER_MOVE_GAP_MS} has passed (`wholeTiers.ts` starts a fresh burst at
+ * that move). A dead tier with a still view costs one burst per ~5 min instead of the
+ * tiles' one per ~36 s.
  */
 export const WHOLE_TIER_COOLDOWN_MS = 5 * 60_000
+
+/**
+ * How long after a whole tier's burst is spent (its last failure) a map move may start a
+ * fresh one: 60 s (owner's ruling 2026-12-03, "Once per 60 s"). A move sooner starts
+ * nothing — the tier keeps resting toward {@link WHOLE_TIER_COOLDOWN_MS}. Without it every
+ * re-cull bucket a continuous pan crossed started a burst: ~100–300 attempts of a dead
+ * 31 MB file in 10 min.
+ */
+export const WHOLE_TIER_MOVE_GAP_MS = 60_000
 
 /** Failure record of one fetched thing; deleted when it loads. */
 export interface RetryFailure {

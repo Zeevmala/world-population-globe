@@ -270,6 +270,16 @@ describe('whole-tier retry probe', () => {
     const old = await wholeTierRetryProbe(TilesPolicy)
     expect(old.ok).toBe(false)
     expect(old.detail).toMatch(/→ 51 attempts in 10 min/)
+    // The app's loader with no move gap (every key change after a spent burst starts one): no.
+    class NoMoveGap extends WholeTierLoader {
+      constructor(load, deliver, opts) {
+        super(load, deliver, { ...opts, moveGapMs: 0 })
+      }
+    }
+    const gapless = await wholeTierRetryProbe(NoMoveGap)
+    expect(gapless.ok).toBe(false)
+    expect(gapless.detail).toMatch(/continuous pan .*→ 300 attempts in 10 min/)
+    expect((await wholeTierRetryProbe()).detail).toMatch(/continuous pan .*→ 20 attempts in 10 min/)
     expect((await wholeTierRetryProbe(NeverRetries)).ok).toBe(false)
     expect((await wholeTierRetryProbe(TightLoop)).ok).toBe(false)
   })

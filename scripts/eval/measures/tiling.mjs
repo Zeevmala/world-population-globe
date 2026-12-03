@@ -22,9 +22,12 @@ const srcModule = (rel) => import(pathToFileURL(path.join(ROOT, rel)).href)
  *     again at it, and must load — with one error reported;
  *  2. mid is dead for ten minutes of wanting it with a still view (one view key): attempts
  *     stay within one burst per cool-down (plus the first), one error per burst, and nothing
- *     is delivered — the detail prints the attempt count (the tiles' policy cost 51).
- * Deterministic (no real time). The backoff and the whole tiers' burst and cool-down
- * (`WHOLE_TIER_*`) come from `src/data/retryPolicy.ts`; nothing here copies them.
+ *     is delivered — the detail prints the attempt count (the tiles' policy cost 51);
+ *  3. mid is dead for ten minutes of a continuous pan (a new view key every 2 s, failures
+ *     at once): attempts stay within one burst per move gap (plus the first) — the detail
+ *     prints the count (a burst per key change, before the gap, cost 300).
+ * Deterministic (no real time). The backoff and the whole tiers' burst, cool-down and move
+ * gap (`WHOLE_TIER_*`) come from `src/data/retryPolicy.ts`; nothing here copies them.
  */
 export async function wholeTierRetryProbe(Loader) {
   const policy = await srcModule('src/data/retryPolicy.ts')
@@ -97,12 +100,24 @@ export async function wholeTierRetryProbe(Loader) {
   const bursts = Math.ceil(b.attempts / policy.WHOLE_TIER_MAX_ATTEMPTS)
   const bounded = b.attempts > 0 && b.attempts <= bound && b.errors === bursts && b.delivered.length === 0
 
+  const PAN_STEP = 2000
+  const pan = run(() => true)
+  for (let i = 0; i < WINDOW / PAN_STEP; i++) {
+    pan.loader.want([MID], `pan${i}`)
+    await pan.advance(PAN_STEP)
+  }
+  pan.loader.stop?.()
+  const p = pan.stats()
+  const panBound = (1 + Math.floor(WINDOW / policy.WHOLE_TIER_MOVE_GAP_MS)) * policy.WHOLE_TIER_MAX_ATTEMPTS
+  const panBounded = p.attempts > 0 && p.attempts <= panBound && p.delivered.length === 0
+
   return {
-    ok: healed && bounded,
+    ok: healed && bounded && panBounded,
     detail:
       `fail once → ${early === 1 ? 'not re-requested before' : `${early} attempts before`} the ${backoff} ms backoff, ` +
       `${a.attempts} attempts by its end, ${a.delivered.includes('mid') ? 'loaded' : 'not loaded'}, ${a.errors} error(s); ` +
-      `dead for ${WINDOW / 60_000} min with a still view → ${b.attempts} attempts in 10 min (bound ${bound}), ${b.errors} error(s) for ${bursts} burst(s)`,
+      `dead for ${WINDOW / 60_000} min with a still view → ${b.attempts} attempts in 10 min (bound ${bound}), ${b.errors} error(s) for ${bursts} burst(s); ` +
+      `dead under a continuous pan (a new view key every ${PAN_STEP / 1000} s) → ${p.attempts} attempts in 10 min (bound ${panBound}), ${p.errors} error(s)`,
   }
 }
 

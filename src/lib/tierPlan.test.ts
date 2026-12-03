@@ -202,7 +202,7 @@ describe('arrivalZoom', () => {
 
 describe('planMoveKey — "the user moved the map", for a whole tier\'s retry', () => {
   it('holds across a drag of a few pixels, changes once the view moves a real share of the screen, and in zoom', () => {
-    const at = (view: GlobeViewState) => planMoveKey(view, null, C1280, false)
+    const at = (view: GlobeViewState) => planMoveKey(view, null, false)
     const base = at(v(10, 20, 5))
     expect(base).not.toBeNull()
     // One CSS px at zoom 5 is 360 / (512 · 2^5) ° of longitude: a few px stay in the bucket.
@@ -211,13 +211,18 @@ describe('planMoveKey — "the user moved the map", for a whole tier\'s retry', 
     expect(at(v(10 + 300 * px, 20, 5))).not.toBe(base)
     expect(at(v(10, 20, 5.5))).not.toBe(base)
   })
+  it('a window resize is not a move: the key takes no canvas, so only the view changes it', () => {
+    // It used to read selection's canvas: a settled resize 1280×800 → 1312×800 turned
+    // "1280x800:7:3:5.00" into "1312x800:7:3:5.00" — a map move to the whole-tier loader.
+    expect(planMoveKey.length).toBe(3)
+  })
   it('is null under auto-rotate, wherever the globe has turned', () => {
-    expect(planMoveKey(v(10, 20, 5), null, C1280, true)).toBeNull()
-    expect(planMoveKey(v(170, 20, 5), null, C1280, true)).toBeNull()
+    expect(planMoveKey(v(10, 20, 5), null, true)).toBeNull()
+    expect(planMoveKey(v(170, 20, 5), null, true)).toBeNull()
   })
   it('a flight under way is keyed by where it lands (planView), not each tween frame', () => {
     const flight = { longitude: 139.7, latitude: 35.7, zoom: 9 } as Flight
-    expect(planMoveKey(v(0, 0, 1), flight, C1280, false)).toBe(planMoveKey(v(50, 10, 3), flight, C1280, false))
-    expect(planMoveKey(v(0, 0, 1), flight, C1280, false)).toBe(planMoveKey(v(139.7, 35.7, 9), null, C1280, false))
+    expect(planMoveKey(v(0, 0, 1), flight, false)).toBe(planMoveKey(v(50, 10, 3), flight, false))
+    expect(planMoveKey(v(0, 0, 1), flight, false)).toBe(planMoveKey(v(139.7, 35.7, 9), null, false))
   })
 })

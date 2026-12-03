@@ -5,8 +5,8 @@ import { MAX_ZOOM, MIN_ZOOM, wrapLng } from '../lib/camera'
 import { HERO_CENTER, heroZoom } from '../lib/hero'
 import { wantedIndex } from '../lib/tierBands'
 import { arrivalZoom } from '../lib/tierPlan'
-import { NUDGE_MS } from '../lib/flight'
 import type { Flight } from '../lib/flight'
+import { zoomNudge } from '../lib/autoRotate'
 import { INITIAL_BASEMAP, basemapReducer } from '../lib/basemap'
 import type { BasemapState, BasemapTextureKind } from '../lib/basemap'
 import { SETTLE_MS, resizingCanvas } from '../lib/selectionCanvas'
@@ -40,9 +40,6 @@ export interface FlyTarget extends Flight {
   /** Tween length; short for a zoom nudge, long for a cross-globe flight. */
   durationMs?: number
 }
-
-/** Tween length for a zoom-button / keyboard nudge (`lib/flight.ts`). */
-const ZOOM_TWEEN_MS = NUDGE_MS
 
 interface GlobeStore {
   manifest: Manifest | null
@@ -177,22 +174,8 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   // fly tween rather than snapping the camera: an instant zoom jump reads as a glitch
   // and skips every LOD band in one frame, forcing a data load and a full re-cull on
   // the same tick. Repeat clicks accumulate, because each reads the live (mid-tween) zoom.
-  zoomBy: (delta) =>
-    set((s) => {
-      const { zoom, minZoom = MIN_ZOOM, maxZoom = MAX_ZOOM } = s.viewState
-      const next = Math.min(maxZoom, Math.max(minZoom, zoom + delta))
-      if (next === zoom) return s
-      return {
-        flyTarget: {
-          longitude: s.viewState.longitude,
-          latitude: s.viewState.latitude,
-          zoom: next,
-          zoomOnly: true,
-          id: Date.now(),
-          durationMs: ZOOM_TWEEN_MS,
-        },
-      }
-    }),
+  // Stops auto-rotate, as a drag or a wheel zoom does (`lib/autoRotate.ts` `zoomNudge`).
+  zoomBy: (delta) => set((s) => zoomNudge(s.viewState, delta, Date.now()) ?? s),
   // Request an animated flight (run by `Globe`); stops auto-rotation. Defaults to a
   // city-scale zoom inside the finest tier's band at the destination, on this canvas
   // (`arrivalZoom`), unless the current view is already deeper.

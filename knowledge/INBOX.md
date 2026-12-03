@@ -629,6 +629,27 @@ agent flagged the same thing it is listed once with all of them named.
   Not asked, so not ruled: whether a window resize counts as a map move (left as it is:
   it does not).
 
+### 2026-12-03 · tick 30 · Move-triggered retry gap; zoom stops auto-rotate
+
+- [wrong] The owner entry above says of a window resize "(left as it is: it does not)
+  [count as a map move]". At that commit it DID count: `planMoveKey` went through
+  `bucketKey`, which starts with `${width}x${height}`. Tick 30 made the move key
+  canvas-free (fixed 1280×800 bucket in `tierPlan.ts`), so it no longer counts. The owner
+  was told in session; not ruled. check: `src/lib/tierPlan.test.ts`.
+- [wrong] "~100 attempts in 10 min under a continuous pan" (tick 29, Backlog): the cost
+  depends on key cadence and failure latency — 300 with a key every 2 s and instant
+  failures, 86 at 5 s late. Quote both. check: `scripts/eval/core.test.mjs` (`NoMoveGap`).
+- [missing] deck.gl controller interaction flags: wheel → `isZooming` (+ `isPanning`),
+  drag → `isDragging`, pinch → `isDragging + isZooming`, inertia → `isPanning` alone
+  (`@deck.gl/core` `controller.js` `_onWheel`, `_onPinchStart`, `_onPanEnd`).
+  check: `src/lib/autoRotate.test.ts`.
+- [missing] GlobeView quirk: the auto-rotate rAF writes controlled `viewState` every
+  frame and so overrides a controller transition — a wheel zoom on a spinning globe did
+  not change the zoom at all (1.657 → 1.657) until the spin was stopped on `isZooming`.
+- [missing] A +/- button flight raises no controller interaction state, so it stops the
+  spin in the store (`zoomNudge`), as `flyTo` does; gestures all go through Globe's one
+  `onInteractionStateChange`.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

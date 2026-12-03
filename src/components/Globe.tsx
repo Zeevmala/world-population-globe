@@ -15,6 +15,8 @@ import { useTileStreaming } from '../data/useTileStreaming'
 import { useBasemapTexture } from '../data/useBasemapTexture'
 import { useReducedMotion } from '../lib/useReducedMotion'
 import { FLIGHT_MS, flightTween } from '../lib/flight'
+import { stopsAutoRotate } from '../lib/autoRotate'
+import type { InteractionState } from '../lib/autoRotate'
 import { formatHash } from '../lib/urlState'
 import { AMBIENT_INTENSITY, HEADLIGHT_INTENSITY, RIM_INTENSITY, aimLights } from '../lib/lighting'
 
@@ -215,10 +217,10 @@ export function Globe() {
         paintedRef.current = true
         whenIdle(basemapPainted)
       }}
-      onInteractionStateChange={(s: { isDragging?: boolean }) => {
-        const dragging = !!s.isDragging
-        setDragging(dragging)
-        if (dragging && autoRotate) setAutoRotate(false)
+      onInteractionStateChange={(s: InteractionState) => {
+        setDragging(!!s.isDragging)
+        // A drag or a wheel / pinch zoom stops the idle spin (`lib/autoRotate.ts`).
+        if (autoRotate && stopsAutoRotate(s)) setAutoRotate(false)
       }}
       effects={[LIGHTING]}
       layers={layers}

@@ -1,4 +1,4 @@
-import { WHOLE_TIER_COOLDOWN_MS, WHOLE_TIER_MAX_ATTEMPTS, bookFailure, retryDueAt } from './retryPolicy'
+import { WHOLE_TIER_COOLDOWN_MS, WHOLE_TIER_MAX_ATTEMPTS, WHOLE_TIER_MOVE_GAP_MS, bookFailure, retryDueAt } from './retryPolicy'
 import type { RetryFailure } from './retryPolicy'
 import type { LodData, LodEntry } from '../types'
 
@@ -11,11 +11,14 @@ import type { LodData, LodEntry } from '../types'
  * `retryPolicy.ts` (shared with `tileStream.ts`) with the whole tiers' own values — a burst
  * of {@link WHOLE_TIER_MAX_ATTEMPTS} attempts (the first try and one retry after the 2 s
  * backoff), then a rest of {@link WHOLE_TIER_COOLDOWN_MS} (5 min) after the burst's last
- * failure — OR an earlier fresh burst as soon as the user moves the map after the burst is
- * spent, if the view moved to still wants the tier. "Moved" is a change of the view key the
+ * failure — OR an earlier fresh burst when the user moves the map {@link WHOLE_TIER_MOVE_GAP_MS}
+ * (60 s) or more after the burst was spent, if the view moved to still wants the tier (a
+ * move sooner starts nothing: a continuous pan costs one burst a minute at most, not one
+ * per re-cull bucket — owner's ruling 2026-12-03). "Moved" is a change of the view key the
  * hook hands to {@link WholeTierLoader.want} (`tierPlan.ts` `planMoveKey`: the re-cull
  * bucket of the planned view, so a drag counts once per bucket, not per pixel), judged by
- * {@link isMapMove}; auto-rotate hands no key, so rotation alone never starts a burst.
+ * {@link isMapMove}; auto-rotate hands no key, so rotation alone never starts a burst (a
+ * drag, a wheel zoom or a zoom button stops auto-rotate — `lib/autoRotate.ts`).
  * Unlike a tile, a whole tier always waits out its backoff within a burst — an attempt
  * re-downloads the whole file (never range reads: CLAUDE.md), 31 MB for mid, so a view
  * crossing its band boundary back and forth must not turn into back-to-back downloads. A
@@ -86,19 +89,23 @@ export function isMapMove(prev: string | null, next: string | null): boolean {
 }
 
 /**
- * The wanted tiers whose burst is spent (resting): the ones a map move grants a fresh
- * burst at once. A tier the view no longer wants gets none — it is not asked for again
- * until a view wants it and its rest ends, or the map moves again while it is wanted.
+ * The wanted tiers whose burst is spent (resting) and was spent `gapMs` or more before
+ * `now`: the ones a map move at `now` grants a fresh burst at once. A tier spent more
+ * recently gets none (a move at +59 s starts nothing), nor does a tier the view no longer
+ * wants — it is not asked for again until a view wants it and its rest ends, or the map
+ * moves again while it is wanted and the gap has passed.
  */
 export function spentBursts(
   wanted: readonly string[],
   failures: ReadonlyMap<string, RetryFailure>,
+  now: number,
   maxAttempts: number = WHOLE_TIER_MAX_ATTEMPTS,
+  gapMs: number = WHOLE_TIER_MOVE_GAP_MS,
 ): Set<string> {
   const out = new Set<string>()
   for (const lod of wanted) {
     const f = failures.get(lod)
-    if (f && f.count >= maxAttempts) out.add(lod)
+    if (f && f.count >= maxAttempts && now - f.lastAt >= gapMs) out.add(lod)
   }
   return out
 }
@@ -118,6 +125,8 @@ export function wholeTierMessage(
 export interface WholeTierLoaderOptions {
   maxAttempts?: number
   cooldownMs?: number
+  /** Least time between a spent burst and a move-triggered fresh one ({@link WHOLE_TIER_MOVE_GAP_MS}). */
+  moveGapMs?: number
   /** Clock (ms); injectable so Node tests need no real waiting. */
   now?: () => number
   setTimer?: (cb: () => void, ms: number) => unknown
@@ -147,6 +156,7 @@ export class WholeTierLoader {
   private readonly deliver: (d: LodData) => void
   private readonly maxAttempts: number
   private readonly cooldownMs: number
+  private readonly moveGapMs: number
   private readonly now: () => number
   private readonly setTimer: (cb: () => void, ms: number) => unknown
   private readonly clearTimer: (id: unknown) => void
@@ -162,6 +172,7 @@ export class WholeTierLoader {
     this.deliver = deliver
     this.maxAttempts = opts.maxAttempts ?? WHOLE_TIER_MAX_ATTEMPTS
     this.cooldownMs = opts.cooldownMs ?? WHOLE_TIER_COOLDOWN_MS
+    this.moveGapMs = opts.moveGapMs ?? WHOLE_TIER_MOVE_GAP_MS
     this.now = opts.now ?? Date.now
     this.setTimer = opts.setTimer ?? ((cb, ms) => setTimeout(cb, ms))
     this.clearTimer = opts.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>))
@@ -172,14 +183,14 @@ export class WholeTierLoader {
   /**
    * The plan (`wholeTiersFor`, coarsest first) and the key of the view it is for
    * (`planMoveKey`; null under auto-rotate or when unknown): request what is due — and,
-   * when the key change is a map move ({@link isMapMove}), every wanted tier resting after
-   * a spent burst — and arm the timer for the rest.
+   * when the key change is a map move ({@link isMapMove}), every wanted tier whose burst
+   * was spent at least the move gap ago ({@link spentBursts}) — and arm the timer for the rest.
    */
   want(entries: readonly LodEntry[], viewKey: string | null = null): void {
     const moved = isMapMove(this.viewKey, viewKey)
     this.viewKey = viewKey
     this.wanted = entries
-    this.pump(moved ? spentBursts(entries.map((e) => e.lod), this.failures, this.maxAttempts) : NONE)
+    this.pump(moved ? spentBursts(entries.map((e) => e.lod), this.failures, this.now(), this.maxAttempts, this.moveGapMs) : NONE)
   }
 
   /** Resume after {@link stop} (a StrictMode re-mount): re-plan with the last plan. */

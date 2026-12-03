@@ -36,19 +36,24 @@ export function planView(view: GlobeViewState, flight: Flight | null | undefined
 }
 
 /**
+ * The fixed canvas {@link planMoveKey} buckets on, so the key is a function of the view
+ * alone: a window resize changes the cull bucket's key (its size is in it, and its step
+ * scales with it), and a resize is not the user moving the map.
+ */
+const MOVE_KEY_CANVAS: Canvas = { width: 1280, height: 800 }
+
+/**
  * The key of the view the loader plans for, as a whole tier's retry reads "the user moved
  * the map" (`wholeTiers.ts` `isMapMove`): the re-cull bucket (`footprint.ts` `cullBucket` —
- * position in steps of a sixth of the screen, zoom in eighths, the canvas in 16 px) of
- * {@link planView}, so a drag changes it once per real share of the screen, not per pixel.
- * Null while auto-rotate turns the globe: rotation is not the user moving the map.
+ * position in steps of a sixth of the screen, zoom in eighths) of {@link planView}, on a
+ * fixed reference canvas ({@link MOVE_KEY_CANVAS}: ~130 px steps there, the same angle on
+ * any screen), so a drag changes it once per real share of the screen, not per pixel, and
+ * a window resize does not change it at all. Null while auto-rotate turns the globe:
+ * rotation is not the user moving the map (a drag, a wheel zoom or a zoom button stops it —
+ * `autoRotate.ts`).
  */
-export function planMoveKey(
-  view: GlobeViewState,
-  flight: Flight | null | undefined,
-  canvas: Canvas,
-  autoRotate: boolean,
-): string | null {
-  return autoRotate ? null : bucketKey(cullBucket(planView(view, flight), canvas))
+export function planMoveKey(view: GlobeViewState, flight: Flight | null | undefined, autoRotate: boolean): string | null {
+  return autoRotate ? null : bucketKey(cullBucket(planView(view, flight), MOVE_KEY_CANVAS))
 }
 
 /**

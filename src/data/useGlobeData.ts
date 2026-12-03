@@ -31,8 +31,8 @@ export function useGlobeData(): void {
       .join(','),
   )
   // The planned view's key, for "the user moved the map" (`planMoveKey`): changes once per
-  // re-cull bucket, not per frame; null under auto-rotate.
-  const moveKey = useGlobeStore((s) => planMoveKey(s.viewState, s.flyTarget, s.selectionCanvas, s.autoRotate))
+  // re-cull bucket, not per frame, and not on a window resize; null under auto-rotate.
+  const moveKey = useGlobeStore((s) => planMoveKey(s.viewState, s.flyTarget, s.autoRotate))
   const loader = useRef<WholeTierLoader | null>(null)
   // Selection's canvas (`selectionCanvas.ts`): changes when a resize settles, not per frame.
   const canvas = useGlobeStore((s) => s.selectionCanvas)
