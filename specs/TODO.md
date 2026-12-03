@@ -43,7 +43,202 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-(empty)
+- [ ] Cap move-triggered whole-tier retries; zoom stops auto-rotate: decided by the owner
+      2026-12-03 ("Once per 60 s"; "Yes, stop it"). Today every cull-bucket change after a
+      spent burst starts a fresh 2-attempt burst with no minimum gap (`wholeTiers.ts`
+      `planWholeTierRequests` / `isMapMove`): a continuous pan across a dead `mid.parquet`
+      costs ~100 attempts in 10 min. Change: a map move may start a fresh burst only when
+      ≥ 60 s have passed since that tier's last burst was spent (constant in
+      `retryPolicy.ts`; the 5-minute rest for a still view is unchanged; tiles untouched).
+      Wheel zoom and the +/- buttons stop auto-rotate exactly as a drag does (find the one
+      place a drag does it; no second mechanism), so `planMoveKey` is non-null after them.
+      A window resize still does not count as a move. Update the eval probe
+      `tiling.whole_tier_retry` with a second figure: attempts in 10 min under a
+      continuous pan.
+      Accept: (a) fake-clock tests: after a spent burst, moves at +1 s … +59 s start
+      nothing; the first move at ≥ 60 s starts one burst; a still view still rests 5 min;
+      (b) a dead tier under a pan that changes the move key every 2 s makes ≤ 24 attempts
+      in 10 min (print it; it was ~100); (c) pure test: wheel zoom and button zoom clear
+      auto-rotate; headless: after one wheel zoom the globe's longitude stops changing;
+      (d) tiles' retry tests unchanged and green.
+      Gate: verify + qa:render.
+
+- [ ] Greyer low end for the colour ramp: decided by the owner 2026-12-03 ("Greyer low
+      end"). The floor t0 (no cell darker than the land — ruling 2026-12-01/02, P0)
+      squeezed the bottom decade: ΔE76 between 0.1 and 1 people/km² fell 20.4 → 8.2 and
+      sparse land reads as one flat purple field. Change `densityColor`
+      (`src/lib/colorRamp.ts`) so the low end starts from a lighter, less saturated tone
+      and blends into Inferno, with the legend drawn from the same function. Constraints:
+      luminance monotonic non-decreasing over [0,1]; every colour's luminance ≥ the
+      relief ceiling the floor derives from (never darker than the land); the top half of
+      the ramp unchanged (ΔE76 < 1 against today for t ≥ 0.5); still a single-hue-order
+      sequential ramp, no rainbow; CLAUDE.md's encoding invariant sentence and
+      `docs/architecture.md` updated to say exactly what the ramp is now.
+      Accept: (a) Node tests for each constraint above; (b) ΔE76 from 0.1 to 1 people/km²
+      ≥ 15 and from 1 to 10 ≥ 15 (print before/after; 8.2 today); (c) the eval's carto
+      measures do not regress (`npm run eval -- --only=carto`); (d) LOOK: before/after
+      captures of the Sahara / Sahel, Siberia and the Ganges plain at overview and r6,
+      saved under `scripts/qa/out/` and named in the Done note for the owner.
+      Gate: verify + qa:render.
+
+- [ ] One-command GPU benchmark for the owner's PC: decided 2026-12-03 ("I'll measure on
+      my PC"). The 120 k cap, the tier-entry hitch and the basemap toggle have never been
+      timed on a real GPU. Build `npm run bench:gpu` (Win11 / PowerShell 7 must work: no
+      bash-isms; headed Chromium via the installed Playwright, or print a URL to open in
+      the owner's own browser if Playwright has no browser): it serves the built app,
+      opens a bench route / query flag that (1) draws synthetic-free REAL r8 cells around
+      Tokyo, Delhi and Lagos at caps of 120 k, 200 k and 300 k (cap overridden only under
+      the bench flag — the shipped cap constant and its tests stay), orbiting for 10 s
+      each; (2) crosses each tier threshold 5 times; (3) toggles the night basemap 3
+      times; and records per phase p50 / p95 / max frame time, long frames > 50 ms, the
+      WebGL renderer string, canvas size and DPR. Output: a table on screen, a JSON file
+      under `evals/gpu/` named by date + renderer, and a paste-ready summary. No personal
+      data in the file beyond the renderer string and screen size. `docs/evals.md` gets a
+      "Run it on your machine" section with the exact commands.
+      Accept: (a) the bench flag is inert in a normal load (test: default cap unchanged,
+      no bench code in the entry chunk — print chunk sizes); (b) runs end to end here on
+      SwiftShader with a `--short` option and writes a schema-valid JSON (Node test on the
+      schema + the summariser's p50/p95 maths); (c) the commands in `docs/evals.md` are
+      the ones that ran; (d) invariants: typed arrays, no per-cell objects in the bench
+      path either.
+      Gate: verify + qa:render.
+
+- [ ] Sharper relief at city zoom: owner 2026-12-03, group "Globe realism". At z ≥ 7 the
+      4096 px relief is magnified until Cairo at z8 is a blocky blur with no Nile valley.
+      Read `knowledge/` notes on the basemap first. Add a higher-resolution relief level
+      produced by `scripts/texture/encode_relief.py` (same source, same hillshade recipe,
+      `--check` max luminance 0.050 unchanged — the colour floor derives from it), fetched
+      only when the view needs it (z ≥ ~6.5), after the overview has painted, never
+      blocking; a failed fetch keeps the current relief. Choose the form by measurement
+      and say why: one 8192 px (or 16384) image vs. a small tile pyramid fetched per view
+      — every committed file < 100 MB, total added bytes stated, a phone must not decode
+      a texture beyond its `MAX_TEXTURE_SIZE` (fall back to the current one). Also raise
+      relief contrast on flat land only if `--check` still holds.
+      Accept: (a) encoder `--check` green on every relief file; files are encoder output,
+      not hand-edited; (b) tests on the pure decision (which level for zoom / device
+      limit / failure); (c) headless: no hi-res request before the overview paints nor at
+      z < 6; exactly the expected requests at z 8; a blocked request leaves the 4096
+      relief and no console error; (d) `qa:basemap` georeference check passes on the new
+      level; (e) LOOK: Cairo z8, Kathmandu z8, Denver z8 before/after captures named in
+      the Done note; (f) delivery eval: first-paint bytes unchanged.
+      Gate: verify + qa:render.
+
+- [ ] Limb shading on the sphere: owner 2026-12-03, group "Globe realism". The globe is
+      lit flat edge to edge, so it reads as a disc with a glow. Darken the basemap (not
+      the columns' top colours — tops must still equal the legend, tick "matte lighting")
+      smoothly toward the limb, view-attached, continuous in zoom and fading out by the
+      zoom where the limb leaves the screen. No pixel of land gets brighter than today
+      (the relief ceiling and the colour floor's premise hold a fortiori; say how a
+      darker limb interacts with "no cell darker than the land" — cells are judged against
+      the land's ceiling, unchanged).
+      Accept: (a) pure function for the shading factor with tests: 1 at the disc centre,
+      monotonic to the limb, ≥ a stated minimum, 1 everywhere above the fade-out zoom;
+      (b) the lighting QA's column-top = legend check still passes; (c) headless capture:
+      mean luminance of land in the outer 10 % of the disc is 25–50 % below the centre's
+      at hero zoom (print it); (d) LOOK at hero 1280×800 and 390×844, and at z 6.
+      Gate: verify + qa:render.
+
+- [ ] Warm the next tier in idle time: owner 2026-12-03, group "Smoother tier changes".
+      Tier entry is ~230 ms of JS in one frame (unit vectors + boundary cache for up to
+      36 k cells, r5 → mid). When the view is within a stated zoom margin of the next
+      finer tier's threshold and that tier's data is already decoded, build its
+      cull-window geometry inputs in idle slices (`requestIdleCallback` with a timeout
+      fallback; ≤ 8 ms per slice; cancelled when the view leaves the margin or moves to
+      another window), so the swap frame only uploads. No extra network request is made
+      for warming. Memory bound stated and tested (warm at most one tier/window).
+      Accept: (a) pure planner tests: what to warm for a view, cancel rules, the slice
+      budget; (b) headless on this sandbox: the JS long task at mid entry and at r7 entry
+      drops by ≥ 60 % against the same run without warming (print both; SwiftShader
+      timings are noisy — 5 runs, medians); (c) no change in the cells drawn (same cell
+      set and colours with and without warming — a test on the outputs); (d) the eval's
+      `render` category does not regress.
+      Gate: verify + qa:render.
+
+- [ ] A coarse whole tier at take-off: owner 2026-12-03, group "Smoother tier changes". A
+      search flight requests only its destination's tiles (ruling 2026-12-02 stands:
+      keep the fast landing); when those are late the landing draws 45 km overview cells
+      at zoom 9. At take-off also request the coarsest whole tier that covers the
+      destination better than the overview (r5, a few MB — state the bytes), once, at low
+      priority behind the destination's tiles, so a late landing shows ≈ 17 km cells
+      instead. Never more than that one extra request per flight; none if r5 is loaded.
+      Accept: (a) pure tests on `streamView` / the whole-tier plan: the r5 request appears
+      at take-off, after the destination tiles in priority, once; absent when loaded;
+      (b) headless with destination tiles delayed 10 s: the landing frame's tier is r5,
+      not r4; (c) the landing with a healthy network is not later than today (print both).
+      Gate: verify + qa:render.
+
+- [ ] Phone and search leftovers: owner 2026-12-03, group "Phone and keyboard fixes", plus
+      the ruling "Clear the field" for Escape. (1) Escape after a submitted search clears
+      the field (`searchState.ts` — a pure transition, tested). (2) Phone search button
+      44×44. (3) The keyboard footer does not say "↵ to fly" while a search is pending.
+      (4) Touch layouts: the first-run cue says "pinch to zoom", and the search hint does
+      not name a key ("Tap search"). (5) Bound the phone legend's width by the rail
+      (W − 12 − 56) so at 360 px and 320 px it never overlaps Zoom in / out / Help, with
+      "About the data" open or closed; at 390×844 with About open the legend does not
+      cover the disc. (6) 844×390 landscape: a height-aware rail — every control on
+      screen, targets ≥ 44 px or the stated compact size, nothing overlapping.
+      (7) 1024×600: the hover readout clears the rail. (8) Focus returns to the search
+      field's button (or another stated, sensible control) after the first-run cue is
+      dismissed. (9) "About the data" region follows its button in the DOM. (10) Widen
+      `cellSize.test.ts`' scan to catch `{entry.approxKm} km cells` in JSX and bare
+      "9 km"-style literals.
+      Accept: (a) Node tests for 1, 3, 4's copy choice, 5's width rule, 10; (b) headless
+      layout assertions (bounding boxes, no intersections, target sizes) at 320×568,
+      360×740, 390×844, 844×390, 1024×600, with About open and closed; (c) LOOK at each.
+      Gate: verify + qa:render.
+
+- [ ] Keyboard route to a cell's value (WCAG 2.1.1): owner 2026-12-03, group "Phone and
+      keyboard fixes". The first Tab stop is deck's unlabelled `div.deck-events-root` and
+      a cell's value can be read only by pointer. Make the globe one labelled, focusable
+      control: arrow keys pan, +/- zoom (existing tweens — no `FlyToInterpolator`, no
+      `around` zoom), and while it has keyboard focus a centre reticle shows; the cell
+      under the reticle (looked up from the columnar arrays by H3 index of the view
+      centre at the drawn tier's resolution — no per-cell objects, no GPU picking needed)
+      is announced through a polite live region, debounced to the settle, with the same
+      text the tooltip gives (density, people, true cell width) or "No population here".
+      The reticle is hidden for pointer users.
+      Accept: (a) pure tests: centre → cell lookup at each tier incl. the antimeridian
+      and a pole view; the announcement text equals the tooltip's formatter output; key →
+      view-change mapping; (b) headless: Tab reaches the globe with an accessible name;
+      arrows move the view; the live region's text changes after settle and matches the
+      tooltip at the same point; nothing announced during auto-rotate; (c) LOOK: reticle
+      at 1280×800 and 390×844.
+      Gate: verify + qa:render.
+
+- [ ] Split the Globe chunk; small fixes: owner 2026-12-03, group "Housekeeping".
+      (1) The Globe chunk is 283 kB gzip, the lowest delivery measure: split what first
+      paint does not need (night basemap path, search/geocoder UI, help, the bench route)
+      into lazy chunks; print before/after per chunk. (2) A manifest without `maxDensity`
+      fails loudly in `loadManifest` or falls back as the Backlog note says — never a
+      silent domain of 0. (3) `lighting_qa.mjs`' OCEAN capture uses the flat basemap.
+      (4) `data.tooltip_area_ratio` probes the layer's real hover path. (5) `build_lods.py`
+      / `build_tiles.py`: ORDER BY a scan row number so a rebuild keeps row order; pin
+      the duckdb version; `docs/data.md` r8 total 502,427,676 B. The rebuild itself is
+      NOT run here (no `spatial` extension) — say so in the Done note; `public/data/**`
+      untouched. (6) `verify_live.mjs` fetches the relief and the Black Marble file.
+      (7) `docs/architecture.md`: the JPEG sentence. (8) Trim the unit suite as tick 13's
+      note says (target ≤ 15 s; print before/after).
+      Accept: (a) entry + Globe first-paint gzip bytes lower than today, delivery eval
+      does not regress, no flash of missing UI (headless: search and help work on first
+      use); (b) tests for 2 and 4; (c) `git diff --stat public/data` empty; (d) pipeline
+      scripts still vectorized SQL, no row loops; (e) `npm test` time printed.
+      Gate: verify + qa:render.
+
+- [ ] Curate the knowledge inbox: owner 2026-12-03, group "Housekeeping". 110+ entries
+      wait in `knowledge/INBOX.md`; `factory.inbox_waiting` scores 0. Follow
+      `knowledge/README.md`'s curation rules exactly (this item IS a curation pass: the
+      maker here is the curator and may edit notes under `knowledge/`; it may not touch
+      CLAUDE.md's invariants, `scripts/factory/**` or anything the README forbids): turn
+      each inbox entry into a note entry under the right topic (or mark it superseded
+      with the entry that supersedes it), keep `[owner]` rulings verbatim with their
+      date, update the index, and remove from the inbox only what was curated.
+      Accept: (a) every removed inbox entry is traceable to a note entry or a stated
+      "superseded by"; a table of counts (curated / superseded / left, with why) in the
+      Done note; (b) the checker spot-checks ≥ 15 entries against the code they describe
+      (the README's warning: two reviewers once got a handler wrong) — any wrong one is
+      withdrawn to the inbox; (c) `factory.inbox_waiting` ≤ 15; (d) no file outside
+      `knowledge/` and `specs/TODO.md` changes.
+      Gate: verify.
 
 ## Backlog (needs breakdown before queueing)
 
@@ -56,7 +251,9 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   their true width ("≈ 0.9 km cells"). (7) Search geocodes on Enter only. Items 1–3 and
   5–7 are queued; 4 is the shipped behaviour.
 
-- **OWNER DECISION — how often may a map move retry a dead whole tier? (tick 29).**
+- **DECIDED 2026-12-03 (owner, `knowledge/INBOX.md`): at most one move-triggered burst per
+  60 s; wheel / button zoom stops auto-rotate; resize not ruled (stays as is). Queued.**
+  Was: OWNER DECISION — how often may a map move retry a dead whole tier? (tick 29).
   Today every cull-bucket change after a spent burst starts a fresh 2-attempt burst, with
   no minimum gap: a continuous pan across a dead `mid.parquet` costs ~100 attempts
   (≈ 3.1 GB) in 10 min at 5 s late failures — more than the policy it replaced (~35). The
@@ -136,7 +333,8 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
   change): warm the next tier's unit vectors and boundary cache in idle time. (6) The first
   Tab stop is deck's unlabelled `div.deck-events-root`; a cell value has no keyboard route
   (WCAG 2.1.1) — a centre-reticle readout through a polite live region.
-- (candidate, from tick 13's review — needs an owner go-ahead and a breakdown) Thresholds
+- (candidate, from tick 13's review — owner 2026-12-03: "Not now"; revisit after the GPU
+  numbers) Thresholds
   that know the longitude too. Tick 13 keeps a tier's threshold a function of canvas and
   latitude band by taking the worst longitude in the band, so every place pays for the
   icosahedron vertex nearest its latitude. Measured on 1280×800, weighing the window at

@@ -603,6 +603,32 @@ agent flagged the same thing it is listed once with all of them named.
   scan test rejects. Queue items that quote copy should write `${label}` or the
   true-width label.
 
+### 2026-12-03 · owner rulings after Sprint 11's close (form answers)
+
+- [owner] 2026-12-03, form answers, verbatim (question → chosen option). Context: the
+  open subjects listed at Sprint 11's close (`specs/TODO.md` Backlog; `PROJECT_STATE.md`
+  addendum 2026-12-02).
+  (1) "All the work is on the branch claude/vibrant-cori-r9sfg2, not on main … How should
+  it get to main?" → "Open a pull request (Recommended)".
+  (2) "How often may moving the map trigger a retry?" → "Once per 60 s (Recommended)" —
+  at most one move-triggered retry burst a minute.
+  (3) "Should zooming [wheel / +/- buttons] stop [auto-rotation] too?" → "Yes, stop it
+  (Recommended)" — and a zoom then counts as a map move for retries.
+  (4) "How should the sparse end look?" → "Greyer low end (Recommended)" — start the ramp
+  from a lighter, less saturated tone so the bottom steps separate again; still never
+  darker than the land; measure and show before/after.
+  (5) "What should Escape do [to the search field after a dismissed search]?" → "Clear the
+  field (Recommended)".
+  (6) The 120 k cell cap → "I'll measure on my PC (Recommended)" — the factory prepares a
+  one-command benchmark (120 k / 200 k / 300 k cells); the owner runs it on a real GPU
+  and the numbers decide the cap.
+  (7) "Which improvement groups should I queue next?" → all four, in this order: "Globe
+  realism, Smoother tier changes, Phone and keyboard fixes, Housekeeping".
+  (8) Thresholds that know the longitude → "Not now (Recommended)" — revisit after the
+  GPU numbers.
+  Not asked, so not ruled: whether a window resize counts as a map move (left as it is:
+  it does not).
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,
