@@ -67,12 +67,15 @@ export async function measureDelivery() {
   const overviewBytes = statSync(path.join(PUBLIC, overview.file)).size
 
   // What the hero needs before it is complete, for a first visit on 1280×800: the page, the
-  // entry chunk + CSS, the Globe chunk and everything it loads (luma.gl's WebGL device is a
-  // dynamic import of it), the first-run cue, the decode worker, the manifest, the land
-  // outline, and the whole tiers the loader plans for the hero (`wholeTiersFor`).
+  // entry chunk + CSS, the Globe chunk and its static imports, luma.gl's WebGL device (below),
+  // the first-run cue, the decode worker, the manifest, the land outline, and the whole tiers
+  // the loader plans for the hero (`wholeTiersFor`). Not the Globe chunk's other dynamic
+  // imports: those are the chunks a first visit never fetches — the GPU bench (`?bench=gpu`)
+  // and the inline Parquet reader (only when a decode worker dies). `scripts/qa/first_use.mjs`
+  // lists what a production first paint really requests; this set is the same files.
   const { wholeTiersFor, planView } = await importSrc('src/lib/tierPlan.ts')
   const planned = wholeTiersFor(planView(HERO, null), CANVAS, dataManifest, {})
-  const chunks = new Set([...closure(vm, entryKey, false), ...closure(vm, globeKey, true), ...(cueKey ? closure(vm, cueKey, false) : [])])
+  const chunks = new Set([...closure(vm, entryKey, false), ...closure(vm, globeKey, false), ...(cueKey ? closure(vm, cueKey, false) : [])])
   // Rolldown files luma.gl's lazily imported WebGL device as a dynamic entry that imports
   // the Globe chunk, not as one of the Globe chunk's dynamic imports.
   for (const [k, e] of Object.entries(vm)) if (e.isDynamicEntry && (e.imports ?? []).includes(globeKey)) chunks.add(k)

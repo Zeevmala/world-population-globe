@@ -17,7 +17,7 @@ and r7, ≈ 58 s and ~0.86 GB peak RSS since the r7 ↔ r8 roll-up was added —
 | `r5` | r5 | 9 km | 393,791 | 8,031,924,024 | 8,333,304 | `r5.parquet`, 6,428,136 B | 3.78 – 5.18 |
 | `mid` | r6 | 3 km | 2,016,971 | 8,031,924,024 | 1,949,226 | `mid.parquet`, 31,212,977 B | 5.18 – 6.59 |
 | `r7` | r7 | 1 km | 9,012,014 | 8,031,924,024 | 281,504 | 2,409 tiles (r2 parents), 140,921,575 B | 6.59 – 7.99 |
-| `r8` | r8 | 400 m | 32,957,699 | 8,031,924,024 | 40,673 | 12,761 tiles, 502,427,581 B | 7.99 – (max zoom 10) |
+| `r8` | r8 | 400 m | 32,957,699 | 8,031,924,024 | 40,673 | 12,761 tiles, 502,427,676 B | 7.99 – (max zoom 10) |
 
 The bands come from `pipeline/tiers.py` — a tier starts where its hexagon is 3 CSS px
 across at the equator (`docs/architecture.md` §3). `r5` is **derived**, not downloaded:
@@ -231,6 +231,16 @@ Notes that will bite you:
   `pipeline/max_density.py`; run that alone (~85 s, offline, plain DuckDB + h3ronpy) to
   refresh the field without rebuilding a tier. It writes nothing else and a re-run is
   byte-identical. `verify:data` re-derives each tier's maximum with h3-js `cellArea`.
+- Row order: `build_lods.py` and `build_tiles.py` number each source row as it is scanned
+  and write in that order (the r8 COPY `ORDER BY` tile, then that number, on one thread —
+  DuckDB's partitioned writer keeps no other order), so the antimeridian `LEFT JOIN`
+  reorders nothing; `duckdb` is pinned (`pipeline/requirements.txt`). Checked on duckdb
+  2.0.1 against a stand-in source only — this form has never run on the real GeoPackages
+  (no `spatial` extension where it was written, 2026-12-04). The committed `overview` and
+  `mid` rows are in strictly descending H3 order, as is every r8 tile but 269, which hold
+  two descending runs each (the old multi-threaded partitioned write); if the source is in
+  that order, a rebuild joins those runs — and it rewrites every footer another DuckDB
+  version wrote (the r8 tiles say 1.5.3, r5 / r7 2.0.0).
 - Both `pipeline/.cache/*.gpkg.gz` and `*.gpkg` are cache-hit-skipped by name. Changing
   `DATA_DATE` without changing the cache filenames (`kontur_r4.gpkg.gz` etc.) will
   re-use the **old** download. Clear `pipeline/.cache/` on a version bump.

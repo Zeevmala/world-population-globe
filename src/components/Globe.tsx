@@ -20,7 +20,7 @@ import { FLIGHT_MS, flightTween } from '../lib/flight'
 import { stopsAutoRotate } from '../lib/autoRotate'
 import type { InteractionState } from '../lib/autoRotate'
 import { formatHash } from '../lib/urlState'
-import { ANNOUNCE_SETTLE_MS, announceAllowed, centreAnnouncement, centreReady, drawnTier } from '../lib/centreCell'
+import { ANNOUNCE_SETTLE_MS, announceAllowed, centreAnnouncement, centreReady, drawnTier, settleReadout } from '../lib/centreCell'
 import { pickedHoverInfo } from '../layers/populationLayer'
 import { AMBIENT_INTENSITY, HEADLIGHT_INTENSITY, RIM_INTENSITY, aimLights } from '../lib/lighting'
 import { parseBenchFlag } from '../bench/flag'
@@ -62,8 +62,9 @@ const CONTROLLER = { inertia: 300, scrollZoom: { smooth: true } as const, keyboa
  * the centre reticle — one deck.gl pick at the canvas centre, resolved by the layer's own hover path
  * (`populationLayer.ts` `pickedHoverInfo`) — once the view has held still for ANNOUNCE_SETTLE_MS;
  * never during the idle spin, a flight or a drag, never for a pointer user (`lib/centreCell.ts`).
- * The picked cell also fills the hover readout panel, for a sighted keyboard user; that readout goes
- * when the view moves or focus leaves, and a pointer hover simply replaces it.
+ * The picked cell also fills the hover readout panel, for a sighted keyboard user, and an empty pick
+ * that is announced as "No population here" empties it (`settleReadout`: the two never disagree);
+ * that readout goes when the view moves or focus leaves, and a pointer hover simply replaces it.
  * Returns the live region's text; '' when focus leaves, so coming back announces again.
  */
 function useCentreAnnouncement(keyboardFocus: boolean, deckRef: RefObject<DeckGLRef | null>): string {
@@ -97,9 +98,11 @@ function useCentreAnnouncement(keyboardFocus: boolean, deckRef: RefObject<DeckGL
       const msg = centreAnnouncement(picked, centreReady(s.viewState, drawnTier(s.activeLod, s.data, s.tiles)))
       if (msg === null) return
       setText(msg)
-      if (picked) {
-        shown.current = picked
-        s.setHover(picked)
+      // The panel says what the live region says: the picked cell, or nothing (`settleReadout`).
+      const readout = settleReadout(picked, msg)
+      if (readout !== undefined) {
+        shown.current = readout
+        s.setHover(readout)
       }
     }, ANNOUNCE_SETTLE_MS)
     return () => clearTimeout(t)

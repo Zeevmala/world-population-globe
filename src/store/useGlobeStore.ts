@@ -11,7 +11,7 @@ import { INITIAL_BASEMAP, basemapReducer } from '../lib/basemap'
 import type { BasemapState, BasemapTextureKind } from '../lib/basemap'
 import { SETTLE_MS, resizingCanvas } from '../lib/selectionCanvas'
 import { parseHash } from '../lib/urlState'
-import type { WholeTierState } from '../data/wholeTiers'
+import type { WholeTierState } from '../data/wholeTierStatus'
 import { prefersReducedMotion } from '../lib/useReducedMotion'
 
 // A `#lng/lat/zoom` deep-link (if present) seeds the camera and disables the

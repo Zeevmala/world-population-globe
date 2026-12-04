@@ -4,9 +4,10 @@ import { geocode, type GeoResult } from '../lib/geocode'
 import {
   MIN_QUERY,
   SEARCH_CREDIT,
+  buttonPress,
   enterAction,
-  enterHint,
   escapeAction,
+  footerHints,
   initialSearchState,
   searchListKind,
   searchListMessage,
@@ -72,7 +73,7 @@ export function Search({ inputRef, buttonRef }: SearchProps) {
   const showSuggestions = suggestions.length > 0
   const options: Place[] = kind === 'results' ? search.results : suggestions
   const message = searchListMessage(kind, term, touch)
-  const enterWord = enterHint(kind, active, options.length)
+  const footer = footerHints(search, active, options.length)
   // The geocoder's results (or its answer that there are none) can be on screen.
   const geocoderShown = kind !== 'suggestions' && kind !== 'idle'
 
@@ -88,8 +89,7 @@ export function Search({ inputRef, buttonRef }: SearchProps) {
   const apply = (e: SearchEvent<GeoResult>) => setSearch((s) => searchStep(s, e).state)
 
   /** Enter / the search button: at most one geocoder request, for the typed term. */
-  const submit = () => {
-    const { state, request } = searchStep(search, { type: 'submit' })
+  const submit = ({ state, request } = searchStep(search, { type: 'submit' })) => {
     setSearch(state)
     setOpen(true)
     if (request === null) return
@@ -194,7 +194,13 @@ export function Search({ inputRef, buttonRef }: SearchProps) {
           ref={buttonRef}
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={submit}
+          onClick={() => {
+            // The field takes the keyboard first, so the list this opens closes as the field's list
+            // does — Escape in it, or a click elsewhere (`buttonPress`).
+            const { focusField, ...step } = buttonPress(search, document.activeElement === field.current)
+            if (focusField) field.current?.focus()
+            submit(step)
+          }}
           aria-label="Search"
           tabIndex={-1}
           className="hud-btn absolute left-0 top-1/2 h-11 w-11 -translate-y-1/2 text-white/70 desk:left-0.5 desk:h-8 desk:w-8"
@@ -270,16 +276,21 @@ export function Search({ inputRef, buttonRef }: SearchProps) {
               </a>
             </p>
           ) : null}
-          {/* The keyboard's footer: a mouse layout only (a touch layout names no key), and Enter
-              only for what it does now (`enterHint` — nothing while a search is in flight). */}
+          {/* The keyboard's footer: a mouse layout only (a touch layout names no key), and each key
+              only for what it does now (`footerHints` — no arrows and no Enter while a search is in
+              flight). */}
           <p className="hidden border-t border-white/10 px-3 py-1.5 text-[11px] text-white/70 desk:block">
-            <kbd className="hud-kbd">↑</kbd> <kbd className="hud-kbd">↓</kbd> to move ·{' '}
-            {enterWord ? (
+            {footer.move ? (
               <>
-                <kbd className="hud-kbd">↵</kbd> {enterWord} ·{' '}
+                <kbd className="hud-kbd">↑</kbd> <kbd className="hud-kbd">↓</kbd> to move ·{' '}
               </>
             ) : null}
-            <kbd className="hud-kbd">Esc</kbd> {escapeAction(search, true) === 'clear' ? 'to clear' : 'to close'}
+            {footer.enter ? (
+              <>
+                <kbd className="hud-kbd">↵</kbd> {footer.enter} ·{' '}
+              </>
+            ) : null}
+            <kbd className="hud-kbd">Esc</kbd> {footer.escape}
           </p>
         </div>
       ) : null}

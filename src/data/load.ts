@@ -1,14 +1,20 @@
 import type { LodData, LodEntry, Manifest } from '../types'
 import { decodeTable } from './decodeClient'
+import { checkManifest } from '../lib/manifest'
 
 /** Vite base path ('/' in dev, '/world-population-globe/' in prod). */
 export const BASE = import.meta.env.BASE_URL
 
-/** Fetch and parse the data manifest. */
+/**
+ * Fetch, parse and check the data manifest (`lib/manifest.ts` `checkManifest`: a tier without
+ * `maxDensity` falls back to an upper bound, logged; one with no density at all throws).
+ */
 export async function loadManifest(): Promise<Manifest> {
   const res = await fetch(`${BASE}data/manifest.json`)
   if (!res.ok) throw new Error(`manifest fetch failed: ${res.status}`)
-  return (await res.json()) as Manifest
+  const { manifest, warnings } = checkManifest(await res.json())
+  for (const w of warnings) console.warn(w)
+  return manifest
 }
 
 /**

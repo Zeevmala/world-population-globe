@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Header } from './components/Header'
 import { Search } from './components/Search'
 import { Controls } from './components/Controls'
@@ -15,21 +15,29 @@ import { KeyboardShortcuts } from './components/KeyboardShortcuts'
 import { useGlobeStore } from './store/useGlobeStore'
 import { viewUrl } from './lib/urlState'
 import { cellWidthLabel } from './lib/cellSize'
+import { chunkLoader, preloadDue } from './lib/lazyChunk'
+import { useChunk } from './lib/useChunk'
 
-// deck.gl + luma.gl + h3-js + hyparquet (~1 MB) are reachable only through `Globe`.
-// Lazy-load it so the UI shell + a spinner paint from a small entry chunk while the
-// heavy globe chunk streams in asynchronously (named export → default for `lazy`).
-const Globe = lazy(() => import('./components/Globe').then((m) => ({ default: m.Globe })))
+// deck.gl + luma.gl + h3-js (~0.9 MB) are reachable only through `Globe`. It is a chunk of its
+// own, so the UI shell + a spinner paint from a small entry chunk while the heavy globe chunk
+// streams in. Neither the help dialog nor the first-run cue is on the first-paint path either —
+// the dialog opens on `?` or the help button, and the cue only renders once data is ready and
+// only for a first-time visitor. Each chunk is fetched once (`lib/lazyChunk.ts`); a failed fetch
+// is logged and leaves the rest of the app working (`lib/useChunk.ts`), never an unmounted page.
+const loadGlobe = chunkLoader(() => import('./components/Globe'))
+const loadHelp = chunkLoader(() => import('./components/ShortcutsDialog'))
+const loadCue = chunkLoader(() => import('./components/FirstRunCue'))
 
-// Neither of these is on the first-paint path — the dialog opens on `?` or the help
-// button, and the cue only renders once data is ready and only for a first-time visitor.
-// Splitting them keeps the eager shell to what actually paints immediately.
-const ShortcutsDialog = lazy(() =>
-  import('./components/ShortcutsDialog').then((m) => ({ default: m.ShortcutsDialog })),
-)
-const FirstRunCue = lazy(() =>
-  import('./components/FirstRunCue').then((m) => ({ default: m.FirstRunCue })),
-)
+/**
+ * Run once the browser is idle (bounded), else after a second — Safari has no
+ * `requestIdleCallback`. Used for the help dialog's preload: after the overview has painted (the
+ * signal that also releases the relief texture), so the first `?` opens it at once even on a slow
+ * link. The cue needs no preload: it is fetched as the data lands, the only moment it is shown.
+ */
+function whenIdle(fn: () => void): void {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(fn, { timeout: 5000 })
+  else setTimeout(fn, 1000)
+}
 
 /** Bumped when the intro copy changes materially, so returning visitors see it again. */
 const INTRO_KEY = 'wpg.intro.v1'
@@ -67,6 +75,21 @@ export default function App() {
   const toggleHelp = useCallback(() => setHelpOpen((v) => !v), [])
   const openHelp = useCallback(() => setHelpOpen(true), [])
   const closeHelp = useCallback(() => setHelpOpen(false), [])
+
+  // The code-split parts of the page. A help chunk that fails to load closes the (still
+  // invisible) dialog, so the next `?` or Help press asks again; a cue that fails is simply not
+  // shown; a globe that fails says so in place of the globe, with the HUD still working.
+  const globe = useChunk(loadGlobe, true, 'globe')
+  const help = useChunk(loadHelp, helpOpen, 'help dialog', closeHelp)
+  const cue = useChunk(loadCue, introOpen && status === 'ready', 'first-run cue')
+  const painted = useGlobeStore((s) => s.basemap.painted)
+  const preloaded = useRef(false)
+  useEffect(() => {
+    if (!preloadDue(painted, preloaded.current)) return
+    preloaded.current = true
+    // A failed preload stays quiet: the first real use asks again and reports it.
+    whenIdle(() => void loadHelp().catch(() => {}))
+  }, [painted])
 
   const dismissIntro = useCallback(() => {
     // Dismissed from inside the cue (its ✕, "Start exploring", Escape on one of them): the focused
@@ -139,9 +162,11 @@ export default function App() {
           columns cover it, so it can never tint the data. */}
       <Atmosphere />
 
-      <Suspense fallback={<Loader message="Loading globe…" detail="Starting the WebGL renderer" />}>
-        <Globe />
-      </Suspense>
+      {globe.mod ? (
+        <globe.mod.Globe />
+      ) : globe.failed ? null : (
+        <Loader message="Loading globe…" detail="Starting the WebGL renderer" />
+      )}
 
       <KeyboardShortcuts
         onFocusSearch={focusSearch}
@@ -214,29 +239,34 @@ export default function App() {
             {/* First-run cue, docked above the legend: covering neither the legend nor more than
                 a sliver of the hero disc. On phones it keeps to the rail's left (W − 80 wide);
                 with room it is the full card (`FirstRunCue`). */}
-            {introOpen && status === 'ready' ? (
+            {introOpen && status === 'ready' && cue.mod ? (
               <div ref={cueRef} className="pointer-events-auto w-[calc(100%-3.5rem)] sm:w-80 sm:max-w-full">
-                <Suspense fallback={null}>
-                  <FirstRunCue onDismiss={dismissIntro} onShowHelp={openHelp} />
-                </Suspense>
+                <cue.mod.FirstRunCue onDismiss={dismissIntro} onShowHelp={openHelp} />
               </div>
             ) : null}
           </div>
         </div>
       </div>
 
-      {helpOpen && (
-        <Suspense fallback={null}>
-          <ShortcutsDialog open={helpOpen} onClose={closeHelp} />
-        </Suspense>
-      )}
+      {helpOpen && help.mod && <help.mod.ShortcutsDialog open={helpOpen} onClose={closeHelp} />}
 
-      {status === 'loading' && (
+      {status === 'loading' && !globe.failed && (
         <Loader
           message="Loading population data…"
           detail="Parquet decoded in your browser — no server"
           steps={bootSteps}
         />
+      )}
+      {globe.failed && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center px-6">
+          <div
+            role="alert"
+            className="hud-panel max-w-sm border-red-500/30 bg-red-950/80 px-4 py-3 text-sm text-red-100"
+          >
+            <p className="font-medium">Couldn’t load the globe</p>
+            <p className="mt-1 text-[12px] text-red-200/90">Check your connection and reload the page.</p>
+          </div>
+        </div>
       )}
       {status === 'error' && (
         <div className="absolute inset-0 z-40 flex items-center justify-center px-6">

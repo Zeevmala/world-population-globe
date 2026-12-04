@@ -1,6 +1,10 @@
 import { WHOLE_TIER_COOLDOWN_MS, WHOLE_TIER_MAX_ATTEMPTS, WHOLE_TIER_MOVE_GAP_MS, bookFailure, retryDueAt } from './retryPolicy'
 import type { RetryFailure } from './retryPolicy'
 import type { LodData, LodEntry } from '../types'
+import type { WholeTierState } from './wholeTierStatus'
+
+export type { WholeTierState } from './wholeTierStatus'
+export { wholeTierMessage } from './wholeTierStatus'
 
 /**
  * The whole-tier loads behind `useGlobeData`, kept free of React, the DOM and the decode
@@ -25,19 +29,12 @@ import type { LodData, LodEntry } from '../types'
  * retry is only ever started for a tier the latest plan (`wholeTiersFor`) still wants; a
  * timer that wakes for a tier the view has left requests nothing.
  *
- * Reporting: one `console.error` per burst (its first failure). A whole tier that cannot
- * load is a fault the user sees — the view stays on a coarser tier — so it is an error,
- * where one tile is a `console.warn` (`tileStream.ts`). What the user sees is published
+ * Reporting ({@link failureNotice}): one `console.error` per burst (its first failure of a
+ * request the view made). A whole tier that cannot load is a fault the user sees — the view
+ * stays on a coarser tier — so it is an error, where one tile is a `console.warn`
+ * (`tileStream.ts`), as is a failed optional take-off request. What the user sees is published
  * per tier through `onState` ({@link WholeTierState}) for `DataStatus`.
  */
-
-/**
- * A failing whole tier, as `DataStatus` reports it. `retrying`: it has failed in this
- * burst and another attempt is scheduled or under way. `failed`: the burst is spent and the
- * tier rests until the cool-down ends or the map moves. No state (null): never failed, or
- * loaded.
- */
-export type WholeTierState = 'retrying' | 'failed'
 
 /** What to do now for a plan, decided by {@link planWholeTierRequests}. */
 export interface WholeTierPlan {
@@ -150,16 +147,36 @@ export function takeoffDue(
   return !f || retryDueAt(f, maxAttempts, cooldownMs) <= now
 }
 
-/** The `DataStatus` line for a whole tier the view wants and does not have. */
-export function wholeTierMessage(
-  label: string,
-  bytes: number | undefined,
-  state: WholeTierState | undefined,
-): { text: string; busy: boolean } {
-  const size = bytes ? ` · ${Math.round(bytes / 1e6)} MB` : ''
-  if (state === 'failed') return { text: `Couldn’t load ${label} detail · will retry when you move the map`, busy: false }
-  if (state === 'retrying') return { text: `Retrying ${label} detail${size}`, busy: true }
-  return { text: `Loading ${label} detail${size}`, busy: true }
+/**
+ * What the loader logs when a request for `lod` fails, at which level — or nothing.
+ *   - A flight's take-off tier the plan does not want (`takeoff` and not `wanted`): an optional
+ *     prefetch, never on the retry timer ({@link takeoffDue}) — a `console.warn` that says so,
+ *     every time (at most once per flight, at the policy's pace). Nothing the view asked for
+ *     failed, so it is not an error, and it does not claim a retry that will not happen.
+ *   - Any other request: the first such failure of a burst (`errorLogged`: one was already
+ *     logged in this burst) is a `console.error` — the view stays on a coarser tier, a fault the
+ *     user sees — naming the retry policy; later ones log nothing. A burst opened by a failed
+ *     take-off request therefore still reports the first failure of a request the view made.
+ */
+export function failureNotice(
+  lod: string,
+  f: { takeoff: boolean; wanted: boolean; errorLogged: boolean },
+  maxAttempts: number = WHOLE_TIER_MAX_ATTEMPTS,
+  cooldownMs: number = WHOLE_TIER_COOLDOWN_MS,
+): { level: 'error' | 'warn'; text: string } | null {
+  if (f.takeoff && !f.wanted) {
+    return {
+      level: 'warn',
+      text:
+        `LOD "${lod}" (an optional prefetch at a flight's take-off) failed to load; not retried for ` +
+        `this flight — asked again by a later flight or when the view needs it`,
+    }
+  }
+  if (f.errorLogged) return null
+  return {
+    level: 'error',
+    text: `LOD "${lod}" failed to load; retrying up to ${maxAttempts} attempts, then again after ${cooldownMs / 1000} s or when the map moves`,
+  }
 }
 
 export interface WholeTierLoaderOptions {
@@ -171,8 +188,10 @@ export interface WholeTierLoaderOptions {
   now?: () => number
   setTimer?: (cb: () => void, ms: number) => unknown
   clearTimer?: (id: unknown) => void
-  /** Once per burst; default `console.error`. */
+  /** Once per burst of a wanted tier ({@link failureNotice}); default `console.error`. */
   report?: (msg: string, err: unknown) => void
+  /** A failed optional take-off request ({@link failureNotice}); default `console.warn`. */
+  warn?: (msg: string, err: unknown) => void
   /** A tier's {@link WholeTierState} changed (null: cleared). */
   onState?: (lod: string, state: WholeTierState | null) => void
 }
@@ -196,6 +215,8 @@ export class WholeTierLoader {
   private readonly loaded = new Set<string>()
   private readonly inflight = new Set<string>()
   private readonly failures = new Map<string, RetryFailure>()
+  /** Tiers whose current burst has logged its error ({@link failureNotice}). */
+  private readonly errorLogged = new Set<string>()
   /** Take-off tiers that arrived mid-flight, delivered at landing. */
   private readonly held = new Map<string, LodData>()
   private flying = false
@@ -214,6 +235,7 @@ export class WholeTierLoader {
   private readonly setTimer: (cb: () => void, ms: number) => unknown
   private readonly clearTimer: (id: unknown) => void
   private readonly report: (msg: string, err: unknown) => void
+  private readonly warn: (msg: string, err: unknown) => void
   private readonly onState: (lod: string, state: WholeTierState | null) => void
 
   constructor(
@@ -230,6 +252,7 @@ export class WholeTierLoader {
     this.setTimer = opts.setTimer ?? ((cb, ms) => setTimeout(cb, ms))
     this.clearTimer = opts.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>))
     this.report = opts.report ?? ((msg, err) => console.error(msg, err))
+    this.warn = opts.warn ?? ((msg, err) => console.warn(msg, err))
     this.onState = opts.onState ?? (() => {})
   }
 
@@ -334,6 +357,7 @@ export class WholeTierLoader {
         this.inflight.delete(lod)
         if (!this.active) return
         const failed = this.failures.delete(lod)
+        this.errorLogged.delete(lod)
         this.loaded.add(lod)
         if (failed) this.onState(lod, null)
         if (priority && this.flying && !this.wanted.some((e) => e.lod === lod)) this.held.set(lod, d)
@@ -344,12 +368,18 @@ export class WholeTierLoader {
         if (!this.active) return
         const f = bookFailure(this.failures.get(lod), startedAt, this.now(), this.maxAttempts, this.cooldownMs)
         this.failures.set(lod, f)
-        if (f.count === 1) {
-          this.report(
-            `LOD "${lod}" failed to load; retrying up to ${this.maxAttempts} attempts, then again after ${this.cooldownMs / 1000} s or when the map moves`,
-            err,
-          )
-        }
+        if (f.count === 1) this.errorLogged.delete(lod) // a new burst
+        const notice = failureNotice(
+          lod,
+          // `priority` is passed for a take-off request only (`want`).
+          { takeoff: priority !== undefined, wanted: this.wanted.some((e) => e.lod === lod), errorLogged: this.errorLogged.has(lod) },
+          this.maxAttempts,
+          this.cooldownMs,
+        )
+        if (notice?.level === 'error') {
+          this.errorLogged.add(lod)
+          this.report(notice.text, err)
+        } else if (notice) this.warn(notice.text, err)
         this.onState(lod, f.count < this.maxAttempts ? 'retrying' : 'failed')
         this.pump()
       },

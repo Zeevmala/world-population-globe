@@ -190,3 +190,38 @@ export function enterHint(kind: SearchListKind, active: number, optionCount: num
       return null
   }
 }
+
+/**
+ * The keyboard footer under the open list: each key it names, only for what that key does now —
+ * ↑ ↓ only while there are options to move through (the field's handler ignores the arrows on an
+ * empty list: a search in flight, an answer with no places, an unsearched term no suggestion
+ * matches), Enter's word from {@link enterHint}, Escape's from {@link escapeAction}.
+ */
+export function footerHints<R>(
+  s: SearchState<R>,
+  active: number,
+  optionCount: number,
+): { move: boolean; enter: 'to search' | 'to fly' | null; escape: 'to clear' | 'to close' } {
+  return {
+    move: optionCount > 0,
+    enter: enterHint(searchListKind(s), active, optionCount),
+    escape: escapeAction(s, true) === 'clear' ? 'to clear' : 'to close',
+  }
+}
+
+/**
+ * The search button, pressed (a click, or Enter / Space while it holds focus — the first-run cue
+ * hands focus to it). Intended: it does what Enter in the field does with nothing highlighted —
+ * search the typed term ({@link searchStep} `submit`; nothing to send for an empty or one-letter
+ * field, which then just shows the suggestions) — AND it gives the field the keyboard first when
+ * the field does not have it (`focusField`). The list it opens is the field's list and closes the
+ * way that one does: Escape in the field, or a click elsewhere blurring the field. Pressed beside
+ * an unfocused field it once opened a list that neither Escape (handled by the field) nor a click
+ * on the globe (the field had no focus to lose) could close.
+ */
+export function buttonPress<R>(
+  s: SearchState<R>,
+  fieldFocused: boolean,
+): { focusField: boolean; state: SearchState<R>; request: string | null } {
+  return { focusField: !fieldFocused, ...searchStep(s, { type: 'submit' }) }
+}

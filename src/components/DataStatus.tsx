@@ -2,7 +2,7 @@ import { cellWidthLabel } from '../lib/cellSize'
 import { wantedTier } from '../lib/tierBands'
 import { flightTier, pendingWholeTier, planView } from '../lib/tierPlan'
 import { useGlobeStore } from '../store/useGlobeStore'
-import { wholeTierMessage } from '../data/wholeTiers'
+import { wholeTierMessage } from '../data/wholeTierStatus'
 
 /**
  * Background-load feedback for the tiers that arrive *after* first paint: a whole tier the

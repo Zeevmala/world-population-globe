@@ -487,9 +487,10 @@ src/
     midpoint, (186, 57, 83), relative luminance 0.140 (`lib/basemap.ts`
     `INFERNO_MID_LUMINANCE`). Baked into the texture, not applied at draw time (desaturation
     raises a blue pixel's luminance; a tint would darken the land too): a knee-and-shoulder
-    curve on luminance in linear light — untouched up to Y 0.04, so the land/ice tone (Y 0.035)
-    and the sea keep their exact colour (0.62 % of pixels change), then compressed smoothly
-    toward 0.11, hue kept — and a JPEG ringing pass that scales down the lights of any 16×16
+    curve on luminance in linear light — untouched up to Y 0.04, so the curve leaves the
+    land/ice tone (Y 0.035) and the sea as they were (0.62 % of pixels change; the JPEG
+    encoding then moves them by ~1 level on average and up to 40 next to lights, as measured
+    in tick 14's review), then compressed smoothly toward 0.11, hue kept — and a JPEG ringing pass that scales down the lights of any 16×16
     block whose decoded pixels overshoot 0.9 × 0.140. City lights end up a dull amber
     (~110, 97, 89) that never competes with the yellow top of the ramp.
   - **Lazy and sized to the GPU.** Nothing is requested until the toggle is first turned on

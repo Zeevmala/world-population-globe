@@ -136,7 +136,8 @@ def lng_lat_sql(h3_expr: str, lng_expr: str, lat_expr: str) -> tuple[str, str, s
     ``lat_expr``. ``join`` goes after the source in the FROM clause; qualify every
     source column (the view has ``h3, lng, lat`` too). One rule for the full rebuild
     and the repair. A join does not keep the source's row order: add an ORDER BY where
-    that matters (the repair does).
+    that matters (the repair orders by ``file_row_number``; ``build_lods.py`` and
+    ``build_tiles.py`` by a ``row_number() OVER ()`` taken as the source is scanned).
     """
     join = f"LEFT JOIN {ANTIMERIDIAN_VIEW} am ON am.h3 = {h3_expr}"
     return (

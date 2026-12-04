@@ -94,14 +94,22 @@ def main() -> int:
     )
     centroid = centroid_4326(geom_col, table="src")
     join, lng, lat = lng_lat_sql(h3_expr, f"ST_X({centroid})", f"ST_Y({centroid})")
+    # Rows keep the source's order inside each tile: the LEFT JOIN above does not preserve it,
+    # so each source row is numbered as it is scanned (`row_number() OVER ()` — a streaming
+    # window, in scan order) and the write is ORDER BY tile, then that number (see the COPY).
     base = f"""
+        WITH src AS (
+            SELECT *, row_number() OVER () AS scan_row
+            FROM ST_Read('{src}') AS src
+            {where}
+        )
         SELECT {h3_expr}                          AS h3,
                CAST(src."{pop_col}" AS FLOAT)     AS population,
                {lng}                              AS lng,
                {lat}                              AS lat,
                {parent_expr}                      AS parent
-        FROM ST_Read('{src}') AS src {join}
-        {where}
+        FROM src {join}
+        ORDER BY parent, src.scan_row
     """
 
     if TILES_DIR.exists():
@@ -109,10 +117,20 @@ def main() -> int:
     TILES_DIR.mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()
+    # DuckDB's PARTITION_BY writer keeps the incoming order inside a partition only when each
+    # partition's rows arrive together and from one thread — hence ORDER BY parent first, and
+    # one thread. Measured on duckdb 2.0.1 (a stand-in source, 2.6 M rows): ORDER BY the scan
+    # number alone left 18 % of adjacent rows out of order with string keys or > ~100
+    # partitions, on 1 thread or 4; ORDER BY (parent, number) on 4 threads left a few per
+    # thousand partitions; on 1 thread none, and the same bytes run after run. One thread holds
+    # for the whole statement — scan, reprojection and join too — so the build is slower by
+    # whatever of that ran in parallel before (not measured: no `spatial` extension there).
+    con.execute("SET threads = 1")
     con.execute(
         f"COPY ({base}) TO '{TILES_DIR.as_posix()}' "
         f"(FORMAT PARQUET, PARTITION_BY (parent), COMPRESSION SNAPPY, OVERWRITE_OR_IGNORE)"
     )
+    con.execute("RESET threads")
     log(TAG, f"partitioned write done in {time.time() - t0:.1f}s")
 
     # Per-parent counts + per-parent max population, in one metadata-light pass.

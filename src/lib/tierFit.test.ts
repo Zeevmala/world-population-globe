@@ -102,7 +102,7 @@ describe('the window area', () => {
     for (const canvas of CANVASES) {
       for (const lat of [0, 35.68, 60, 84]) {
         let last = Infinity
-        for (let z = 1; z <= 10; z += 0.05) {
+        for (let z = 1; z <= 10; z += 0.1) {
           const a = worstWindowAreaKm2(z, lat, canvas)
           expect(a).toBeLessThanOrEqual(last * 1.002) // sampling noise only
           last = a
@@ -117,7 +117,9 @@ describe('the bound falls as the zoom rises (the threshold search relies on it)'
     for (const canvas of CANVASES) {
       for (const lat of [1, 36, 61, 84]) {
         let last = Infinity
-        for (let z = 2; z <= 10; z += 0.05) {
+        // Steps of 0.1 zoom (0.05 until 2026-12-04): the threshold search's own step is 1/64,
+        // so a rise between samples this close would still show as one at the next sample.
+        for (let z = 2; z <= 10; z += 0.1) {
           const n = maxWindowCells(z, lat, canvas, 1, 1)
           expect(n, `${canvas.width}×${canvas.height} lat ${lat} z ${z.toFixed(2)}`).toBeLessThanOrEqual(last * 1.005)
           last = n
@@ -157,9 +159,11 @@ describe('the cell-area floor', () => {
   it('every hexagon at r5–r8 is at least H3_AREA_SCALE · cos³θ × the mean — over the sphere and next to every vertex', () => {
     // H3 lays a uniform hexagon grid on each face's gnomonic plane, so a hexagon's area is
     // cos³θ (θ: its centre's angle to the nearest face centre) times a constant: 1.2066 ×
-    // the mean, to within 0.1 %. Checked on ~37 k hexagons per resolution: 20 k spread
-    // evenly over the sphere (a Fibonacci lattice) and every hexagon within 30 rings of
-    // each of the 12 pentagons, where they are smallest.
+    // the mean, to within 0.1 %. Checked on ~9 k hexagons per resolution: 5 k spread evenly
+    // over the sphere (a Fibonacci lattice) and every hexagon within 10 rings of each of the 12
+    // pentagons, where they are smallest (the tightest ones). 20 k + 30 rings until 2026-12-04
+    // found the same minimum ratio and nearest-vertex area at r5–r8 and a maximum at most
+    // 1e-5 higher (r8 1.000505 vs 1.000496) — all far inside the bounds asserted here.
     for (const res of [5, 6, 7, 8]) {
       const mean = getHexagonAreaAvg(res, 'km2')
       let min = Infinity
@@ -173,11 +177,11 @@ describe('the cell-area floor', () => {
         max = Math.max(max, r)
         if (vertex) nearVertex = Math.min(nearVertex, cellArea(c, 'km2') / mean)
       }
-      for (let k = 0; k < 20_000; k++) {
-        const z = 1 - (2 * (k + 0.5)) / 20_000
+      for (let k = 0; k < 5_000; k++) {
+        const z = 1 - (2 * (k + 0.5)) / 5_000
         check(latLngToCell((Math.asin(z) * 180) / Math.PI, (k * 137.50776405) % 360 - 180, res), false)
       }
-      for (const p of getPentagons(res)) for (const c of gridDisk(p, 30)) check(c, true)
+      for (const p of getPentagons(res)) for (const c of gridDisk(p, 10)) check(c, true)
       expect(min, `r${res}`).toBeGreaterThanOrEqual(1)
       expect(max, `r${res}`).toBeLessThan(1.002) // tight: the floor is the hexagons' own area
       expect(nearVertex).toBeLessThan(0.61) // the vertices' squeeze is in the sample

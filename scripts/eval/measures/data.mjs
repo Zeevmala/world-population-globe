@@ -8,11 +8,17 @@
  * h3-js `cellToLatLng`. The per-cell `cellArea` (~3–6 µs a call) is the expensive one:
  * the r8 density maximum only calls it for cells that could beat the running maximum
  * (true area is never below half the nominal area — the pentagon, H3's smallest cell),
- * and the tooltip ratio calls it for every cell of the whole tiers only (r4–r6, 2.5 M
- * cells) — against the area the app's hover path divides by (`src/lib/cellDensity.ts`
- * `trueCellAreaKm2`), with the columns' modelled area (`cellDensities`) beside it. For r7/r8 that would be ~42 M calls (~2–4 min), which `npm run eval` cannot
- * afford; neither tier holds a pentagon (verify:data / the review's audit), and the
- * pentagons set the worst ratio.
+ * and the columns' modelled area (`cellDensities`) is held to it for every cell of the whole
+ * tiers only (r4–r6, 2.5 M cells). The tooltip ratio drives the population layer's own
+ * `onHover` (`src/layers/populationLayer.ts`, the path a pointer and the keyboard's centre pick
+ * take): the real layer is built for each whole tier — r4 and r5 whole as they are drawn, mid
+ * through a cull-sized index set (every pentagon cell + every 16th row, as mid is always drawn
+ * culled) — and every drawn cell is hovered; what it reports (cell, people/km²) is compared with
+ * the row's own population over h3-js `cellArea`. A hover that named the wrong row, divided by
+ * a model or the mean area, or read the wrong population would show here; the old form compared
+ * `trueCellAreaKm2` with `cellArea` — the same call — and was 1 by construction. For r7/r8 the
+ * exact areas would be ~42 M calls (~2–4 min), which `npm run eval` cannot afford; neither tier
+ * holds a pentagon (verify:data / the review's audit), and the pentagons set the worst ratio.
  */
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -99,13 +105,48 @@ export function runFreshness() {
   })
 }
 
+/**
+ * The population layer's real hover for render index k: what its `onHover` hands the store
+ * (`buildPopulationLayer` passed in, so a test can build it from `src/` under vitest).
+ */
+export function hoverOf(buildPopulationLayer, tier, indices, domainMax, cache) {
+  let reported = null
+  const layer = buildPopulationLayer(tier, indices, `eval-${tier.lod}`, true, domainMax, 1, (h) => (reported = h), cache)
+  return (k) => {
+    reported = null
+    layer.props.onHover({ index: k })
+    return reported
+  }
+}
+
+/**
+ * The tooltip's worst density factor over every drawn cell (render index k → row `indices[k]`,
+ * or k when drawn whole): the people/km² `hover(k)` reports ÷ the row's population over its
+ * exact area (`cellArea(id)`), folded to ≤ 1. A hover that names another cell, or none, counts 0.
+ */
+export function worstHoverRatio(tier, ids, indices, hover, cellArea) {
+  let worst = { r: Infinity, ratio: NaN, cell: null }
+  const n = indices ? indices.length : ids.length
+  for (let k = 0; k < n; k++) {
+    const row = indices ? indices[k] : k
+    const h = hover(k)
+    const truth = tier.population[row] / cellArea(ids[row])
+    const ratio = h && h.h3 === ids[row] ? h.density / truth : 0
+    const folded = ratio > 0 ? Math.min(ratio, 1 / ratio) : 0
+    if (folded < worst.r) worst = { r: folded, ratio, cell: ids[row] }
+  }
+  return worst
+}
+
 /** Inside any include box and no exclude box (strict bounds). */
 const inBoxes = (x, y, boxes) => boxes.some(([w, s, e, n]) => x > w && x < e && y > s && y < n)
 
 export async function measureData({ offline }) {
   const manifest = await readManifest()
   const { cellAreaKm2, densityDomainMax } = await importSrc('src/lib/density.ts')
-  const { cellDensities, trueCellAreaKm2 } = await importSrc('src/lib/cellDensity.ts')
+  const { cellDensities, isPentagonWords } = await importSrc('src/lib/cellDensity.ts')
+  const { buildPopulationLayer } = await importSrc('src/layers/populationLayer.ts')
+  const { BoundaryCache, HI_WORD, LO_WORD } = await importSrc('src/lib/h3Boundary.ts')
   const { unitVectors } = await importSrc('src/lib/lod.ts')
   const { h3Words } = await importSrc('src/lib/h3Boundary.ts')
   const { h3Column, packH3 } = await importSrc('src/data/h3Column.ts')
@@ -113,7 +154,7 @@ export async function measureData({ offline }) {
 
   // Positional: stored centroid vs h3-js cellToLatLng, every cell of every tier.
   const offByTier = {}
-  let worstRatio = { r: Infinity }
+  const hoverTiers = []
   let worstModel = { err: 0 }
   let modelSkipped = 0
   let maxTrue = { d: 0 }
@@ -131,6 +172,7 @@ export async function measureData({ offline }) {
       if (wholeTier) {
         const t = { lod: entry.lod, h3Res: res, approxKm: 1, h3: h3Column(packH3(ids)), population: c.population, lng: Float32Array.from(lng), lat: Float32Array.from(lat), maxPopulation: 0 }
         model = cellDensities(new Float32Array(ids.length).fill(1), unitVectors(t), h3Words(t.h3.packed), null, ids.length, nominal)
+        hoverTiers.push({ t, ids })
       }
       for (let i = 0; i < ids.length; i++) {
         const [la, ln] = h3.cellToLatLng(ids[i])
@@ -138,10 +180,6 @@ export async function measureData({ offline }) {
         if (misplaced) off++
         if (wholeTier) {
           const exact = h3.cellArea(ids[i], 'km2')
-          // The area the tooltip divides by (the app's hover path) over the exact area.
-          const r = trueCellAreaKm2(ids[i]) / exact
-          const worst = Math.min(r, 1 / r)
-          if (worst < worstRatio.r) worstRatio = { r: worst, ratio: r, cell: ids[i], lod: entry.lod }
           // The model places a cell by its stored centroid: a misplaced one is the centroid's fault.
           if (misplaced) modelSkipped++
           else {
@@ -182,10 +220,25 @@ export async function measureData({ offline }) {
     value: domainMax / maxTrue.d,
     detail: `legend domain max ${Math.round(domainMax).toLocaleString('en-US')} people/km² (the manifest's maxDensity, src/lib/density.ts) ÷ the densest r8 cell by true area ${Math.round(maxTrue.d).toLocaleString('en-US')} (${maxTrue.cell})`,
   }
+  // The tooltip: hover every drawn cell of the real population layer, per whole tier.
+  let worstRatio = { r: Infinity }
+  let hovered = 0
+  for (const { t, ids } of hoverTiers) {
+    let indices = null
+    if (t.lod === 'mid') {
+      const words = h3Words(t.h3.packed)
+      const rows = []
+      for (let i = 0; i < ids.length; i++) if (i % 16 === 0 || isPentagonWords(words[2 * i + LO_WORD], words[2 * i + HI_WORD])) rows.push(i)
+      indices = Uint32Array.from(rows)
+    }
+    const w = worstHoverRatio(t, ids, indices, hoverOf(buildPopulationLayer, t, indices, densityDomainMax(manifest), new BoundaryCache(1 << 16)), (id) => h3.cellArea(id, 'km2'))
+    if (w.r < worstRatio.r) worstRatio = { ...w, lod: t.lod }
+    hovered += indices ? indices.length : ids.length
+  }
   out['data.tooltip_area_ratio'] = {
     value: worstRatio.r,
     detail:
-      `worst (area the tooltip divides by — src/lib/cellDensity.ts trueCellAreaKm2) ÷ (h3-js cellArea), folded ≤ 1, over every cell of the whole tiers (r4–r6): ${worstRatio.ratio.toFixed(4)} at ${worstRatio.cell} (${worstRatio.lod}). ` +
+      `worst people/km² the population layer's onHover reports ÷ (the row's population ÷ h3-js cellArea), folded ≤ 1, over ${hovered.toLocaleString('en-US')} hovered cells of the whole tiers (r4, r5 whole; mid's pentagons + every 16th row): ${worstRatio.ratio.toFixed(4)} at ${worstRatio.cell} (${worstRatio.lod}). ` +
       `The columns' modelled area (cellDensities) is within ${(worstModel.err * 100).toFixed(2)} % of it at worst (${worstModel.cell}, ${worstModel.lod}; ${modelSkipped} cells with a misplaced stored centroid left out). r7/r8 not scanned (cost, see measures/data.mjs)`,
   }
 

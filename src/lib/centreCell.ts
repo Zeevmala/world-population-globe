@@ -66,6 +66,17 @@ export function centreAnnouncement(picked: HoverInfo | null, ready: boolean): st
 }
 
 /**
+ * What the hover readout panel shows after a settle pick, so that it never disagrees with the live
+ * region: the picked cell; nothing (`null`) when the region says "No population here" — a pointer
+ * readout left from before would name a cell the keyboard user is told is not there; `undefined`
+ * (leave the panel as it is) while nothing is announced yet (`centreAnnouncement` → null).
+ */
+export function settleReadout(picked: HoverInfo | null, announced: string | null): HoverInfo | null | undefined {
+  if (picked) return picked
+  return announced === null ? undefined : null
+}
+
+/**
  * The readout for row `i` of a tier — what a pick resolves to (`populationLayer.ts`
  * `hoverAtRender`): the cell's exact area (h3-js), not the drawn columns' model, and people/km²
  * over it.

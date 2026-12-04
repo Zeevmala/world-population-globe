@@ -20,11 +20,14 @@ const INJECT = {
 out vec3 limbShade_position;
 out vec3 limbShade_toEye;
 `,
-  // GlobeView draws without an offset origin (commonOrigin is 0); added so the position is
-  // absolute common space whatever deck.gl does there.
+  // `geometry.position` and `project.cameraPosition` are both relative to deck.gl's offset origin
+  // (`project.commonOrigin`; viewport-uniforms.js subtracts it from the camera too), so the
+  // direction to the eye is their difference as they are. Only the position the normal is read
+  // from needs the origin added back — the globe's centre is the absolute origin. GlobeView draws
+  // with commonOrigin 0, where either form is the same; this one is right if that changes.
   'vs:DECKGL_FILTER_GL_POSITION': /* glsl */ `
   limbShade_position = geometry.position.xyz + project.commonOrigin;
-  limbShade_toEye = project.cameraPosition - limbShade_position;
+  limbShade_toEye = project.cameraPosition - geometry.position.xyz;
 `,
   'fs:#decl': /* glsl */ `
 in vec3 limbShade_position;

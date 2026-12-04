@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { RETRY_COOLDOWN_MS, RETRY_MAX_ATTEMPTS, WHOLE_TIER_COOLDOWN_MS, WHOLE_TIER_MAX_ATTEMPTS, WHOLE_TIER_MOVE_GAP_MS, retryDelayMs } from './retryPolicy'
-import { TAKEOFF_PRIORITY, WholeTierLoader, isMapMove, planWholeTierRequests, spentBursts, takeoffDue, wholeTierMessage } from './wholeTiers'
+import { TAKEOFF_PRIORITY, WholeTierLoader, failureNotice, isMapMove, planWholeTierRequests, spentBursts, takeoffDue, wholeTierMessage } from './wholeTiers'
 import type { WholeTierState } from './wholeTiers'
 import type { LodData, LodEntry } from '../types'
 
@@ -25,6 +25,7 @@ function harness(fail: (lod: string, attempt: number) => boolean = () => false, 
   const attempts = new Map<string, number>()
   const delivered: string[] = []
   const report = vi.fn<(msg: string, err: unknown) => void>()
+  const warn = vi.fn<(msg: string, err: unknown) => void>()
   const states: [string, WholeTierState | null][] = []
   const load = vi.fn(async (e: LodEntry) => {
     const n = (attempts.get(e.lod) ?? 0) + 1
@@ -44,6 +45,7 @@ function harness(fail: (lod: string, attempt: number) => boolean = () => false, 
     },
     clearTimer: (id) => timers.delete(id as number),
     report,
+    warn,
     onState: (lod, s) => states.push([lod, s]),
   })
   const advance = async (ms: number) => {
@@ -59,7 +61,7 @@ function harness(fail: (lod: string, attempt: number) => boolean = () => false, 
     clock.t = end
     await flush()
   }
-  return { loader, load, attempts, delivered, report, states, timers, clock, advance }
+  return { loader, load, attempts, delivered, report, warn, states, timers, clock, advance }
 }
 
 describe('planWholeTierRequests — the request / retry decision', () => {
@@ -522,7 +524,11 @@ describe('WholeTierLoader — (a) the take-off tier of a search flight', () => {
     h.loader.want(OVERVIEW_ONLY, 'k1', { entry: R5, flight: 1 })
     await flush()
     expect(h.attempts.get('r5')).toBe(1)
-    expect(h.report).toHaveBeenCalledTimes(1)
+    // An optional prefetch: a warning that says it is not retried — not the error a wanted tier gets.
+    expect(h.report).not.toHaveBeenCalled()
+    expect(h.warn).toHaveBeenCalledTimes(1)
+    expect(h.warn.mock.calls[0][0]).toBe(failureNotice('r5', { takeoff: true, wanted: false, errorLogged: false })!.text)
+    expect(h.warn.mock.calls[0][0]).toContain('not retried')
     expect(h.timers.size).toBe(0) // nothing armed for it
     await h.advance(10 * 60_000)
     expect(h.attempts.get('r5')).toBe(1)
@@ -535,9 +541,26 @@ describe('WholeTierLoader — (a) the take-off tier of a search flight', () => {
       await h.advance(1000)
     }
     // 600 flights, 4 requests: a burst of two (the first flight, the one after the 2 s backoff)
-    // and, after its 5-min rest, another — the same pace as a planned request; one error per burst.
+    // and, after its 5-min rest, another — the same pace as a planned request; one warning per
+    // failed request, never an error (the view wanted none of them).
     expect(h.attempts.get('r5')).toBe(1 + 2 * WHOLE_TIER_MAX_ATTEMPTS)
-    expect(h.report).toHaveBeenCalledTimes(3)
+    expect(h.warn).toHaveBeenCalledTimes(1 + 2 * WHOLE_TIER_MAX_ATTEMPTS)
+    expect(h.report).not.toHaveBeenCalled()
+  })
+
+  it('a burst opened by a failed take-off request still logs the error when a request the view made fails', async () => {
+    const h = harness((lod) => lod === 'r5')
+    h.loader.setFlying(true)
+    h.loader.want(OVERVIEW_ONLY, 'k1', { entry: R5, flight: 1 })
+    await flush()
+    expect(h.warn).toHaveBeenCalledTimes(1)
+    h.loader.setFlying(false)
+    await h.advance(retryDelayMs(1)) // past the burst's backoff
+    h.loader.want([R5], 'k2', null) // the view now wants r5: attempt 2 of the burst
+    await flush()
+    expect(h.attempts.get('r5')).toBe(2)
+    expect(h.report).toHaveBeenCalledTimes(1)
+    expect(h.report.mock.calls[0][0]).toContain('retrying up to')
   })
 
   it('stopped (unmount): requests nothing, and a held tier is not delivered', async () => {
@@ -550,6 +573,27 @@ describe('WholeTierLoader — (a) the take-off tier of a search flight', () => {
     h.loader.want(OVERVIEW_ONLY, 'k2', { entry: R5, flight: 2 })
     expect(h.delivered).toEqual([])
     expect(h.attempts.get('r5')).toBe(1)
+  })
+})
+
+describe('failureNotice — what a failed request logs', () => {
+  it('a take-off request the plan does not want: a warning, every time, that claims no retry', () => {
+    for (const errorLogged of [false, true]) {
+      const n = failureNotice('r5', { takeoff: true, wanted: false, errorLogged })
+      expect(n?.level).toBe('warn')
+      expect(n?.text).toContain('optional prefetch')
+      expect(n?.text).not.toContain('retrying')
+    }
+  })
+  it('a wanted tier (also when its request was the take-off one): one error per burst', () => {
+    for (const takeoff of [false, true]) {
+      expect(failureNotice('mid', { takeoff, wanted: true, errorLogged: false })).toEqual({
+        level: 'error',
+        text: `LOD "mid" failed to load; retrying up to ${WHOLE_TIER_MAX_ATTEMPTS} attempts, then again after ${WHOLE_TIER_COOLDOWN_MS / 1000} s or when the map moves`,
+      })
+      expect(failureNotice('mid', { takeoff, wanted: true, errorLogged: true })).toBeNull()
+    }
+    expect(failureNotice('mid', { takeoff: false, wanted: false, errorLogged: false })?.level).toBe('error')
   })
 })
 

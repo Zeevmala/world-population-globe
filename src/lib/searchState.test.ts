@@ -3,9 +3,11 @@ import {
   SEARCH_ERROR,
   SEARCH_HINT,
   SEARCH_HINT_TOUCH,
+  buttonPress,
   enterAction,
   enterHint,
   escapeAction,
+  footerHints,
   initialSearchState,
   searchListKind,
   searchListMessage,
@@ -175,5 +177,47 @@ describe('the keyboard footer and the touch hint', () => {
     expect(searchListMessage('idle', 'cairo')).toBe(SEARCH_HINT)
     // Only the hint changes with the layout.
     for (const k of ['searching', 'error', 'empty'] as const) expect(searchListMessage(k, 'cairo', true)).toBe(searchListMessage(k, 'cairo', false))
+  })
+})
+
+describe('footerHints — the footer names a key only for what it does now', () => {
+  it('a search in flight: no arrows (nothing to move through), no Enter, Esc clears', () => {
+    const { s } = run([...typing('Cairo'), { type: 'submit' }])
+    expect(searchListKind(s)).toBe('searching')
+    expect(footerHints(s, 0, 0)).toEqual({ move: false, enter: null, escape: 'to clear' })
+  })
+  it('an answer with places: arrows and Enter to fly; with none: neither', () => {
+    const { s } = run([...typing('Cairo'), { type: 'submit' }, { type: 'done', term: 'Cairo', results: ['Cairo, Egypt'] }])
+    expect(footerHints(s, 0, 1)).toEqual({ move: true, enter: 'to fly', escape: 'to clear' })
+    const none = run([...typing('Zzyx'), { type: 'submit' }, { type: 'done', term: 'Zzyx', results: [] }]).s
+    expect(footerHints(none, 0, 0)).toEqual({ move: false, enter: null, escape: 'to clear' })
+  })
+  it('the empty field’s suggestions: arrows, Enter to fly, Esc closes', () => {
+    expect(footerHints(initialSearchState<string>(), 0, 6)).toEqual({ move: true, enter: 'to fly', escape: 'to close' })
+  })
+  it('an unsearched term no suggestion matches: Enter to search, no arrows', () => {
+    const { s } = run(typing('Zzyx'))
+    expect(footerHints(s, -1, 0)).toEqual({ move: false, enter: 'to search', escape: 'to close' })
+  })
+})
+
+describe('buttonPress — the search button never leaves a list nothing can close', () => {
+  it('beside an unfocused field it hands the field the keyboard first — the empty field included', () => {
+    const empty = initialSearchState<string>()
+    expect(buttonPress(empty, false)).toEqual({ focusField: true, state: empty, request: null })
+    const one = run(typing('C')).s
+    expect(buttonPress(one, false)).toEqual({ focusField: true, state: one, request: null })
+  })
+  it('it searches the typed term, as Enter does — focused or not', () => {
+    const typed = run(typing('Cairo')).s
+    for (const focused of [false, true]) {
+      const p = buttonPress(typed, focused)
+      expect(p.focusField).toBe(!focused)
+      expect(p.request).toBe('Cairo')
+      expect(p.state).toEqual(searchStep(typed, { type: 'submit' }).state)
+    }
+  })
+  it('with the field focused it takes nothing from it', () => {
+    expect(buttonPress(initialSearchState<string>(), true).focusField).toBe(false)
   })
 })

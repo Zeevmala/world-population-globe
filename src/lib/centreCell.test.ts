@@ -5,7 +5,7 @@ import { h3Column, packH3 } from '../data/h3Column'
 import { rng } from '../test/fixtures'
 import type { LodData, TileSet } from '../types'
 import { NO_POPULATION, cellAnnouncement, cellReadout } from './cellReadout'
-import { ANNOUNCE_SETTLE_MS, announceAllowed, centreAnnouncement, centreReady, drawnTier, hoverInfoAt } from './centreCell'
+import { ANNOUNCE_SETTLE_MS, announceAllowed, centreAnnouncement, centreReady, drawnTier, hoverInfoAt, settleReadout } from './centreCell'
 
 /** A tier of real H3 cells (a disk round each place), rows shuffled — the columns are unsorted. */
 function tierOfPlaces(lod: string, h3Res: number, places: [number, number][]): LodData {
@@ -105,6 +105,22 @@ describe('centreAnnouncement — what the live region says', () => {
   })
   it('nothing picked where the tier is not in yet: say nothing', () => {
     expect(centreAnnouncement(null, false)).toBeNull()
+  })
+})
+
+describe('settleReadout — the panel never disagrees with the live region', () => {
+  const data = tierOfPlaces('mid', 6, [DELHI])
+  const picked = hoverInfoAt(data, 3)
+  it('a picked cell fills the panel', () => {
+    expect(settleReadout(picked, centreAnnouncement(picked, true))).toBe(picked)
+  })
+  it('"No population here" empties it — a pointer readout left in it would name another cell', () => {
+    const said = centreAnnouncement(null, true)
+    expect(said).toBe(NO_POPULATION)
+    expect(settleReadout(null, said)).toBeNull()
+  })
+  it('nothing announced yet (tile not in): the panel is left as it is', () => {
+    expect(settleReadout(null, centreAnnouncement(null, false))).toBeUndefined()
   })
 })
 

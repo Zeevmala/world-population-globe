@@ -1,5 +1,4 @@
 import { h3Column, packH3 } from './h3Column'
-import { readColumns } from './parquet'
 import { DecodePool } from './decodePool'
 import type { DecodeFailure, DecodeResult } from './decode.worker'
 import type { CreateWorker, DecodedTable } from './decodePool'
@@ -38,8 +37,15 @@ const createWorker: CreateWorker = (events) => {
   }
 }
 
-/** Decode on the calling thread. Correct but blocking; the fallback path only. */
+/**
+ * Decode on the calling thread. Correct but blocking; the fallback path only — so the Parquet
+ * reader (hyparquet, ~40 kB, which the workers carry in their own file) is a chunk of its own,
+ * fetched the first time a decode falls back, never on a normal load. If that chunk cannot be
+ * fetched either, the import rejects and so does this decode: the caller sees it as the tier's
+ * load failure (the same path as a failed `.parquet` fetch).
+ */
 async function decodeInline(url: string, priority?: RequestPriority): Promise<DecodedTable> {
+  const { readColumns } = await import('./parquet')
   const cols = await readColumns(url, ['h3', 'population', 'lng', 'lat'], priority)
   const toF32 = (c: ArrayLike<unknown>): Float32Array =>
     c instanceof Float32Array ? c : Float32Array.from(c as ArrayLike<number>)

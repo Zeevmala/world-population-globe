@@ -43,32 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Split the Globe chunk; small fixes: owner 2026-12-03, group "Housekeeping".
-      (1) The Globe chunk is 283 kB gzip, the lowest delivery measure: split what first
-      paint does not need (night basemap path, search/geocoder UI, help, the bench route)
-      into lazy chunks; print before/after per chunk. (2) A manifest without `maxDensity`
-      fails loudly in `loadManifest` or falls back as the Backlog note says — never a
-      silent domain of 0. (3) `lighting_qa.mjs`' OCEAN capture uses the flat basemap.
-      (4) `data.tooltip_area_ratio` probes the layer's real hover path. (5) `build_lods.py`
-      / `build_tiles.py`: ORDER BY a scan row number so a rebuild keeps row order; pin
-      the duckdb version; `docs/data.md` r8 total 502,427,676 B. The rebuild itself is
-      NOT run here (no `spatial` extension) — say so in the Done note; `public/data/**`
-      untouched. (6) `verify_live.mjs` fetches the relief and the Black Marble file.
-      (7) `docs/architecture.md`: the JPEG sentence. (8) Trim the unit suite as tick 13's
-      note says (target ≤ 15 s; print before/after). (9) Leftovers the checkers of ticks
-      36–38 found (added 2026-12-04): an empty keyboard settle pick clears the readout
-      panel (`Globe.tsx`: live region and panel never disagree); Enter / click on the
-      Search button with an unfocused empty field does not leave a list that Escape and
-      a globe click cannot close; the pending search footer does not offer "↑ ↓ to move";
-      a failed take-off r5 request logs a true message at `console.warn` (an optional
-      prefetch, never on the retry timer); `limbShadeExtension.ts` `toEye` does not add
-      `commonOrigin`.
-      Accept: (a) entry + Globe first-paint gzip bytes lower than today, delivery eval
-      does not regress, no flash of missing UI (headless: search and help work on first
-      use); (b) tests for 2, 4 and each part of 9 a pure function decides; (c) `git diff --stat public/data` empty; (d) pipeline
-      scripts still vectorized SQL, no row loops; (e) `npm test` time printed.
-      Gate: verify + qa:render.
-
 - [ ] Curate the knowledge inbox: owner 2026-12-03, group "Housekeeping". 110+ entries
       wait in `knowledge/INBOX.md`; `factory.inbox_waiting` scores 0. Follow
       `knowledge/README.md`'s curation rules exactly (this item IS a curation pass: the
@@ -2417,3 +2391,66 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       queued into the next item's small fixes); no re-announcement when the cell is
       unchanged; the arrow step changed from HEAD's `max(0.35°, 24/2^z)`; iOS VoiceOver
       has no arrow keys, so touch stays pointer-only.
+
+- [x] Split the Globe chunk; small fixes: owner 2026-12-03, group "Housekeeping".
+      (1) The Globe chunk is 283 kB gzip, the lowest delivery measure: split what first
+      paint does not need (night basemap path, search/geocoder UI, help, the bench route)
+      into lazy chunks; print before/after per chunk. (2) A manifest without `maxDensity`
+      fails loudly in `loadManifest` or falls back as the Backlog note says — never a
+      silent domain of 0. (3) `lighting_qa.mjs`' OCEAN capture uses the flat basemap.
+      (4) `data.tooltip_area_ratio` probes the layer's real hover path. (5) `build_lods.py`
+      / `build_tiles.py`: ORDER BY a scan row number so a rebuild keeps row order; pin
+      the duckdb version; `docs/data.md` r8 total 502,427,676 B. The rebuild itself is
+      NOT run here (no `spatial` extension) — say so in the Done note; `public/data/**`
+      untouched. (6) `verify_live.mjs` fetches the relief and the Black Marble file.
+      (7) `docs/architecture.md`: the JPEG sentence. (8) Trim the unit suite as tick 13's
+      note says (target ≤ 15 s; print before/after). (9) Leftovers the checkers of ticks
+      36–38 found (added 2026-12-04): an empty keyboard settle pick clears the readout
+      panel (`Globe.tsx`: live region and panel never disagree); Enter / click on the
+      Search button with an unfocused empty field does not leave a list that Escape and
+      a globe click cannot close; the pending search footer does not offer "↑ ↓ to move";
+      a failed take-off r5 request logs a true message at `console.warn` (an optional
+      prefetch, never on the retry timer); `limbShadeExtension.ts` `toEye` does not add
+      `commonOrigin`.
+      Accept: (a) entry + Globe first-paint gzip bytes lower than today, delivery eval
+      does not regress, no flash of missing UI (headless: search and help work on first
+      use); (b) tests for 2, 4 and each part of 9 a pure function decides; (c) `git diff --stat public/data` empty; (d) pipeline
+      scripts still vectorized SQL, no row loops; (e) `npm test` time printed.
+      Gate: verify + qa:render.
+      DONE 2026-12-04 (tick 39; gate green: verify 64 s + verify:data 76 s + qa:render
+      PASS; fresh checker PASS a–e, measured against a HEAD worktree).
+      (1) First-paint JS 383,701 → 372,126 B gzip over the same 6 files (index 77,171 →
+      76,348; Globe 288,724 → 277,969; jsx-runtime, webgl-device, decode worker,
+      FirstRunCue unchanged). Newly split: only the main-thread Parquet fallback
+      (`parquet-*`, 13.4 kB, fetched when a worker dies) and `wholeTierStatus.ts` out of
+      the entry. Help and the bench route were already chunks; the night-basemap path and
+      the search/geocoder UI were NOT split — Globe is still 278 kB against the 250 kB
+      target. React.lazy/Suspense replaced by `src/lib/lazyChunk.ts` + `useChunk.ts`
+      (one shared import, a failed one is forgotten and refetched; help preloads at idle
+      after the overview paints); a failed globe chunk shows a `role=alert` panel while
+      search and help keep working. `delivery.mjs` hero closure no longer follows the
+      Globe chunk's dynamic imports (bench, Parquet fallback — never fetched at first
+      paint); the checker ruled it a correction: HEAD scores 92.8 old / 92.9 new, now 93.3.
+      (2) `src/lib/manifest.ts`: no `maxDensity` → fallback + warning; neither field → throw.
+      (3) was already done at HEAD (bf7e71ec). (4) `tooltip_area_ratio` hovers the real
+      layer (591,135 cells, 1.000; a mean-area hover scores 0.505) — it could not fail
+      before. (5) `scan_row` ordering + `duckdb==2.0.1` pin; ordering proven on a stand-in
+      source only. THE DATA REBUILD WAS NOT RUN (no `spatial` extension); `public/data/**`
+      untouched. A rebuild will not be byte-identical (mixed duckdb footers 1.5.3 / 2.0.0 /
+      2.0.1; 269 r8 tiles hold two descending runs) — sums and cell sets would be.
+      (6) `verify_live.mjs` `basemapProblems` (status, type, JPEG markers, size, sha256 vs
+      the committed file) — not yet run against a deploy. (7) JPEG sentence as measured.
+      (8) `npm test` 33.8 s → 27.2 s median (785 → 814 tests), same expect counts; the
+      ≤ 15 s target is NOT met and the checker agrees it cannot be without cutting the
+      sole test of an invariant. (9) all five leftovers fixed; checker's own script shows
+      each failing at HEAD and passing now; in GLOBE mode deck's `commonOrigin` is 0.
+      New `scripts/qa/first_use.mjs` (production build, six phases; not in the gate):
+      passes, ONE CHECK FLAKY — "help opens once its chunk is reachable again" failed in
+      2 of the checker's 3 full runs (the app's retry worked in 5 diagnostic runs).
+      OWNER, real hardware: first paint over a real link; the pipeline rebuild on a
+      machine with `spatial`; the verify-live basemap checks on the next deploy.
+      Leftovers: first_use waits on wall-clock, not app state, never asserts focus before
+      `?`, and would not notice a statically imported gpuBench; `limbShadeExtension.ts`
+      comment wrongly says `geometry.position` is origin-relative on the globe;
+      `build_tiles.py` `SET threads = 1` has no try/finally; restate the unit-suite
+      target (~25 s); split night basemap / search UI out of Globe, or record why not.

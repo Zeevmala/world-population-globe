@@ -103,13 +103,22 @@ def build_tier(con: duckdb.DuckDBPyConnection, tier: Tier) -> dict:
     )
     centroid = centroid_4326(geom_col, table="src")
     join, lng, lat = lng_lat_sql(h3_expr, f"ST_X({centroid})", f"ST_Y({centroid})")
+    # Rows keep the source's order (Kontur's GeoPackage order, as every committed file has
+    # it): the LEFT JOIN above does not preserve it, so each source row is numbered as it is
+    # scanned (`row_number() OVER ()` — a streaming window, in scan order) and the result is
+    # ORDER BY that number. Without it a rebuild reorders rows (content identical, bytes not).
     select = f"""
+        WITH src AS (
+            SELECT *, row_number() OVER () AS scan_row
+            FROM ST_Read('{src}') AS src
+            {where}
+        )
         SELECT {h3_expr}                          AS h3,
                CAST(src."{pop_col}" AS FLOAT)     AS population,
                {lng}                              AS lng,
                {lat}                              AS lat
-        FROM ST_Read('{src}') AS src {join}
-        {where}
+        FROM src {join}
+        ORDER BY src.scan_row
     """
     con.execute(
         f"COPY ({select}) TO '{tier.out_path.as_posix()}' (FORMAT PARQUET, COMPRESSION SNAPPY)"

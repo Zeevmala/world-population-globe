@@ -808,6 +808,35 @@ agent flagged the same thing it is listed once with all of them named.
 - [missing] Node-imported `src` modules need `.ts` import extensions all the way down.
 - [wrong] Item wording "true cell width" for the readout: the tooltip shows exact area.
 
+### 2026-12-04 · tick 39 · Globe chunk split; small fixes
+
+- [wrong] Item part 3 (lighting_qa OCEAN capture on the flat basemap) was already done at
+  HEAD (bf7e71ec). A queue part should be checked against the tree before it is queued.
+- [stale] Unit-suite target "≤ 15 s" (tick 13) predates 300+ tests. ~70 s of test time
+  over 3 workers on this 4-CPU box; the slowest tests are each the sole test of an
+  invariant. Suggest ~25 s. `tierBands` LRU (4 canvases) thrashes when a test loops
+  canvas-innermost — loop canvas outermost.
+- [missing] DuckDB write order: a LEFT JOIN does not keep row order; `row_number() OVER ()`
+  follows scan order (matched `file_row_number` on 3 M rows / 150 row groups / 4 threads,
+  duckdb 2.0.1); a PARTITION_BY COPY keeps incoming order only if ordered by (partition
+  key, row) AND `threads = 1`.
+- [missing] Committed Parquet footers carry mixed duckdb versions (1.5.3 r8, 2.0.0 r5/r7,
+  2.0.1 overview/mid) and 269 r8 tiles hold two descending h3 runs: no rebuild is
+  byte-identical; verify by sums and cell sets, not bytes.
+- [wrong] `delivery.hero_total_mb` followed the Globe chunk's dynamic imports and so
+  counted gpuBench, which first paint never fetches.
+- [wrong] `data.tooltip_area_ratio` compared one call with itself — always 1 — until this
+  tick. Another vacuous check; a measure needs a case that makes it fail.
+- [missing] React.lazy with no error boundary: a rejected chunk import unmounts the app
+  and the rejection is cached. Lazy features use `lib/lazyChunk` + `useChunk`. Chromium
+  does refetch a failed dynamic `import()` (measured).
+- [missing] Under SwiftShader the Search field's 150 ms blur timer can fire seconds late;
+  a headless "closes on outside click" check must poll. `first_use.mjs`' help-retry check
+  is flaky for an unexplained reason (2 of 3 full runs) and waits on wall-clock.
+- [wrong] `limbShadeExtension.ts` comment: in GLOBE mode `project_position` is absolute
+  and `getOffsetOrigin` turns offset mode off, so `commonOrigin` is always 0 — both
+  vectors are absolute; nothing is "right if that changes".
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,
