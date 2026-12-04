@@ -581,6 +581,18 @@ src/
     once its band is reached, is not. One slot: at most one tier's cull for one window and its
     container (≤ ~20 MB at the 120 k cap). The swap frame still uploads, and on a real GPU that
     upload is unmeasured.
+  - **What is under the pointer comes from a pick** (tick 38, the keyboard readout). On `_GlobeView`
+    the columns are drawn a few px away from where the JS `viewport.project()` puts the same lng/lat:
+    measured headless on SwiftShader (a real GPU is unmeasured) at 26° N 80.5° E, (−0.9, −4.3) px at zoom 9 and (−1.9, −7.9) px at zoom 10 — a
+    roughly constant ~0.5 km on the ground, the same with the columns flattened (elevationScale 0),
+    of the opposite sign at 55.75° N (+2.4 px, z10) — so not column parallax and not our geometry
+    (held equal to the stock tesselator, `columnGeometry.test.ts`); most likely the precision of the
+    shader's globe projection, which varies by GPU. A cell is ~6–12 px across from zoom 9, so
+    `latLngToCell(view centre)` named the drawn cell at only 3–5 of 16 nearby views at r8 (9/16 at
+    r7 z7.6, 16/16 at mid z6.5; at r4 z1.7 too, over Tokyo, it named another cell). Anything
+    that must name the cell the picture shows under the reticle or pointer comes from a deck.gl pick
+    (`Globe.tsx` keyboard readout: one `pickObject` at the canvas centre per settle, resolved by the
+    layer's own hover path, `populationLayer.ts` `pickedHoverInfo`; `scripts/qa/keyboard_cell.mjs`).
 
 ## 5. Deploy
 

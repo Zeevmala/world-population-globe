@@ -1,20 +1,7 @@
 import { useEffect } from 'react'
 import { HERO_CENTER, heroZoom } from '../lib/hero'
+import { keyPan, keyViewChange } from '../lib/keyboardNav'
 import { useGlobeStore } from '../store/useGlobeStore'
-import { ZOOM_STEP } from './Controls'
-
-/** Latitude clamp — the poles are a projection singularity, stop just short. */
-const LAT_LIMIT = 85
-
-const wrapLng = (lng: number): number => ((((lng + 180) % 360) + 360) % 360) - 180
-
-/**
- * Pan step in degrees for one arrow press. Scales with zoom so a press moves a
- * comparable fraction of the viewport at r4 cells and at r8 cells.
- */
-function panStep(zoom: number, fast: boolean): number {
-  return Math.max(0.35, 24 / Math.pow(2, zoom)) * (fast ? 3 : 1)
-}
 
 interface KeyboardShortcutsProps {
   onFocusSearch: () => void
@@ -57,33 +44,17 @@ export function KeyboardShortcuts({
       const store = useGlobeStore.getState()
       const view = store.viewState
 
+      // Camera keys (`lib/keyboardNav.ts`): arrows pan a fraction of the view and stop the idle
+      // spin; +/− are the zoom buttons' nudge (`zoomBy`, which stops it too).
+      const change = keyViewChange(e.key)
+      if (change) {
+        e.preventDefault()
+        if (change.kind === 'zoom') store.zoomBy(change.delta)
+        else useGlobeStore.setState(keyPan(view, change.east, change.north, store.canvas, e.shiftKey))
+        return
+      }
+
       switch (e.key) {
-        case 'ArrowUp':
-        case 'ArrowDown':
-        case 'ArrowLeft':
-        case 'ArrowRight': {
-          e.preventDefault()
-          const step = panStep(view.zoom, e.shiftKey)
-          const dLat = e.key === 'ArrowUp' ? step : e.key === 'ArrowDown' ? -step : 0
-          const dLng = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0
-          store.setAutoRotate(false)
-          store.setViewState({
-            ...view,
-            longitude: wrapLng(view.longitude + dLng),
-            latitude: Math.min(LAT_LIMIT, Math.max(-LAT_LIMIT, view.latitude + dLat)),
-          })
-          return
-        }
-        case '+':
-        case '=':
-          e.preventDefault()
-          store.zoomBy(ZOOM_STEP)
-          return
-        case '-':
-        case '_':
-          e.preventDefault()
-          store.zoomBy(-ZOOM_STEP)
-          return
         case '/':
           e.preventDefault()
           onFocusSearch()

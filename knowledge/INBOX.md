@@ -782,6 +782,32 @@ agent flagged the same thing it is listed once with all of them named.
 - [stale] `legendTicks.ts` `LEGEND_PANEL_PX` comment: the panel is no longer fixed "at
   every viewport" (narrower under 376 px — `hudLayout.ts`).
 
+### 2026-12-04 · tick 38 · keyboard route to a cell's value
+
+- [wrong] The item's premise "looked up by H3 index of the view centre — no GPU picking
+  needed". On `_GlobeView` the drawn columns sit ~0.5 km on the ground from JS
+  `viewport.project()` (px offset doubles per zoom level, sign varies by place, unchanged
+  with `elevationScale` 0; our geometry equals the stock tesselator), so from ~z9 the
+  geographic cell is usually a neighbour of the drawn one. Anything "under the pointer /
+  reticle" that must match the picture comes from a pick. Measured on SwiftShader only.
+  check: `node scripts/qa/keyboard_cell.mjs` (keyboard vs real hover at 13 places).
+- [missing] A maker's headless check that tests one deep-zoom place can pass by luck
+  (Delhi z8.4 agreed); the checker's 16-views-per-zoom agreement table found the defect.
+- [missing] deck.gl's event root is a Tab stop: mjolnir.js `KeyInput` sets `tabIndex = 0`
+  on `.deck-events-root`, and the controller's `keyboard` defaults to true. The globe's
+  Tab stop is `Globe.tsx`'s application wrapper; deck's root is set to −1 in `onLoad`.
+- [missing] The "keeps no per-cell JS object" container test counts every object reachable
+  from the container, so even a back-reference to its LodData breaks it; side data goes in
+  a WeakMap keyed by the container.
+- [missing] Whole-tier H3 columns are not sorted (overview, mid unsorted; tiles in load
+  order): a lookup by H3 is a linear scan, 10–17 ms for a full miss on mid in Node.
+- [missing] Headless limits: the 120 k cap cannot be reached from the UI with the
+  committed data (only with `cap` lowered, as the GPU bench does); key-repeat / debounce
+  timing cannot be tested on SwiftShader (a key press blocks > 1 s at mid / r8); a
+  zoomed-in view's corner is globe, so "park the mouse in a corner" leaves a hover.
+- [missing] Node-imported `src` modules need `.ts` import extensions all the way down.
+- [wrong] Item wording "true cell width" for the readout: the tooltip shows exact area.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

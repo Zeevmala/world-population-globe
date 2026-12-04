@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import DeckGL from '@deck.gl/react'
 import type { DeckGLRef } from '@deck.gl/react'
 import {
@@ -7,7 +8,7 @@ import {
   DirectionalLight,
   LightingEffect,
 } from '@deck.gl/core'
-import type { GlobeViewState } from '../types'
+import type { GlobeViewState, HoverInfo } from '../types'
 import { useGlobeStore } from '../store/useGlobeStore'
 import { useGlobeLayers } from '../layers/useGlobeLayers'
 import { useGlobeData } from '../data/useGlobeData'
@@ -19,6 +20,8 @@ import { FLIGHT_MS, flightTween } from '../lib/flight'
 import { stopsAutoRotate } from '../lib/autoRotate'
 import type { InteractionState } from '../lib/autoRotate'
 import { formatHash } from '../lib/urlState'
+import { ANNOUNCE_SETTLE_MS, announceAllowed, centreAnnouncement, centreReady, drawnTier } from '../lib/centreCell'
+import { pickedHoverInfo } from '../layers/populationLayer'
 import { AMBIENT_INTENSITY, HEADLIGHT_INTENSITY, RIM_INTENSITY, aimLights } from '../lib/lighting'
 import { parseBenchFlag } from '../bench/flag'
 import { BENCH_DEPS } from '../bench/deps'
@@ -50,7 +53,66 @@ function whenIdle(fn: () => void): void {
   else setTimeout(fn, 0)
 }
 
-const CONTROLLER = { inertia: 300, scrollZoom: { smooth: true } as const }
+// `keyboard: false`: the camera keys have one handler, `KeyboardShortcuts` (`lib/keyboardNav.ts`) —
+// deck.gl's controller would otherwise also take arrows and +/− on its focused event root.
+const CONTROLLER = { inertia: 300, scrollZoom: { smooth: true } as const, keyboard: false }
+
+/**
+ * The keyboard route to a cell's value: while the globe holds keyboard focus, the cell DRAWN under
+ * the centre reticle — one deck.gl pick at the canvas centre, resolved by the layer's own hover path
+ * (`populationLayer.ts` `pickedHoverInfo`) — once the view has held still for ANNOUNCE_SETTLE_MS;
+ * never during the idle spin, a flight or a drag, never for a pointer user (`lib/centreCell.ts`).
+ * The picked cell also fills the hover readout panel, for a sighted keyboard user; that readout goes
+ * when the view moves or focus leaves, and a pointer hover simply replaces it.
+ * Returns the live region's text; '' when focus leaves, so coming back announces again.
+ */
+function useCentreAnnouncement(keyboardFocus: boolean, deckRef: RefObject<DeckGLRef | null>): string {
+  const [text, setText] = useState('')
+  /** The readout this hook put in the panel (cleared only while it is still the one shown). */
+  const shown = useRef<HoverInfo | null>(null)
+  const viewState = useGlobeStore((s) => s.viewState)
+  const activeLod = useGlobeStore((s) => s.activeLod)
+  const data = useGlobeStore((s) => s.data)
+  const tiles = useGlobeStore((s) => s.tiles)
+  const autoRotate = useGlobeStore((s) => s.autoRotate)
+  const flying = useGlobeStore((s) => s.flyTarget !== null)
+  const dragging = useGlobeStore((s) => s.isDragging)
+  const clearShown = () => {
+    const s = useGlobeStore.getState()
+    if (shown.current && s.hover === shown.current) s.setHover(null)
+    shown.current = null
+  }
+  // The keyboard readout names the cell under the reticle: it goes as soon as the view moves.
+  useEffect(clearShown, [viewState])
+  useEffect(() => {
+    if (!announceAllowed({ keyboardFocus, autoRotate, flying, dragging })) return
+    const t = setTimeout(() => {
+      const deck = deckRef.current?.deck
+      if (!deck) return
+      const s = useGlobeStore.getState()
+      // One pick per settle, never per frame: what is drawn there, as a pointer hover would see it.
+      const picked = pickedHoverInfo(
+        deck.pickObject({ x: s.canvas.width / 2, y: s.canvas.height / 2, layerIds: ['population'] }),
+      )
+      const msg = centreAnnouncement(picked, centreReady(s.viewState, drawnTier(s.activeLod, s.data, s.tiles)))
+      if (msg === null) return
+      setText(msg)
+      if (picked) {
+        shown.current = picked
+        s.setHover(picked)
+      }
+    }, ANNOUNCE_SETTLE_MS)
+    return () => clearTimeout(t)
+  }, [keyboardFocus, autoRotate, flying, dragging, viewState, activeLod, data, tiles, deckRef])
+  // Focus gone: empty the live region (through a timer, so no cascading render) and the readout.
+  useEffect(() => {
+    if (keyboardFocus) return
+    clearShown()
+    const t = setTimeout(() => setText(''), 0)
+    return () => clearTimeout(t)
+  }, [keyboardFocus])
+  return text
+}
 
 // Adaptive device-pixel ratio. While the globe is in motion (drag / spin / fly) it's
 // fill-rate bound, so cap the buffer at 1.5× CSS px to protect the frame budget. Once
@@ -87,6 +149,12 @@ export function Globe() {
   const basemapPainted = useGlobeStore((s) => s.basemapPainted)
   const populationDrawn = layers.some((l) => l.id === 'population')
   const paintedRef = useRef(false)
+  // The globe as one focusable control (`role="application"`, below); keyboard focus only —
+  // a pointer focuses deck's event root inside it, never this element.
+  const rootRef = useRef<HTMLDivElement>(null)
+  const deckRef = useRef<DeckGLRef | null>(null)
+  const [keyboardFocus, setKeyboardFocus] = useState(false)
+  const announcement = useCentreAnnouncement(keyboardFocus, deckRef)
 
   // `?bench=gpu` (`npm run bench:gpu`) starts the GPU benchmark: its runner is a chunk of its
   // own, fetched only under the flag, and borrows the render path through `BENCH_DEPS`
@@ -206,37 +274,81 @@ export function Globe() {
   }, [viewState, autoRotate])
 
   return (
-    <DeckGL
-      ref={(r: DeckGLRef | null) => {
-        // Dev-only debug handle (mirrors `__globe`): lets QA tooling inspect the
-        // live deck instance (active sublayers, metrics) without a UI.
-        if (import.meta.env.DEV) {
-          ;(globalThis as unknown as { __deck?: unknown }).__deck = r?.deck ?? undefined
-        }
-      }}
-      views={GLOBE_VIEW}
-      viewState={viewState}
-      controller={CONTROLLER}
-      useDevicePixels={Math.min(
-        window.devicePixelRatio || 1,
-        sharp ? STILL_PIXEL_RATIO : MOTION_PIXEL_RATIO,
-      )}
-      onViewStateChange={(e) => setViewState(e.viewState as unknown as GlobeViewState)}
-      // The viewport cull keeps what this canvas shows, so its size is part of the cull key.
-      onResize={({ width, height }) => setCanvas(width, height)}
-      onDeviceInitialized={(device) => setMaxTextureSize(device.limits.maxTextureDimension2D)}
-      onAfterRender={() => {
-        if (!populationDrawn || paintedRef.current) return
-        paintedRef.current = true
-        whenIdle(basemapPainted)
-      }}
-      onInteractionStateChange={(s: InteractionState) => {
-        setDragging(!!s.isDragging)
-        // A drag or a wheel / pinch zoom stops the idle spin (`lib/autoRotate.ts`).
-        if (autoRotate && stopsAutoRotate(s)) setAutoRotate(false)
-      }}
-      effects={[LIGHTING]}
-      layers={layers}
-    />
+    <>
+      {/* The globe as ONE labelled, focusable control. `application`: its keys (arrows, +/−) are
+          the app's, and a screen reader in browse mode would otherwise take the arrows for reading
+          — focusing an `application` puts NVDA / JAWS in focus mode, so they reach
+          `KeyboardShortcuts`. Nothing readable lives inside it (the canvas is opaque to assistive
+          tech); the cell's value is read out through the live region below. deck.gl's own event
+          root is taken out of the tab order on load, so this is the globe's one Tab stop. */}
+      <div
+        ref={rootRef}
+        role="application"
+        aria-roledescription="globe"
+        aria-label="World population globe"
+        aria-describedby="globe-keys"
+        tabIndex={0}
+        className="globe-focus absolute inset-0"
+        onFocus={(e) => {
+          if (e.target === e.currentTarget) setKeyboardFocus(e.currentTarget.matches(':focus-visible'))
+        }}
+        onBlur={(e) => {
+          if (e.target === e.currentTarget) setKeyboardFocus(false)
+        }}
+      >
+        <DeckGL
+          ref={(r: DeckGLRef | null) => {
+            deckRef.current = r
+            // Dev-only debug handle (mirrors `__globe`): lets QA tooling inspect the
+            // live deck instance (active sublayers, metrics) without a UI.
+            if (import.meta.env.DEV) {
+              ;(globalThis as unknown as { __deck?: unknown }).__deck = r?.deck ?? undefined
+            }
+          }}
+          views={GLOBE_VIEW}
+          viewState={viewState}
+          controller={CONTROLLER}
+          useDevicePixels={Math.min(
+            window.devicePixelRatio || 1,
+            sharp ? STILL_PIXEL_RATIO : MOTION_PIXEL_RATIO,
+          )}
+          onViewStateChange={(e) => setViewState(e.viewState as unknown as GlobeViewState)}
+          // The viewport cull keeps what this canvas shows, so its size is part of the cull key.
+          onResize={({ width, height }) => setCanvas(width, height)}
+          onDeviceInitialized={(device) => setMaxTextureSize(device.limits.maxTextureDimension2D)}
+          // deck.gl's input layer (mjolnir.js) makes its event root a Tab stop with no name; the
+          // control above is the globe's Tab stop. Still focusable by a click (tabindex −1).
+          onLoad={() => {
+            const events = rootRef.current?.querySelector<HTMLElement>('.deck-events-root')
+            if (events) events.tabIndex = -1
+          }}
+          onAfterRender={() => {
+            if (!populationDrawn || paintedRef.current) return
+            paintedRef.current = true
+            whenIdle(basemapPainted)
+          }}
+          onInteractionStateChange={(s: InteractionState) => {
+            setDragging(!!s.isDragging)
+            // A drag or a wheel / pinch zoom stops the idle spin (`lib/autoRotate.ts`).
+            if (autoRotate && stopsAutoRotate(s)) setAutoRotate(false)
+          }}
+          effects={[LIGHTING]}
+          layers={layers}
+        />
+        {/* The centre reticle: shown only while the control above has keyboard focus
+            (`.globe-focus:focus-visible`, index.css); the announced cell is the one under it. */}
+        <svg className="globe-reticle" width="44" height="44" viewBox="-22 -22 44 44" aria-hidden="true">
+          <path d="M0 -20V-8M0 8V20M-20 0H-8M8 0H20" />
+          <path d="M0 -20V-8M0 8V20M-20 0H-8M8 0H20" />
+        </svg>
+      </div>
+      <p id="globe-keys" className="sr-only">
+        Arrow keys pan, plus and minus zoom. The value of the cell at the centre is read out when the
+        view stops moving. Press R to stop the rotation.
+      </p>
+      <p role="status" aria-live="polite" className="sr-only" data-globe-readout="">
+        {announcement}
+      </p>
+    </>
   )
 }

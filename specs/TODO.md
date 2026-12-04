@@ -43,24 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Keyboard route to a cell's value (WCAG 2.1.1): owner 2026-12-03, group "Phone and
-      keyboard fixes". The first Tab stop is deck's unlabelled `div.deck-events-root` and
-      a cell's value can be read only by pointer. Make the globe one labelled, focusable
-      control: arrow keys pan, +/- zoom (existing tweens — no `FlyToInterpolator`, no
-      `around` zoom), and while it has keyboard focus a centre reticle shows; the cell
-      under the reticle (looked up from the columnar arrays by H3 index of the view
-      centre at the drawn tier's resolution — no per-cell objects, no GPU picking needed)
-      is announced through a polite live region, debounced to the settle, with the same
-      text the tooltip gives (density, people, true cell width) or "No population here".
-      The reticle is hidden for pointer users.
-      Accept: (a) pure tests: centre → cell lookup at each tier incl. the antimeridian
-      and a pole view; the announcement text equals the tooltip's formatter output; key →
-      view-change mapping; (b) headless: Tab reaches the globe with an accessible name;
-      arrows move the view; the live region's text changes after settle and matches the
-      tooltip at the same point; nothing announced during auto-rotate; (c) LOOK: reticle
-      at 1280×800 and 390×844.
-      Gate: verify + qa:render.
-
 - [ ] Split the Globe chunk; small fixes: owner 2026-12-03, group "Housekeeping".
       (1) The Globe chunk is 283 kB gzip, the lowest delivery measure: split what first
       paint does not need (night basemap path, search/geocoder UI, help, the bench route)
@@ -2380,3 +2362,51 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       667×375 / 740×360 About panel rises under the search field; pending footer still
       says "↑ ↓ to move". Not verified: real iOS / Android, iPadOS pointer type, Safari's
       keyboard access to a scroll region with no focusable child.
+
+- [x] Keyboard route to a cell's value (WCAG 2.1.1): owner 2026-12-03, group "Phone and
+      keyboard fixes". The first Tab stop is deck's unlabelled `div.deck-events-root` and
+      a cell's value can be read only by pointer. Make the globe one labelled, focusable
+      control: arrow keys pan, +/- zoom (existing tweens — no `FlyToInterpolator`, no
+      `around` zoom), and while it has keyboard focus a centre reticle shows; the cell
+      under the reticle (looked up from the columnar arrays by H3 index of the view
+      centre at the drawn tier's resolution — no per-cell objects, no GPU picking needed)
+      is announced through a polite live region, debounced to the settle, with the same
+      text the tooltip gives (density, people, true cell width) or "No population here".
+      The reticle is hidden for pointer users.
+      Accept: (a) pure tests: centre → cell lookup at each tier incl. the antimeridian
+      and a pole view; the announcement text equals the tooltip's formatter output; key →
+      view-change mapping; (b) headless: Tab reaches the globe with an accessible name;
+      arrows move the view; the live region's text changes after settle and matches the
+      tooltip at the same point; nothing announced during auto-rotate; (c) LOOK: reticle
+      at 1280×800 and 390×844.
+      Gate: verify + qa:render.
+      DONE 2026-12-04 (tick 38; gate green: verify 72 s + qa:render PASS; first checker FAIL
+      → one send-back → fresh checker PASS a–c).
+      The globe is one `role=application` control ("World population globe", key help via
+      `aria-describedby`); deck's event root is tabIndex −1 and its controller keyboard is
+      off, so `KeyboardShortcuts` stays the one key handler. Arrows pan 1/8 of the shorter
+      side (≤ 10°, Shift ×3, longitude step ≤ 90°, lat ±85) and stop auto-rotate; +/− use
+      the existing nudge (`src/lib/keyboardNav.ts`). Under keyboard focus a reticle marks
+      the centre; after a 700 ms settle ONE `deck.pickObject` at the canvas centre names
+      the cell through the layer's own hover path (`pickedHoverInfo`), read out by a polite
+      live region outside the application and shown in the hover panel
+      (`src/lib/centreCell.ts`, `src/lib/cellReadout.ts` — one formatter).
+      DEVIATION from this item's text, decided by the orchestrator: a pick, not "H3 index
+      of the view centre … no GPU picking needed". The FAIL measured why: on `_GlobeView`
+      columns are drawn ~0.5 km from where JS `viewport.project()` puts them (≈ −4 px at
+      z9, −8 px at z10 at 26° N 80.5° E; sign varies by place; same when flattened), so
+      the view-centre cell was a neighbour of the drawn one in 13/16 views at r8 z9.
+      After the fix keyboard = real pointer hover at 24/24 of the checker's own views
+      (+ 11/11 at DPR 2, 11/11 at 390×844 touch on and off); 0 picks during spin, flight,
+      drag or pointer focus. The readout says the cell's exact AREA (as the tooltip does),
+      not a width. New `scripts/qa/keyboard_cell.mjs` (13-place sweep, not in the gate).
+      LOOK (owner): session scratchpad `kbd/1280x800-2-reticle-columns.png`,
+      `kbd/390x844-2-reticle-columns.png`.
+      OWNER, real devices: NVDA / JAWS / VoiceOver — does focusing the globe switch to
+      focus mode, is each settle spoken once, does "globe" read sensibly; real-GPU size of
+      the draw offset.
+      Leftovers: an empty settle pick leaves a stale pointer readout in the panel while
+      the live region says "No population here" (`Globe.tsx` — `setHover(null)` missing;
+      queued into the next item's small fixes); no re-announcement when the cell is
+      unchanged; the arrow step changed from HEAD's `max(0.35°, 24/2^z)`; iOS VoiceOver
+      has no arrow keys, so touch stays pointer-only.

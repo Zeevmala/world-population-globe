@@ -20,7 +20,7 @@ import { BoundaryCache } from '../lib/h3Boundary'
 import { maxColumnHeightM } from '../lib/scales'
 import { MANIFEST, rng } from '../test/fixtures'
 import type { HoverInfo, LodData } from '../types'
-import { POPULATION_MATERIAL, buildPopulationLayer } from './populationLayer'
+import { POPULATION_MATERIAL, buildPopulationLayer, pickedHoverInfo } from './populationLayer'
 import type { DataContainer } from './populationLayer'
 
 type Info = { index: number }
@@ -289,6 +289,53 @@ describe('population layer', () => {
     )
     onHover({ index: -1 })
     expect(setHover).toHaveBeenLastCalledWith(null)
+  })
+})
+
+describe('pickedHoverInfo — a pick on the drawn columns, as the hover readout names it', () => {
+  // Real cells at every tier's resolution round Delhi, astride the antimeridian (Fiji) and next to
+  // each pole, rows shuffled; drawn whole and through a scrambled cull, as the tiers are.
+  const PLACES: [number, number][] = [[28.6, 77.2], [-17, 179.995], [-17, -179.995], [89.9, 0], [-89.9, 0]]
+  for (const h3Res of [4, 5, 6, 7, 8]) {
+    const ids = [...new Set(PLACES.flatMap(([la, ln]) => gridDisk(latLngToCell(la, ln, h3Res), 2)))]
+    const ll = ids.map((id) => cellToLatLng(id))
+    const data: LodData = {
+      lod: `r${h3Res}`,
+      h3Res,
+      approxKm: 0,
+      h3: h3Column(packH3(ids)),
+      population: Float32Array.from(ids, (_, i) => 100 + i),
+      lng: Float32Array.from(ll, ([, x]) => x),
+      lat: Float32Array.from(ll, ([y]) => y),
+      maxPopulation: 100 + ids.length,
+    }
+    const next = rng(h3Res)
+    const cull = Uint32Array.from(ids.map((_, i) => i).sort(() => next() - 0.5).slice(0, Math.floor(ids.length / 2)))
+
+    for (const indices of [null, cull]) {
+      it(`r${h3Res} ${indices ? 'culled' : 'whole'}: the same HoverInfo onHover reports, for the drawn cell`, () => {
+        const setHover = vi.fn()
+        const layer = buildPopulationLayer(data, indices, `t${h3Res}`, true, 4000, 120_000, setHover, new BoundaryCache(1024))
+        const onHover = (layer.props as unknown as Props).onHover as (info: { index: number }) => void
+        const n = indices ? indices.length : ids.length
+        for (let k = 0; k < n; k++) {
+          const picked = pickedHoverInfo({ index: k, layer } as never)
+          onHover({ index: k })
+          expect(picked).toEqual(setHover.mock.lastCall?.[0])
+          expect(picked?.h3).toBe(data.h3.at(indices ? indices[k] : k))
+        }
+        // Every place's own cell is among them, poles and both sides of the antimeridian included.
+        const named = new Set(Array.from({ length: n }, (_, k) => pickedHoverInfo({ index: k, layer } as never)?.h3))
+        if (!indices) for (const [la, ln] of PLACES) expect(named.has(latLngToCell(la, ln, h3Res))).toBe(true)
+      })
+    }
+  }
+
+  it('is null for no pick, a miss and another layer', () => {
+    const layer = buildPopulationLayer(h3Lod(), null, 'x', true, 4000, 120_000, vi.fn(), new BoundaryCache(1024))
+    expect(pickedHoverInfo(null)).toBeNull()
+    expect(pickedHoverInfo({ index: -1, layer } as never)).toBeNull()
+    expect(pickedHoverInfo({ index: 0, layer: { id: 'earth-land', props: {} } } as never)).toBeNull()
   })
 })
 

@@ -60,6 +60,36 @@ canvas:focus-visible {
   outline: none;
 }
 
+/* The globe's one Tab stop (`Globe.tsx`): it fills the screen, so its focus indicator is the
+   centre reticle — the cell under it is the one read out — not an outline round the viewport.
+   Pointer focus (deck's event root, inside it) shows neither. */
+.globe-focus:focus-visible {
+  outline: none;
+}
+.globe-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: none;
+  fill: none;
+  stroke-linecap: round;
+}
+.globe-focus:focus-visible .globe-reticle {
+  display: block;
+}
+/* Two strokes: a dark halo under a white line, legible over dark sea, the relief and the
+   ramp's brightest yellow alike; the centre is left open so the cell itself shows. */
+.globe-reticle path:first-child {
+  stroke: rgb(0 0 0 / 0.75);
+  stroke-width: 5;
+}
+.globe-reticle path:last-child {
+  stroke: #fff;
+  stroke-width: 2;
+}
+
 /*
  * HUD surface language — one glass recipe, declared once in the `components` layer so
  * Tailwind utilities (which live in the later `utilities` layer) can still override any

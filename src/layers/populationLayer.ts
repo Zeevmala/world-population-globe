@@ -2,7 +2,8 @@ import type { Color, Layer, PickingInfo } from '@deck.gl/core'
 import { SolidPolygonLayer } from '@deck.gl/layers'
 
 import { densityColor } from '../lib/colorRamp'
-import { cellDensitySteps, trueCellAreaKm2 } from '../lib/cellDensity'
+import { cellDensitySteps } from '../lib/cellDensity'
+import { hoverInfoAt } from '../lib/centreCell'
 import { columnGeometrySteps } from '../lib/columnGeometry'
 import { cellAreaKm2, makeDensityNorm } from '../lib/density'
 import type { Canvas } from '../lib/footprint'
@@ -43,6 +44,30 @@ export type DataContainer = {
   density: Float32Array
 }
 
+/**
+ * Each container's tier and the drawn cells' rows in it (null: row = draw index) — references, not
+ * copies, kept beside the container rather than in it, so the object deck.gl holds stays the fixed
+ * handful the "no per-cell JS object" test counts.
+ */
+const sourceOf = new WeakMap<DataContainer, { data: LodData; rows: Uint32Array | null }>()
+
+/**
+ * The readout for the cell drawn at `renderIndex` of a container — the one path from a pick to a
+ * {@link HoverInfo}: the layer's `onHover` and the keyboard's centre pick (`Globe.tsx`, through
+ * {@link pickedHoverInfo}) both come here, so the two can never name different cells.
+ */
+export function hoverAtRender(c: DataContainer, renderIndex: number): HoverInfo | null {
+  const src = sourceOf.get(c)
+  if (!src || renderIndex < 0 || renderIndex >= c.length) return null
+  return hoverInfoAt(src.data, src.rows ? src.rows[renderIndex] : renderIndex)
+}
+
+/** The readout for a deck.gl pick on the population layer, or null (no pick, another layer). */
+export function pickedHoverInfo(info: Pick<PickingInfo, 'index' | 'layer'> | null): HoverInfo | null {
+  if (!info || info.layer?.id !== 'population') return null
+  return hoverAtRender(info.layer.props.data as DataContainer, info.index)
+}
+
 // deck.gl diffs `data` by reference: a new container is a full data change — geometry
 // re-uploaded, every attribute rebuilt. The layer is rebuilt on every zoom frame (new
 // `elevationScale`) and drag start/stop (new `pickable`), so the container must outlive the
@@ -80,12 +105,14 @@ function* containerSteps(
   const unit = yield* unitVectorSteps(data, chunks.cells)
   const g = yield* columnGeometrySteps(words, indices, count, cache, chunks.rings)
   const density = yield* cellDensitySteps(data.population, unit, words, indices, count, cellAreaKm2(data.h3Res), chunks.densities)
-  return {
+  const container: DataContainer = {
     length: count,
     startIndices: g.startIndices,
     attributes: { getPolygon: { value: g.positions, size: 2 }, indices: { value: g.indices, size: 1 } },
     density,
   }
+  sourceOf.set(container, { data, rows: indices })
+  return container
 }
 
 function byTierOf(data: LodData) {
@@ -178,7 +205,6 @@ export function buildPopulationLayer(
   setHover: (h: HoverInfo | null) => void,
   cache: BoundaryCache = boundaries(),
 ): Layer {
-  const { h3, population, lng, lat, approxKm } = data
   // Population per cell isn't comparable across tiers — cell area changes by 2,400×
   // between r4 and r8 — so every tier is normalized on people/km² over each cell's true
   // area against one shared domain. Same place, same color and height, whichever tier is
@@ -187,7 +213,6 @@ export function buildPopulationLayer(
   const container = dataContainer(data, indices, cache)
   const { density } = container
   const normAt = (renderIndex: number) => norm(density[renderIndex])
-  const srcOf = (renderIndex: number) => (indices ? indices[renderIndex] : renderIndex)
 
   // Non-iterable binary data ({length, startIndices, attributes}) + index-based accessors:
   // deck.gl iterates indices without materializing per-cell objects, so 2M-cell tiers stay
@@ -231,25 +256,8 @@ export function buildPopulationLayer(
       const [r, g, b] = densityColor(normAt(info.index))
       return [r, g, b, 255]
     },
-    onHover: (info: PickingInfo) => {
-      if (info.index < 0) {
-        setHover(null)
-        return
-      }
-      const i = srcOf(info.index)
-      // The one hovered cell gets its exact area (h3-js), not the drawn columns' model.
-      const cell = h3.at(i)
-      const areaKm2 = trueCellAreaKm2(cell)
-      setHover({
-        h3: cell,
-        population: population[i],
-        lng: lng[i],
-        lat: lat[i],
-        approxKm,
-        areaKm2,
-        density: population[i] / areaKm2,
-      })
-    },
+    // The one hovered cell gets its exact area (h3-js), not the drawn columns' model.
+    onHover: (info: PickingInfo) => setHover(hoverAtRender(container, info.index)),
     updateTriggers: {
       getPolygon: styleKey,
       getElevation: styleKey,
