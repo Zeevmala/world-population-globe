@@ -1,6 +1,7 @@
 import { BitmapLayer } from '@deck.gl/layers'
 import type { Layer } from '@deck.gl/core'
 import { globeBitmapMesh } from '../lib/globeBitmapMesh'
+import { LIMB_SHADE } from './limbShadeExtension'
 import type { GlobeMesh } from '../lib/globeBitmapMesh'
 
 /** Grid step of the basemap bitmap mesh — 1° sinks ≤ ~0.5 km below the sphere (`globeBitmapMesh.ts`). */
@@ -38,28 +39,32 @@ class GlobeBitmapLayer extends BitmapLayer {
 /**
  * NASA Black Marble on the globe. The texture arrives with its lights already held under
  * the Inferno midpoint (`scripts/texture/encode_black_marble.py`), so it is drawn as is:
- * no tint, no desaturation (desaturating a blue pixel raises its luminance).
+ * no tint, no desaturation (desaturating a blue pixel raises its luminance). Limb-shaded like
+ * the relief (`lib/limbShade.ts`): it only darkens, so the lights stay under that bound, and
+ * the night globe reads as the same sphere as the day one.
  */
 export function buildNightLayer(image: ImageBitmap): Layer {
-  return new GlobeBitmapLayer({ id: 'earth-night', image, bounds: WORLD, pickable: false })
+  return new GlobeBitmapLayer({ id: 'earth-night', image, bounds: WORLD, pickable: false, extensions: LIMB_SHADE })
 }
 
 /**
  * The baked shaded relief (`scripts/texture/encode_relief.py`), on the same mesh and route as
  * the night lights: unlit, so the north-west light baked into it is the only light on it (it
  * agrees with the scene's north-west rim light, `lib/lighting.ts`), and its luminance band —
- * far under the Inferno midpoint — is exactly what reaches the screen.
+ * far under the Inferno midpoint — is what reaches the screen at the view centre; toward the
+ * limb the limb shading (`lib/limbShade.ts`) darkens it, never brightens it.
  */
 export function buildReliefLayer(image: ImageBitmap): Layer {
-  return new GlobeBitmapLayer({ id: 'earth-relief', image, bounds: WORLD, pickable: false })
+  return new GlobeBitmapLayer({ id: 'earth-relief', image, bounds: WORLD, pickable: false, extensions: LIMB_SHADE })
 }
 
 /**
  * One cell of the relief's detail level (`lib/reliefDetail.ts`), over its own 10° bounds on
  * the same 1° grid as the globe relief: its vertices are the globe mesh's to the bit, so drawn
  * after the globe relief it replaces it exactly there (`less-equal` depth, draw order), with
- * no z-fighting and nothing to tune. Same route, unlit, same luminance bounds (the encoder's).
+ * no z-fighting and nothing to tune. Same route, unlit, same luminance bounds (the encoder's), and
+ * the same limb shading — computed per fragment from the globe position, so no patch shows.
  */
 export function buildReliefDetailLayer(key: string, image: ImageBitmap, bounds: [number, number, number, number]): Layer {
-  return new GlobeBitmapLayer({ id: `earth-relief-detail-${key}`, image, bounds, pickable: false })
+  return new GlobeBitmapLayer({ id: `earth-relief-detail-${key}`, image, bounds, pickable: false, extensions: LIMB_SHADE })
 }

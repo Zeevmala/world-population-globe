@@ -705,6 +705,23 @@ agent flagged the same thing it is listed once with all of them named.
 - [wrong] The maker's first report: "GMTED2010 + ETOPO1 only, same as zoom 4" — right about
   the credit, wrong about the data.
 
+### 2026-12-04 · tick 34 · limb shading
+
+- [missing] deck.gl 9.3 fragment hooks carry no position (`FragmentGeometry` is `{uv}`;
+  the `project` uniforms are vertex-only): a per-fragment effect on the globe passes
+  varyings from `vs:DECKGL_FILTER_GL_POSITION`. In GLOBE mode `project.commonOrigin` is 0
+  and `project.cameraPosition` is absolute common space — a deck upgrade changing either
+  silently changes the shading. check: `src/lib/limbShade.test.ts` ("agrees with deck.gl
+  GlobeViewport"); `node scripts/qa/limb_qa.mjs`.
+- [missing] At the hero, land in the outer tenth of the disc is 11–14 % brighter than the
+  centre's before any shading (Sahara centre vs rim lands), so a ring-vs-centre target
+  includes the land itself; ask for shaded ÷ unshaded on the same pixels too.
+- [missing] The relief's land/sea luminance split (land ≥ 0.0145) stops classifying once
+  anything darkens the basemap — classify on an unshaded capture of the same view.
+- [missing] `lighting_qa.mjs` measures column tops only at zoom 5, so it cannot catch a
+  hero-zoom effect leaking onto the columns; the guarantee is that `population` carries no
+  extension (checker: population-only frames identical with the shading on and off).
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

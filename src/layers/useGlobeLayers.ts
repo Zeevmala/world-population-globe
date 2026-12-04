@@ -15,6 +15,7 @@ import type { TileCoverage } from '../lib/lod'
 import { EARTH_RADIUS_M, maxColumnHeightM } from '../lib/scales'
 import { tileSetCovers } from '../lib/tiles'
 import { useGlobeStore } from '../store/useGlobeStore'
+import { LIMB_SHADE } from './limbShadeExtension'
 import { buildNightLayer, buildReliefDetailLayer, buildReliefLayer } from './nightLayer'
 import { buildPopulationLayer } from './populationLayer'
 
@@ -105,6 +106,8 @@ export function useGlobeLayers(): Layer[] {
         getColor: OCEAN,
         // Matte, like the columns: deck's default material (shininess 32) drew a grey glare blob.
         material: MATTE_MATERIAL,
+        // Every basemap layer is limb-shaded alike (`lib/limbShade.ts`); never the columns.
+        extensions: LIMB_SHADE,
         visible: showSphere,
       }),
       ...(bitmapImage ? [bitmapKind === 'night' ? buildNightLayer(bitmapImage) : buildReliefLayer(bitmapImage)] : []),
@@ -121,6 +124,7 @@ export function useGlobeLayers(): Layer[] {
         // Under the relief the fill is off, so the layer's opacity is the outline's alone.
         opacity: landFill ? 1 : lineOpacity,
         visible: landFill || lineOpacity > 0,
+        extensions: LIMB_SHADE,
       }),
     ]
     if (drawData) {

@@ -188,6 +188,7 @@ src/
     Globe.tsx           # DeckGL + _GlobeView, controlled viewState, idle auto-rotate, lighting
     Header / Controls / Legend / InfoPanel / Attribution / Loader
   layers/useGlobeLayers # basemap — relief (layers/nightLayer) + land outline, or night lights, or the flat sphere (SimpleMeshLayer) + land (GeoJsonLayer) — then population (layers/populationLayer: H3 cells as a PolygonLayer, cached boundaries)
+  layers/limbShadeExtension # the LayerExtension every basemap layer carries (limb shading, per fragment); never the columns
   data/
     load.ts             # manifest + LOD loaders → columnar typed arrays
     decode.worker.ts    # off-thread fetch + Parquet decode → transferable typed arrays
@@ -215,6 +216,7 @@ src/
     colorRamp.ts        # Inferno ramp; the colour floor above the basemap ceiling; legend CSS stops; relative luminance
     basemap.ts          # basemap state machine (relief / night / flat), layer plan, outline fade, texture choice, the luminance bound
     globeBitmapMesh.ts  # 1° lng/lat mesh for the relief, its detail cells and the night-lights BitmapLayers
+    limbShade.ts        # the basemap's limb-shading factor, its fade in zoom, and the GLSL written from them
     reliefDetail.ts     # which relief detail cells a view draws / fetches / evicts (pure; zoom, device, failure)
     format.ts           # population / lat-lng formatting
   store/useGlobeStore   # Zustand: manifest, data, viewState, canvas size, hover, autoRotate, status
@@ -288,6 +290,10 @@ src/
     be brighter than the sparsest cells — the ruling is about the land, and the night texture is
     unchanged. (The floor helps there too: colours from t ≈ 0.26 up now clear 0.140, against t
     0.5 before.)
+    The limb shading (below, `lib/limbShade.ts`) only darkens the basemap, toward the limb, and
+    never touches the columns: cells are judged against the land's ceiling, which it does not
+    move, so "no cell darker than the land" holds as before and near the limb a column stands out
+    against land darker than at the centre.
   - **A greyer low end** (decided by the owner 2026-12-03, "Greyer low end", `knowledge/INBOX.md`).
     The floor squeezed the sparse decades into one purple: ΔE76 from 0.1 to 1 people/km² fell
     20.4 → 8.2, and sparse land read as one flat field. Below t = 0.2 (≈ 7.6 people/km²,
@@ -360,6 +366,20 @@ src/
   (`scripts/qa/lighting_qa.mjs` measures all three). One `LightingEffect` for the session: deck
   reads each light's `direction` on every draw, so `Globe.tsx` rewrites the two arrays in place
   from a store subscription on every camera write. The relief and night-lights `BitmapLayer`s are unlit.
+- **Limb shading** (owner 2026-12-03, "Globe realism": lit flat edge to edge the globe read as
+  a disc with a glow). Every basemap layer — the relief, its detail cells, the night lights, the
+  flat sphere and the land layer — multiplies its colour by `1 − s·0.45·(1 − μ)^1.5`
+  (`lib/limbShade.ts`), μ the cosine between the surface normal and the direction to the eye
+  (1 under the camera, 0 on the limb; minimum factor 0.55 in sRGB value). A `LayerExtension`
+  (`layers/limbShadeExtension.ts`) computes it per fragment from the common-space position and
+  `project.cameraPosition`, so it is view-attached and independent of a layer's mesh or texture:
+  a detail cell shades exactly like the globe relief under it. The strength `s` is 1 while the
+  whole limb is on screen and a smoothstep in zoom to exactly 0 where the limb leaves the canvas
+  corners (radius = half the diagonal, `limbFadeZooms`) — continuous in zoom, and at city zooms
+  the render is the unshaded one to the bit. The columns are not shaded by it (tops = legend);
+  the sphere's own headlight term stays, so on the flat placeholder the ocean takes both. At the
+  hero (1280×800 and 390×844) land in the outer tenth of the disc is ~35 % below the centre's
+  mean luminance, against 11–14 % *above* it without (the desert centre is darker than the rim lands) (`scripts/qa/limb_qa.mjs`).
 - **Shaded-relief basemap** (decided 2026-11-30, owner: "more real … a shape that is more
   authentic … mimicking a DTM or DEM model"; default on, no toggle of its own, not in the share
   URL). **Baked shaded relief, not displaced geometry**: column height is the density channel,

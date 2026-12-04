@@ -43,21 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Limb shading on the sphere: owner 2026-12-03, group "Globe realism". The globe is
-      lit flat edge to edge, so it reads as a disc with a glow. Darken the basemap (not
-      the columns' top colours — tops must still equal the legend, tick "matte lighting")
-      smoothly toward the limb, view-attached, continuous in zoom and fading out by the
-      zoom where the limb leaves the screen. No pixel of land gets brighter than today
-      (the relief ceiling and the colour floor's premise hold a fortiori; say how a
-      darker limb interacts with "no cell darker than the land" — cells are judged against
-      the land's ceiling, unchanged).
-      Accept: (a) pure function for the shading factor with tests: 1 at the disc centre,
-      monotonic to the limb, ≥ a stated minimum, 1 everywhere above the fade-out zoom;
-      (b) the lighting QA's column-top = legend check still passes; (c) headless capture:
-      mean luminance of land in the outer 10 % of the disc is 25–50 % below the centre's
-      at hero zoom (print it); (d) LOOK at hero 1280×800 and 390×844, and at z 6.
-      Gate: verify + qa:render.
-
 - [ ] Warm the next tier in idle time: owner 2026-12-03, group "Smoother tier changes".
       Tier entry is ~230 ms of JS in one frame (unit vectors + boundary cache for up to
       36 k cells, r5 → mid). When the view is within a stated zoom margin of the next
@@ -2284,3 +2269,38 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       a straight sharpness line where a listed cell meets an unlisted one (80° N, the
       Greenland gap, open-sea meridians); `-180_30` listed with 0 land pixels (one wasted
       25 kB fetch). Not verified: real GPU / phone; browser-decoded max of the cells.
+
+- [x] Limb shading on the sphere: owner 2026-12-03, group "Globe realism". The globe is
+      lit flat edge to edge, so it reads as a disc with a glow. Darken the basemap (not
+      the columns' top colours — tops must still equal the legend, tick "matte lighting")
+      smoothly toward the limb, view-attached, continuous in zoom and fading out by the
+      zoom where the limb leaves the screen. No pixel of land gets brighter than today
+      (the relief ceiling and the colour floor's premise hold a fortiori; say how a
+      darker limb interacts with "no cell darker than the land" — cells are judged against
+      the land's ceiling, unchanged).
+      Accept: (a) pure function for the shading factor with tests: 1 at the disc centre,
+      monotonic to the limb, ≥ a stated minimum, 1 everywhere above the fade-out zoom;
+      (b) the lighting QA's column-top = legend check still passes; (c) headless capture:
+      mean luminance of land in the outer 10 % of the disc is 25–50 % below the centre's
+      at hero zoom (print it); (d) LOOK at hero 1280×800 and 390×844, and at z 6.
+      Gate: verify + qa:render.
+      DONE 2026-12-04 (tick 34; gate green: verify 70 s + qa:render PASS; checker PASS a–d).
+      `src/lib/limbShade.ts`: factor = 1 − s·0.45·(1 − μ)^1.5, μ the cosine between the
+      surface normal and the direction to the eye (min 0.55 at the limb); s = 1 while the
+      whole limb is on screen, smoothstep in zoom to exactly 0 where the limb leaves the
+      corners (canvas-shape aware). `src/layers/limbShadeExtension.ts` computes it per
+      fragment (GLSL generated from the same constants) on the relief, its detail cells,
+      night lights and the flat sphere + land — never on `population`.
+      (c) land in the outer 10 % of the disc at the hero: 1280×800 35.1 % below the centre
+      (unshaded it was 14.1 % *brighter*), 390×844 35.8 %; 0 pixels brighter than unshaded
+      in relief, flat and night modes; checker recomputed 33–40 % across land thresholds
+      and matched shader to TS within 0.003 per ring. (b) tops ÷ legend 1.000 at 5 places;
+      population-only frames shaded vs held off are pixel-identical in 6 views. Frames at
+      zoom ≥ fade-out are identical to before. Globe chunk +862 B gzip.
+      LOOK (owner): session scratchpad `limb/after/hero-desktop-full.png`,
+      `hero-phone-full.png`, `z6-desktop-full.png` (before in `limb/before/`). Strength
+      0.45 / exponent 1.5 is a taste call — say if the ball should be stronger or subtler.
+      New `scripts/qa/limb_qa.mjs` (not in the gate). Leftovers: `toEye` should not add
+      `commonOrigin` (no effect under GlobeView); a small per-draw allocation in `draw()`;
+      `lighting_qa` samples tops only at zoom 5, where this effect is off. Not verified:
+      real GPU cost, banding on a real display, `?bench=gpu` with the extension.
