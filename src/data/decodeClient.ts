@@ -1,5 +1,4 @@
 import { h3Column, packH3 } from './h3Column'
-import { readColumns } from './parquet'
 import { DecodePool } from './decodePool'
 import type { DecodeFailure, DecodeResult } from './decode.worker'
 import type { CreateWorker, DecodedTable } from './decodePool'
@@ -38,9 +37,16 @@ const createWorker: CreateWorker = (events) => {
   }
 }
 
-/** Decode on the calling thread. Correct but blocking; the fallback path only. */
-async function decodeInline(url: string): Promise<DecodedTable> {
-  const cols = await readColumns(url, ['h3', 'population', 'lng', 'lat'])
+/**
+ * Decode on the calling thread. Correct but blocking; the fallback path only — so the Parquet
+ * reader (hyparquet, ~40 kB, which the workers carry in their own file) is a chunk of its own,
+ * fetched the first time a decode falls back, never on a normal load. If that chunk cannot be
+ * fetched either, the import rejects and so does this decode: the caller sees it as the tier's
+ * load failure (the same path as a failed `.parquet` fetch).
+ */
+async function decodeInline(url: string, priority?: RequestPriority): Promise<DecodedTable> {
+  const { readColumns } = await import('./parquet')
+  const cols = await readColumns(url, ['h3', 'population', 'lng', 'lat'], priority)
   const toF32 = (c: ArrayLike<unknown>): Float32Array =>
     c instanceof Float32Array ? c : Float32Array.from(c as ArrayLike<number>)
   return {
@@ -59,10 +65,12 @@ let pool: DecodePool | null = null
  * Both the network wait and the ~2.4 s CPU cost of the mid tier move to a worker, and
  * the columns come back as transferred buffers (no copy, no structured-clone of two
  * million strings). Falls back to an inline decode if workers can't be created, or
- * if a worker dies — including one that fails to load at all.
+ * if a worker dies — including one that fails to load at all. `bytes` (the manifest's size
+ * of a whole tier) routes small jobs away from a worker busy with a large one
+ * (`DecodePool.decode`); tiles pass none. `priority` is the fetch's (none: the browser's default).
  */
-export function decodeTable(path: string): Promise<DecodedTable> {
+export function decodeTable(path: string, bytes?: number, priority?: RequestPriority): Promise<DecodedTable> {
   const url = new URL(path, location.href).href
   pool ??= new DecodePool(createWorker, decodeInline, POOL_SIZE)
-  return pool.decode(url)
+  return pool.decode(url, bytes, priority)
 }

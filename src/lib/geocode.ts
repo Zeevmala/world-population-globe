@@ -1,7 +1,8 @@
 /**
  * Minimal forward-geocoder over OSM Nominatim — no API key (matches the app's
  * "no secrets" constraint). The browser sends a `Referer`, which satisfies
- * Nominatim's usage policy for client apps; callers must debounce (≤ 1 req/s).
+ * Nominatim's usage policy for client apps; callers send one request per user
+ * submit, never one per keystroke (≤ 1 req/s — `lib/searchState.ts`).
  */
 export interface GeoResult {
   /** Full display name from Nominatim (e.g. "Cairo, Cairo Governorate, Egypt"). */

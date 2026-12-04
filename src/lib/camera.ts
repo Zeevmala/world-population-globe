@@ -7,7 +7,7 @@
 /** Furthest the camera may zoom out (whole globe with margin). */
 export const MIN_ZOOM = -1
 /**
- * Deepest the camera may zoom in: a 400 m r8 hexagon is ≈ 12 px across here at the
+ * Deepest the camera may zoom in: an r8 hexagon (≈ 0.92 km across) is ≈ 12 px across here at the
  * equator (`lib/screenScale.ts`) — two zoom levels past the ≈ 3 px where r8 starts.
  */
 export const MAX_ZOOM = 10

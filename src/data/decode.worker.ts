@@ -20,6 +20,8 @@ import { packH3 } from './h3Column'
 export interface DecodeRequest {
   id: number
   url: string
+  /** The fetch's priority; absent: the browser's default. */
+  priority?: RequestPriority
 }
 
 export interface DecodeResult {
@@ -40,8 +42,8 @@ export interface DecodeFailure {
 const toF32 = (col: ArrayLike<unknown>): Float32Array =>
   col instanceof Float32Array ? col : Float32Array.from(col as ArrayLike<number>)
 
-async function decode(url: string) {
-  const res = await fetch(url)
+async function decode(url: string, priority?: RequestPriority) {
+  const res = await fetch(url, priority ? { priority } : undefined)
   if (!res.ok) throw new Error(`fetch failed: ${res.status} ${url}`)
   const bytes = await res.arrayBuffer()
   const file = {
@@ -66,8 +68,8 @@ async function decode(url: string) {
 }
 
 self.onmessage = (e: MessageEvent<DecodeRequest>) => {
-  const { id, url } = e.data
-  void decode(url).then(
+  const { id, url, priority } = e.data
+  void decode(url, priority).then(
     (cols) => {
       const msg: DecodeResult = { id, ok: true, ...cols }
       ;(self as unknown as Worker).postMessage(msg, [

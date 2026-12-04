@@ -50,11 +50,14 @@ export interface WorkerHandle {
 /** Create one worker wired to `events`. May throw (workers unavailable). */
 export type CreateWorker = (events: WorkerEvents) => WorkerHandle
 
-/** Fetch + decode `url` on the calling thread. */
-export type DecodeInline = (url: string) => Promise<DecodedTable>
+/** Fetch + decode `url` on the calling thread, at the fetch `priority` (absent: the default). */
+export type DecodeInline = (url: string, priority?: RequestPriority) => Promise<DecodedTable>
 
 interface Pending {
   url: string
+  priority?: RequestPriority
+  /** The caller's cost hint (bytes); 0 when none was given. */
+  cost: number
   resolve: (t: DecodedTable) => void
   reject: (e: Error) => void
 }
@@ -64,6 +67,47 @@ interface Slot {
   /** Requests posted to this worker and not yet settled, by request id. */
   pending: Map<number, Pending>
   dead: boolean
+}
+
+/**
+ * A decode with a cost hint at or above this many bytes is a large job: it holds its
+ * worker for seconds. The hints are manifest bytes: the whole tiers past the overview are
+ * 6.4 MB (r5) and 31 MB (mid) and take ~0.4 s / ~2.4 s to decode, while a tile is at most
+ * ~0.27 MB (docs/architecture.md §3b) and is passed without a hint. The overview (1.2 MB)
+ * is below it, and is decoded alone at boot anyway.
+ */
+export const LARGE_DECODE_BYTES = 2_000_000
+
+/**
+ * Bytes of large jobs a slot holds — what a new job would queue behind. Small jobs count
+ * for nothing here, so with no large job in flight every slot scores 0 and routing falls
+ * through to the pending count, exactly as before cost hints existed.
+ */
+function heavyBytes(slot: Slot): number {
+  let sum = 0
+  for (const p of slot.pending.values()) if (p.cost >= LARGE_DECODE_BYTES) sum += p.cost
+  return sum
+}
+
+/**
+ * The slot a new job goes to: the one holding the fewest bytes of large jobs, then the
+ * fewest pending requests, then the first. So a tile avoids a slot decoding the 31 MB
+ * mid tier; with r5 and mid both in flight (a cold deep link into mid's band) tiles go to
+ * r5's slot, whose decode ends seconds sooner; and with no large job in flight this is
+ * the least-loaded slot, as it always was.
+ */
+function pickSlot(slots: readonly Slot[]): Slot {
+  let best = slots[0]
+  let bestHeavy = heavyBytes(best)
+  for (let i = 1; i < slots.length; i++) {
+    const s = slots[i]
+    const heavy = heavyBytes(s)
+    if (heavy < bestHeavy || (heavy === bestHeavy && s.pending.size < best.pending.size)) {
+      best = s
+      bestHeavy = heavy
+    }
+  }
+  return best
 }
 
 export class DecodePool {
@@ -91,15 +135,20 @@ export class DecodePool {
     return this.slots?.length ?? 0
   }
 
-  decode(url: string): Promise<DecodedTable> {
+  /**
+   * Decode `url` on a worker ({@link pickSlot}). `cost` is a size hint in bytes (the
+   * manifest's `bytes` for a whole tier); omit it for small jobs. `priority` goes to the
+   * worker's fetch (and the inline fallback's); omitted, the request carries none.
+   */
+  decode(url: string, cost = 0, priority?: RequestPriority): Promise<DecodedTable> {
     const slots = this.ensure()
-    if (slots.length === 0) return this.inline(url)
-    const slot = slots.reduce((a, b) => (b.pending.size < a.pending.size ? b : a))
+    if (slots.length === 0) return this.inline(url, priority)
+    const slot = pickSlot(slots)
     const id = this.nextId++
     return new Promise<DecodedTable>((resolve, reject) => {
-      slot.pending.set(id, { url, resolve, reject })
+      slot.pending.set(id, { url, cost, priority, resolve, reject })
       try {
-        slot.handle.post({ id, url })
+        slot.handle.post(priority ? { id, url, priority } : { id, url })
       } catch (e) {
         // A synchronous postMessage failure is a dead worker too; `fail` re-runs
         // this request (now owned by the slot) inline.
@@ -175,11 +224,11 @@ export class DecodePool {
       `decode worker failed (${reason}) — ${orphans.length} request(s) re-run inline, ` +
         `${this.slots?.length ?? 0} worker(s) left`,
     )
-    for (const p of orphans) this.inline(p.url).then(p.resolve, p.reject)
+    for (const p of orphans) this.inline(p.url, p.priority).then(p.resolve, p.reject)
   }
 
   /** The inline decoder, with a synchronous throw turned into a rejection. */
-  private inline(url: string): Promise<DecodedTable> {
-    return Promise.resolve().then(() => this.decodeInline(url))
+  private inline(url: string, priority?: RequestPriority): Promise<DecodedTable> {
+    return Promise.resolve().then(() => (priority ? this.decodeInline(url, priority) : this.decodeInline(url)))
   }
 }

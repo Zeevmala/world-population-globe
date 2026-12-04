@@ -2,12 +2,16 @@ import { create } from 'zustand'
 import type { GlobeViewState, HoverInfo, LodData, Manifest, TileSet } from '../types'
 import type { Canvas } from '../lib/footprint'
 import { MAX_ZOOM, MIN_ZOOM, wrapLng } from '../lib/camera'
+import { HERO_CENTER, heroZoom } from '../lib/hero'
 import { wantedIndex } from '../lib/tierBands'
 import { arrivalZoom } from '../lib/tierPlan'
+import type { Flight } from '../lib/flight'
+import { zoomNudge } from '../lib/autoRotate'
 import { INITIAL_BASEMAP, basemapReducer } from '../lib/basemap'
-import type { BasemapState } from '../lib/basemap'
+import type { BasemapState, BasemapTextureKind } from '../lib/basemap'
 import { SETTLE_MS, resizingCanvas } from '../lib/selectionCanvas'
 import { parseHash } from '../lib/urlState'
+import type { WholeTierState } from '../data/wholeTierStatus'
 import { prefersReducedMotion } from '../lib/useReducedMotion'
 
 // A `#lng/lat/zoom` deep-link (if present) seeds the camera and disables the
@@ -15,37 +19,38 @@ import { prefersReducedMotion } from '../lib/useReducedMotion'
 // longitude wrapped into [−180, 180), zoom clamped to [MIN_ZOOM, MAX_ZOOM].
 const HASH_VIEW = parseHash()
 
-// Default hero zoom is viewport-aware: on tall-portrait screens the 1.3 framing
-// leaves the globe small with dead space below, so tighten to 1.9. Both values stay
-// below the first band past the overview (r5, 3.78 in the manifest) so the coarse
-// `overview` tier remains the on-load tier (no eager r5 / 31 MB mid fetch). Load-time
-// only — deep-links and user zoom always win.
-const defaultZoom = (): number =>
-  window.innerHeight > window.innerWidth * 1.4 ? 1.9 : 1.3
+// The hero is sized to the window the canvas fills (`lib/hero.ts`): the limb at 0.38 of
+// its shorter side, clamped so the coarse `overview` tier stays the on-load tier (no eager
+// r5 fetch). Load-time only — deep-links and user zoom always win.
+const HERO_ZOOM = heroZoom({ width: window.innerWidth, height: window.innerHeight })
 
 const INITIAL_VIEW: GlobeViewState = {
-  longitude: HASH_VIEW?.longitude ?? 25,
-  latitude: HASH_VIEW?.latitude ?? 20,
-  zoom: HASH_VIEW?.zoom ?? defaultZoom(),
+  longitude: HASH_VIEW?.longitude ?? HERO_CENTER.longitude,
+  latitude: HASH_VIEW?.latitude ?? HERO_CENTER.latitude,
+  zoom: HASH_VIEW?.zoom ?? HERO_ZOOM,
   minZoom: MIN_ZOOM,
   maxZoom: MAX_ZOOM,
 }
 
 type Status = 'idle' | 'loading' | 'ready' | 'error'
 
+/**
+ * A fixed cell set drawn instead of the selected tier's cull — set only by the GPU benchmark
+ * (`src/bench/gpuBench.ts`, lazy-loaded under `?bench=gpu`); null in every normal load.
+ */
+export interface BenchCells {
+  data: LodData
+  indices: Uint32Array
+  /** Distinguishes one set from the next in the layer's style key. */
+  key: string
+}
+
 /** A requested camera destination; `id` makes repeat flights to the same place retrigger. */
-export interface FlyTarget {
-  longitude: number
-  latitude: number
-  zoom: number
+export interface FlyTarget extends Flight {
   id: number
   /** Tween length; short for a zoom nudge, long for a cross-globe flight. */
   durationMs?: number
 }
-
-/** Tween length for a zoom-button / keyboard nudge — long enough to read as motion,
- *  short enough not to feel like waiting. */
-const ZOOM_TWEEN_MS = 420
 
 interface GlobeStore {
   manifest: Manifest | null
@@ -55,6 +60,8 @@ interface GlobeStore {
   tiles: Record<string, TileSet>
   status: Status
   error: string | null
+  /** Whole tiers that have failed to load and not loaded since, by tier name (`useGlobeData`). */
+  wholeTierStates: Record<string, WholeTierState>
   hover: HoverInfo | null
   viewState: GlobeViewState
   autoRotate: boolean
@@ -81,16 +88,24 @@ interface GlobeStore {
    * drag computes new tier thresholds a handful of times instead of on every 16 px.
    */
   selectionCanvas: Canvas
-  /** The basemap toggle and its texture's load state (`lib/basemap.ts`). Not in the URL. */
+  /** The basemap (relief by default, the night toggle) and its textures' load states (`lib/basemap.ts`). Not in the URL. */
   basemap: BasemapState
-  /** The decoded night-lights texture, once loaded; kept so turning it back on costs no request. */
-  basemapImage: ImageBitmap | null
+  /** The decoded textures, once loaded; kept so switching back costs no request. */
+  basemapImages: Partial<Record<BasemapTextureKind, ImageBitmap>>
+  /**
+   * The relief's detail cells held, by key (`lib/reliefDetail.ts`; at most DETAIL_MAX_HELD,
+   * managed by `data/useReliefDetail.ts`). A new Map on every change.
+   */
+  reliefDetail: ReadonlyMap<string, ImageBitmap>
+  /** The GPU benchmark's cells ({@link BenchCells}); always null outside `?bench=gpu`. */
+  benchCells: BenchCells | null
 
   setManifest: (m: Manifest) => void
   addData: (d: LodData) => void
   setTiles: (t: TileSet) => void
   setStatus: (s: Status) => void
   setError: (e: string) => void
+  setWholeTierState: (lod: string, state: WholeTierState | null) => void
   setHover: (h: HoverInfo | null) => void
   setViewState: (v: GlobeViewState) => void
   setDragging: (on: boolean) => void
@@ -105,8 +120,12 @@ interface GlobeStore {
   setAutoRotate: (on: boolean) => void
   /** Night lights on / off (the first "on" starts the texture fetch). */
   toggleBasemap: () => void
-  basemapLoaded: (image: ImageBitmap) => void
-  basemapFailed: (message: string) => void
+  /** The overview tier has painted and the browser has gone idle: textures may be fetched now. */
+  basemapPainted: () => void
+  basemapLoaded: (texture: BasemapTextureKind, image: ImageBitmap) => void
+  basemapFailed: (texture: BasemapTextureKind, message: string) => void
+  setReliefDetail: (held: ReadonlyMap<string, ImageBitmap>) => void
+  setBenchCells: (cells: BenchCells | null) => void
 }
 
 /** Pending switch of `selectionCanvas` back to the real canvas once resizing stops. */
@@ -118,6 +137,7 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   tiles: {},
   status: 'idle',
   error: null,
+  wholeTierStates: {},
   hover: null,
   viewState: INITIAL_VIEW,
   // Idle auto-spin on load, unless a deep-link pins the view or the user has asked
@@ -129,13 +149,23 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   canvas: { width: window.innerWidth, height: window.innerHeight },
   selectionCanvas: { width: window.innerWidth, height: window.innerHeight },
   basemap: INITIAL_BASEMAP,
-  basemapImage: null,
+  basemapImages: {},
+  reliefDetail: new Map(),
+  benchCells: null,
 
   setManifest: (manifest) => set({ manifest }),
   addData: (d) => set((s) => ({ data: { ...s.data, [d.lod]: d } })),
   setTiles: (t) => set((s) => (s.tiles[t.lod] === t ? s : { tiles: { ...s.tiles, [t.lod]: t } })),
   setStatus: (status) => set({ status }),
   setError: (error) => set({ error, status: 'error' }),
+  setWholeTierState: (lod, state) =>
+    set((s) => {
+      if ((s.wholeTierStates[lod] ?? null) === state) return s
+      const next = { ...s.wholeTierStates }
+      if (state) next[lod] = state
+      else delete next[lod]
+      return { wholeTierStates: next }
+    }),
   setHover: (hover) => set({ hover }),
   setViewState: (viewState) => set({ viewState }),
   // Idempotent guard: only write (and re-render) on an actual edge, so the
@@ -166,21 +196,8 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   // fly tween rather than snapping the camera: an instant zoom jump reads as a glitch
   // and skips every LOD band in one frame, forcing a data load and a full re-cull on
   // the same tick. Repeat clicks accumulate, because each reads the live (mid-tween) zoom.
-  zoomBy: (delta) =>
-    set((s) => {
-      const { zoom, minZoom = MIN_ZOOM, maxZoom = MAX_ZOOM } = s.viewState
-      const next = Math.min(maxZoom, Math.max(minZoom, zoom + delta))
-      if (next === zoom) return s
-      return {
-        flyTarget: {
-          longitude: s.viewState.longitude,
-          latitude: s.viewState.latitude,
-          zoom: next,
-          id: Date.now(),
-          durationMs: ZOOM_TWEEN_MS,
-        },
-      }
-    }),
+  // Stops auto-rotate, as a drag or a wheel zoom does (`lib/autoRotate.ts` `zoomNudge`).
+  zoomBy: (delta) => set((s) => zoomNudge(s.viewState, delta, Date.now()) ?? s),
   // Request an animated flight (run by `Globe`); stops auto-rotation. Defaults to a
   // city-scale zoom inside the finest tier's band at the destination, on this canvas
   // (`arrivalZoom`), unless the current view is already deeper.
@@ -198,16 +215,23 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   toggleAutoRotate: () => set((s) => ({ autoRotate: !s.autoRotate })),
   setAutoRotate: (autoRotate) => set({ autoRotate }),
   toggleBasemap: () => set((s) => ({ basemap: basemapReducer(s.basemap, { type: 'toggle' }) })),
-  basemapLoaded: (image) =>
+  basemapPainted: () =>
     set((s) => {
-      const basemap = basemapReducer(s.basemap, { type: 'loaded' })
-      return basemap === s.basemap ? s : { basemap, basemapImage: image }
-    }),
-  basemapFailed: (message) =>
-    set((s) => {
-      const basemap = basemapReducer(s.basemap, { type: 'failed', message })
+      const basemap = basemapReducer(s.basemap, { type: 'painted' })
       return basemap === s.basemap ? s : { basemap }
     }),
+  basemapLoaded: (texture, image) =>
+    set((s) => {
+      const basemap = basemapReducer(s.basemap, { type: 'loaded', texture })
+      return basemap === s.basemap ? s : { basemap, basemapImages: { ...s.basemapImages, [texture]: image } }
+    }),
+  setReliefDetail: (reliefDetail) => set({ reliefDetail }),
+  basemapFailed: (texture, message) =>
+    set((s) => {
+      const basemap = basemapReducer(s.basemap, { type: 'failed', texture, message })
+      return basemap === s.basemap ? s : { basemap }
+    }),
+  setBenchCells: (benchCells) => set({ benchCells }),
 }))
 
 // Dev-only debug handle (stripped from production builds): lets tooling inspect

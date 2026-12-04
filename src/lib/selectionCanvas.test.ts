@@ -70,8 +70,11 @@ describe('the canvas selection reads while a window is resized', () => {
       [1920, 1080, 2560, 1440],
     ]) {
       let sel: Canvas = { width: w0, height: h0 }
-      for (let s = 1; s <= 12; s++) {
-        const real = { width: Math.round(w0 + ((w1 - w0) * s) / 12), height: Math.round(h0 + ((h1 - h0) * s) / 12) }
+      // Six steps per drag (twelve until 2026-12-04): every one of the 30 canvases it reads
+      // still differs from the real one, and 10 of the 12 grow events are kept — the cost is
+      // one cold threshold band per real canvas and latitude.
+      for (let s = 1; s <= 6; s++) {
+        const real = { width: Math.round(w0 + ((w1 - w0) * s) / 6), height: Math.round(h0 + ((h1 - h0) * s) / 6) }
         sel = resizingCanvas(sel, real)
         for (const lat of [0, 23.4, 35.68, 52.5, 60, 77.7]) {
           for (let i = 1; i < lods.length; i++) {

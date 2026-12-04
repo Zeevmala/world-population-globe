@@ -4,7 +4,7 @@
 
 An interactive 3D globe ("Google Earth" feel) that renders **world population** as
 extruded H3 hexagon columns — height and color encode population per cell. Built as a
-static, CDN-served MVP designed to scale toward fine-grained (400 m) global detail.
+static, CDN-served MVP designed to scale toward fine-grained (r8, ≈ 0.9 km cells) global detail.
 
 ## 2. System decisions (locked)
 
@@ -35,13 +35,20 @@ Kontur *.gpkg.gz  ──download──▶  gunzip  ──DuckDB(spatial)──�
 
 ### LOD tiers (Kontur pre-aggregated resolutions)
 
-| LOD | H3 res | ≈ cell | cells | Parquet | role |
+Cell width is the mean width across flats, √(2A/√3) over H3's mean cell area
+(`lib/screenScale.ts` `hexWidthKm`) — what the UI prints, through one formatter
+(`lib/cellSize.ts`). Kontur's resolution names (the manifest's `approxKm`) are H3 edge
+lengths, about half the width: 22 km / 8.5 km / 3 km / 1.2 km / 400 m for r4 … r8. They stay
+in the manifest; the UI never prints them (owner's ruling 2026-12-02 — "400 m" overstated r8's
+resolution about 2×).
+
+| LOD | H3 res | cell width | cells | Parquet | role |
 |---|---|---|---|---|---|
-| `overview` | r4 | 22 km | 71,283 | 1.2 MB | global hero, always loaded (zoom < 3.78) |
-| `r5` | r5 | 9 km | 393,791 | 6.4 MB | lazy whole-load, viewport-culled (3.78–5.18) — **H3-parent roll-up of `mid`** |
-| `mid` | r6 | 3 km | 2,016,971 | 31 MB | lazy whole-load, viewport-culled (5.18–6.59) |
-| `r7` | r7 | 1 km | 9,012,014 | 141 MB · 2,409 tiles | **tiled by r2 parent**, streamed per-viewport (6.59–7.99) — **H3-parent roll-up of `r8`** |
-| `r8` | r8 | 400 m | 32,957,699 | 502 MB · 12,761 tiles | **tiled**, streamed per-viewport (7.99 to the zoom-10 maximum) |
+| `overview` | r4 | ≈ 45 km | 71,283 | 1.2 MB | global hero, always loaded (zoom < 3.78) |
+| `r5` | r5 | ≈ 17 km | 393,791 | 6.4 MB | lazy whole-load, viewport-culled (3.78–5.18) — **H3-parent roll-up of `mid`** |
+| `mid` | r6 | ≈ 6.5 km | 2,016,971 | 31 MB | lazy whole-load, viewport-culled (5.18–6.59) |
+| `r7` | r7 | ≈ 2.4 km | 9,012,014 | 141 MB · 2,409 tiles | **tiled by r2 parent**, streamed per-viewport (6.59–7.99) — **H3-parent roll-up of `r8`** |
+| `r8` | r8 | ≈ 0.9 km | 32,957,699 | 502 MB · 12,761 tiles | **tiled**, streamed per-viewport (7.99 to the zoom-10 maximum) |
 
 **Bands are cut by on-screen cell size** (decided 2026-11-18, Option A in `specs/TODO.md`):
 a tier starts where its hexagon is **3 CSS px across flats at the equator**. On deck.gl's
@@ -104,11 +111,11 @@ one per 16 px; the threshold cache keeps the last four canvases.
 
 **Integrity check:** every tier sums to **≈ 8.03 B** (2023 world population) — r4 to
 8,031,924,025, r5/r6, the 9 M-cell r7 and the 33 M-cell r8 pyramids to 8,031,924,024. The densest r4 cells resolve to
-Cairo/Jakarta/Manila/Karachi/Mumbai; the Tokyo r3 tile holds 13,586 × 400 m cells (23.4 M pop).
+Cairo/Jakarta/Manila/Karachi/Mumbai; the Tokyo r3 tile holds 13,586 r8 cells (23.4 M pop).
 
 ## 3b. r8 tile pyramid & streaming (`pipeline/build_tiles.py`; r7 likewise, `build_parents.py`)
 
-The 400 m tier (33 M cells) is too large to load whole, so it is **partitioned by a coarse
+The r8 tier (33 M cells) is too large to load whole, so it is **partitioned by a coarse
 H3 parent** and streamed per-viewport. Fetch granularity (coarse tiles, few files) is
 deliberately decoupled from render granularity (fine viewport cull).
 
@@ -124,8 +131,15 @@ Kontur r8 *.gpkg  ──DuckDB(spatial+h3)──▶  COPY … PARTITION_BY(paren
 - **Client streaming** (`src/data/useTileStreaming.ts`): **one `TileStream` per tiled manifest
   entry** (its own cache, retry state and timers; nothing in `src/` names a tiled tier), each
   publishing a `TileSet` to the store's `tiles[lod]`. A stream runs while its band (for this view's
-  latitude and canvas) is reached or its tier is on screen (`streamWanted`) — during a fly-to, only
-  for the tier the flight ends on. On a change of the **tile key — the cull's bucket key**
+  latitude and canvas) is reached or its tier is on screen (`streamWanted`). During a fly-to
+  (`flyTarget`) only the tier the flight ends on streams, and it serves the **destination's** key
+  from take-off — one key, no mid-flight keys (`streamView`; the tween in `lib/flight.ts` lands
+  exactly on that view, so landing serves nothing again). Selection is unchanged: the tier draws
+  once its tiles cover the camera. `zoomBy` sets `flyTarget` too, so any per-flight streaming rule
+  runs on every +/− click: for a `zoomOnly` nudge the tier on screen keeps following the camera
+  (only a tier the nudge heads into gets the destination key early). `node
+  scripts/bench/flight_sim.mjs` simulates both (frames a nudge leaves the tier on screen
+  uncovered must be 0). On a change of the **tile key — the cull's bucket key**
   (canvas W×H rounded up to 16 px, zoom in 1/8 steps, center in Mercator steps of 1/6 of the shorter side) it selects
   the parents (at the entry's `tileParentRes`) whose cells **overlap the key's cull window**
   (`src/lib/tiles.ts` `selectParents`: a flood fill over `gridDisk` neighbours, each cell's edge arcs
@@ -149,14 +163,28 @@ Kontur r8 *.gpkg  ──DuckDB(spatial+h3)──▶  COPY … PARTITION_BY(paren
   the set's own key; off it, the canvas border is walked every 16 px against the settled
   parents). So the tier on screen keeps drawing while the next tier's tiles load, a pan into
   unloaded tiles falls back to the tier below rather than drawing a previous view's tiles, and a
-  cold deep link draws the finest tier loaded. The result is published as `activeLod`, which
-  `Controls` reads. **Loading** (`wholeTiersFor`, `lib/tierPlan.ts`) plans for the camera, or for
+  cold deep link draws the finest tier loaded.
+  **Serving any key other than the camera's can drop the tier on screen in the same frame:** when
+  a served key's parents are all cached, `serve` publishes at once with `settled` = that key's
+  visible set while keeping the old merged data, so `tileSetCovers` judges the camera against the
+  new, possibly smaller, set (a zoom-in nudge's target key covers less than the start view's).
+  A search flight accepts this for its first frames: between two places both at r8, r8's
+  departure tiles stop covering the camera at take-off and the tier below draws until the
+  destination's merge. The result is published as `activeLod`, which `Controls` reads. **Loading** (`wholeTiersFor`, `lib/tierPlan.ts`) plans for the camera, or for
   the destination of a flight under way (`flyTarget`, cleared on landing): the overview, every
   whole tier whose band holds the zoom or starts within 0.5 zoom above it (a wheel zoom-in gets a
   head start), and — when the wanted whole tier has not arrived — the whole tier below it as an
   interim (a cold deep link into r6's band fetches the 6 MB r5 alongside the 31 MB r6). Nothing is
   fetched as a fallback under a tiled tier, so a deep link to zoom 9 fetches the overview and
-  tiles only, and a search flight fetches nothing for the bands it crosses.
+  tiles only, and a search flight fetches nothing for the bands it crosses — except one file: a
+  search flight (not a zoom nudge) whose destination is in a tiled band also asks, once, for the
+  coarsest whole tier finer than the overview (r5, 6.4 MB; `takeoffTier`), unless a finer whole
+  tier is loaded, so a landing whose tiles are late draws r5, not the overview (owner 2026-12-03).
+  It goes at fetch priority `low` (the tiles at the default, which Chromium sends as `High`), is
+  posted at take-off so the decode pool keeps the tiles off its worker, is never retried by the
+  timer (a failure is one attempt of r5's burst, and waits for the next flight under the same
+  policy — `wholeTiers.ts` `takeoffDue`), and if it arrives mid-flight it is held and delivered in
+  the store update that lands the flight, so the tween never switches tiers under it.
 - Shared download/decompress/schema/CRS helpers live in `pipeline/kontur_common.py`.
 
 ## 4. Frontend
@@ -167,7 +195,9 @@ src/
   components/
     Globe.tsx           # DeckGL + _GlobeView, controlled viewState, idle auto-rotate, lighting
     Header / Controls / Legend / InfoPanel / Attribution / Loader
-  layers/useGlobeLayers # sphere (SimpleMeshLayer) + land (GeoJsonLayer) + population (layers/populationLayer: H3 cells as a PolygonLayer, cached boundaries); night lights (layers/nightLayer) in place of sphere + land when toggled
+  layers/useGlobeLayers # basemap — relief (layers/nightLayer) + land outline, or night lights, or the flat sphere (SimpleMeshLayer) + land (GeoJsonLayer) — then population (layers/populationLayer: H3 cells as a PolygonLayer, cached boundaries)
+  layers/useTierWarm    # runs tierWarm's plan in requestIdleCallback slices (≤ 8 ms); the layer hook draws the result
+  layers/limbShadeExtension # the LayerExtension every basemap layer carries (limb shading, per fragment); never the columns
   data/
     load.ts             # manifest + LOD loaders → columnar typed arrays
     decode.worker.ts    # off-thread fetch + Parquet decode → transferable typed arrays
@@ -175,9 +205,12 @@ src/
     h3Column.ts         # packed BigUint64 H3 indices + lazy string materialization
     parquet.ts          # hyparquet column reader (subpath import; inline-fallback path)
     useGlobeData.ts     # eager overview + lazy r5 / mid as the view (or flight) needs them (wholeTiersFor)
+    wholeTiers.ts       # r5 / mid request + bounded retry decision (planWholeTierRequests, WholeTierLoader)
+    retryPolicy.ts      # the burst / backoff / cool-down shared by tiles and whole tiers
     tileStream.ts       # one tiled tier's tile cache: LRU eviction, dedupe, merge, bounded retry
     useTileStreaming.ts # every tiled tier: tile key → selectParents → tileStream, retry timer, idle ring prefetch
-    useBasemapTexture.ts # night-lights texture: fetched on the first "on" only, sized to MAX_TEXTURE_SIZE
+    useBasemapTexture.ts # relief + night-lights textures: fetched when the store says (after first paint / on the first "on"), sized to MAX_TEXTURE_SIZE
+    useReliefDetail.ts  # the relief's 10° detail cells at zoom ≥ 6.5: index once, in-view cells, at most 12 held (LRU, out of view first), failures not retried
   lib/
     density.ts          # cell area per H3 res, people/km², shared cross-tier domain
     lod.ts              # pickLod() + selectActive() + streamWanted() + cullForView() + quickselect cap
@@ -189,9 +222,12 @@ src/
     zoomLadder.ts       # the zoom ladder's tier bands + cell-size labels, from the manifest
     tiles.ts            # selectParents() (parents overlapping the cull window + ring), tileSetCovers(), tileKey()
     scales.ts           # zoom-continuous column height + earth constants
-    colorRamp.ts        # Inferno ramp (RGB + CSS)
-    basemap.ts          # basemap toggle state machine, layer plan, texture choice, the luminance bound
-    globeBitmapMesh.ts  # 1° lng/lat mesh for the night-lights BitmapLayer
+    colorRamp.ts        # Inferno ramp; the colour floor above the basemap ceiling; legend CSS stops; relative luminance
+    basemap.ts          # basemap state machine (relief / night / flat), layer plan, outline fade, texture choice, the luminance bound
+    globeBitmapMesh.ts  # 1° lng/lat mesh for the relief, its detail cells and the night-lights BitmapLayers
+    limbShade.ts        # the basemap's limb-shading factor, its fade in zoom, and the GLSL written from them
+    reliefDetail.ts     # which relief detail cells a view draws / fetches / evicts (pure; zoom, device, failure)
+    tierWarm.ts         # warming the next tier in idle time: what to warm, cancel rule, slice budget, the one-slot bound
     format.ts           # population / lat-lng formatting
   store/useGlobeStore   # Zustand: manifest, data, viewState, canvas size, hover, autoRotate, status
 ```
@@ -207,10 +243,22 @@ src/
   "density" label described a quantity the map wasn't drawing. Density is the only quantity
   comparable across resolutions, so it is the one that gets encoded, and the legend now
   prints real people/km² tick values at their true log positions.
-  - Cell area is the **nominal average for the resolution**, not per-cell. Real H3 cells
-    vary ~±25% around it, which moves a cell <1% along the log ramp; an exact `cellArea()`
-    per cell costs ~3.6 µs (≈7 s for the 2 M-cell mid tier), which no budget absorbs. The
-    UI says "≈" wherever it surfaces a number derived from it.
+  - **Density is over each cell's true area** (decided 2026-12-01; `lib/cellDensity.ts`).
+    It used to be over the resolution's mean hexagon area, said to be "±25 %, < 1 % along
+    the log ramp". Measured (2026-11-30 data audit): true ÷ mean runs 0.607–1.207 over populated
+    hexagons and 0.505 at the populated pentagons — up to 4.6 % of the ramp (6.2 % at a
+    pentagon), 42 % of people in cells whose readout was > 10 % off, and a legend top of
+    55 k (the most populous r8 cell over the mean area) where no cell exceeds 46.4 k. Now:
+    the columns divide by the area model `tierFit.ts` `cellAreaRatio` already used for the
+    cap bound (1.206 · cos³θ × the mean, θ to the nearest icosahedron face centre; 0.505 ×
+    for a pentagon, found from its index bits), evaluated per drawn cell from the cull's cached unit
+    vectors into a float32 column on the layer's data container — within 0.3 % of h3-js
+    `cellArea` on every whole tier (`scripts/cell_density.test.mjs`), ~8 ms of JS per
+    120 k-cell re-cull in Node (`scripts/bench/geometry_bench.mjs`, beside ~36 ms of
+    geometry); an exact `cellArea()` per drawn cell (~3.6 µs) would cost ~0.4 s. The tooltip divides by the hovered cell's exact `cellArea`
+    and shows that area, so it prints no "≈". The domain's top is the manifest's per-tier
+    `maxDensity` (true area), computed from the committed tiers by
+    `pipeline/max_density.py` and re-derived by `verify:data`.
 - **Column height is continuous in zoom, not stepped per tier.** `maxColumnHeightM(zoom)`
   (`lib/scales.ts`) = `min(800 km, max(1 km, 2.9e6 m · 2^(-1.425·zoom)))`, calibrated on the
   zoom-1.3 hero (800 km columns) and zoom ≈5.5 (13 km). The 1 km floor (since the zoom-10
@@ -229,6 +277,51 @@ src/
   size — can't oscillate and rebuild the layer every frame. The
   rendered tier is published to the store as `activeLod` and fed back in.
 - **Color** — Inferno (perceptually uniform). Rainbow/jet is banned (fabricates breaks).
+  - **A floor above the basemap** (decided by the owner 2026-12-01 / 12-02, `knowledge/INBOX.md`:
+    "the shaded relief … should be visible only where the population has no columns"; no cell
+    darker than the land, every column solid, no fading, no translucency). The colour is
+    `inferno(t0 + (1 − t0)·t)` (`lib/colorRamp.ts` `densityColor`): a linear re-map, so order and
+    spacing are kept — not a clamp, which would give every sparse cell one colour. t0 is derived,
+    not typed: the smallest ramp position whose 8-bit colour has relative luminance ≥ the default
+    basemap's ceiling (`BASEMAP_MAX_LUMINANCE` 0.050, which `encode_relief.py --check` holds the
+    decoded relief to, pinned by `basemap.test.ts`) + a 0.005 margin → t0 ≈ 0.321, colour(0) =
+    (116, 26, 107), Y 0.055 — a dim purple. Before it, 52 % of overview cells sat below ~5
+    people/km² where Inferno is darker than the land and read as holes over the Sahara, Tibet,
+    the Andes. Height is untouched (`getElevation` is the full 0–1 position; pinned by a digest
+    in `populationLayer.test.ts`); the legend draws the same re-mapped ramp (`densityCssStops`),
+    ticks at their `log1p` positions. The flat placeholder's colours sit under the ceiling too.
+    What it costs: the dark third of Inferno; sparse and mid-range cells are closer in colour,
+    and height carries more of that difference.
+    What holds where: on the relief and the flat basemap every column top at the view centre
+    (multiplier exactly 1, `lib/lighting.ts`) is brighter than every basemap pixel. Off-centre
+    the headlight dims tops (to ~0.72× at the limb in sRGB value), so near the limb a floor-colour
+    top can be darker than the brightest relief pixel, though not than the land typical there.
+    In night mode the bound is the Inferno midpoint (0.140), far above the floor: city lights can
+    be brighter than the sparsest cells — the ruling is about the land, and the night texture is
+    unchanged. (The floor helps there too: colours from t ≈ 0.26 up now clear 0.140, against t
+    0.5 before.)
+    The limb shading (below, `lib/limbShade.ts`) only darkens the basemap, toward the limb, and
+    never touches the columns: cells are judged against the land's ceiling, which it does not
+    move, so "no cell darker than the land" holds as before and near the limb a column stands out
+    against land darker than at the centre.
+  - **A greyer low end** (decided by the owner 2026-12-03, "Greyer low end", `knowledge/INBOX.md`).
+    The floor squeezed the sparse decades into one purple: ΔE76 from 0.1 to 1 people/km² fell
+    20.4 → 8.2, and sparse land read as one flat field. Below t = 0.2 (≈ 7.6 people/km²,
+    `LOW_END_BLEND`) the colour is now built in CIELAB as I(t) + (1 − t/0.2)²·(S − I(0)), where
+    I is the re-mapped Inferno above and S is its t0 colour lifted 3 L* and greyed to chroma 8 at
+    the same hue: colour(0) = (82, 70, 79), Y 0.067 — a greyed mauve, lighter than the old floor
+    (Y 0.055). The weight's slope is steepest at t = 0 (spreading the bottom decade) and 0 at the
+    blend point (no kink); from t = 0.2 up the colour is exactly the re-mapped Inferno, so the top
+    four fifths, the night-mode bound and everything the lighting checks read are unchanged.
+    What holds (`colorRamp.test.ts`): L* rises strictly (as designed; 8-bit rounding of the
+    greyish low end can dip one level of green between close samples), every colour is at least
+    as light as the t0 colour, the CIELAB hue only advances (Inferno's violet → red → yellow, no
+    added hue), and on the committed domain ΔE76 is 20.6 from 0.1 to 1 people/km² and 27.3 from 1
+    to 10 (8.2 and 26.6 before). The columns read the low end from a 1,025-sample table built at
+    load (the CIELAB round trip per cell cost ≈ 0.7 µs, ×13); the legend uses 32 stops, not 16,
+    so the browser's straight sRGB segments follow the low end's curve to ≈ 1.3 ΔE76.
+    What it costs: the low end is less saturated, so the sparsest cells read as grey-purple
+    rather than purple, and the lightness range below 10 people/km² starts higher (L* 31, not 28).
 - **Performance budget**
   - overview (71 k): rendered whole.
   - r5 (394 k) and mid (2 M): **viewport-culled** to what the canvas actually shows
@@ -243,6 +336,24 @@ src/
     296 ms · lng 163 ms · lat 164 ms · **h3 1,817 ms**) — and it used to run on the main
     thread the instant the camera crossed into its band (then zoom 2.2), freezing the app mid-gesture. The worker
     fetches and decodes, then **transfers** the buffers, so the main thread pays a postMessage.
+    Routing (`decodePool.ts` `pickSlot`): a whole tier passes its manifest `bytes` as a cost
+    hint, and a job goes to the slot holding the fewest bytes of large jobs (≥ 2 MB), then the
+    fewest pending — so tiles never queue behind mid's decode while the other slot is free, and
+    with r5 and mid both in flight they queue behind r5. With no large job in flight it is the
+    plain least-pending choice.
+  - **A failed whole tier is retried gently** (`data/wholeTiers.ts`; owner's ruling
+    2026-12-02): its own values in `retryPolicy.ts` (`WHOLE_TIER_*`: 2 attempts per burst —
+    the first try and one retry after the 2 s backoff — then a 5 min rest), not the tiles'
+    (3 per burst, 30 s rest: a dead mid cost 51 attempts of up to 31 MB in 10 min; now 4).
+    A spent burst starts afresh at once when the user moves the map and the new view still
+    wants the tier — "moved" is a change of `tierPlan.ts` `planMoveKey` (the re-cull bucket
+    of the planned view: once per sixth of the screen, not per drag pixel; null under
+    auto-rotate, so rotation alone never counts). It always waits out its backoff within a
+    burst (each attempt re-downloads the whole file) and is only asked for while
+    `wholeTiersFor` still wants it. One `console.error` per burst (the tier below keeps
+    the screen: a fault the user sees), and `DataStatus` says "Retrying …" in a burst and
+    "Couldn’t load … · will retry when you move the map" once it is spent — never
+    "Loading" for ever.
   - **H3 indices travel packed.** An H3 index is a 64-bit integer whose canonical string is
     its lowercase hex — always 15 digits (mode-1 sets bit 59). So the column is a
     `BigUint64Array` (transferable, 16 MB for the mid tier vs ~80 MB of JS strings) and the
@@ -250,10 +361,110 @@ src/
     and memoized per cell. Verified: 2,090,083 real indices across r4/r6/r8 round-trip
     `BigInt('0x'+s).toString(16) === s` with **0 mismatches**, all exactly 15 hex chars.
     The r8 tile merge is now a typed-array `set()` instead of a per-cell string copy.
-- **Globe** — dark ocean sphere (`SimpleMeshLayer`, CARTESIAN) + Natural Earth 110 m land
-  outline; ambient + directional lighting so columns read as 3D while keeping ramp colors true.
-- **Night-lights basemap** (decided 2026-11-23; `Controls` toggle, key `N`, off by default, not in
-  the share URL). NASA Black Marble (GIBS layer `VIIRS_Black_Marble`, the 2016 VIIRS composite,
+- **Globe** — the shaded relief (below) over the whole sphere, with the Natural Earth 110 m land
+  outline; until it is held, and if it fails, the flat placeholder: dark ocean sphere
+  (`SimpleMeshLayer`, CARTESIAN) + the Natural Earth land fill and outline. **Lighting is view-attached and matte** (`lib/lighting.ts`, owner 2026-11-30: "it's
+  like shiny. I want it to look more real"): ambient 0.72 + a headlight 0.28 from the camera
+  (along −c, c = [sin λ·cos φ, −cos λ·cos φ, sin φ], the view centre in GlobeView common space)
+  + a grazing north-west rim 0.14 along (ê − n̂)/√2, horizontal at the view centre. Columns and
+  the ocean sphere carry `MATTE_MATERIAL` (ambient 1, diffuse 1, no specular). A top at the view
+  centre therefore multiplies its colour by exactly 1 — the legend — anywhere on Earth (≤ 1.04
+  anywhere on the visible hemisphere); sides and the limb darken the same way for every place.
+  The old world-fixed sun (ambient 1.05 + directional 1.1, material ambient 0.7 / diffuse 0.5 /
+  specular) drew the same density at 0.735× the legend over Europe and clipped to white over
+  Japan, and deck's default sphere material put a grey glare blob on the sea
+  (`scripts/qa/lighting_qa.mjs` measures all three). One `LightingEffect` for the session: deck
+  reads each light's `direction` on every draw, so `Globe.tsx` rewrites the two arrays in place
+  from a store subscription on every camera write. The relief and night-lights `BitmapLayer`s are unlit.
+- **Limb shading** (owner 2026-12-03, "Globe realism": lit flat edge to edge the globe read as
+  a disc with a glow). Every basemap layer — the relief, its detail cells, the night lights, the
+  flat sphere and the land layer — multiplies its colour by `1 − s·0.45·(1 − μ)^1.5`
+  (`lib/limbShade.ts`), μ the cosine between the surface normal and the direction to the eye
+  (1 under the camera, 0 on the limb; minimum factor 0.55 in sRGB value). A `LayerExtension`
+  (`layers/limbShadeExtension.ts`) computes it per fragment from the common-space position and
+  `project.cameraPosition`, so it is view-attached and independent of a layer's mesh or texture:
+  a detail cell shades exactly like the globe relief under it. The strength `s` is 1 while the
+  whole limb is on screen and a smoothstep in zoom to exactly 0 where the limb leaves the canvas
+  corners (radius = half the diagonal, `limbFadeZooms`) — continuous in zoom, and at city zooms
+  the render is the unshaded one to the bit. The columns are not shaded by it (tops = legend);
+  the sphere's own headlight term stays, so on the flat placeholder the ocean takes both. At the
+  hero (1280×800 and 390×844) land in the outer tenth of the disc is ~35 % below the centre's
+  mean luminance, against 11–14 % *above* it without (the desert centre is darker than the rim lands) (`scripts/qa/limb_qa.mjs`).
+- **Shaded-relief basemap** (decided 2026-11-30, owner: "more real … a shape that is more
+  authentic … mimicking a DTM or DEM model"; default on, no toggle of its own, not in the share
+  URL). **Baked shaded relief, not displaced geometry**: column height is the density channel,
+  so real relief under the columns would add elevation to the encoding — the globe stays a
+  sphere and the terrain is a picture of terrain. Source: AWS Terrain Tiles (Mapzen/Tilezen
+  `joerd`), Terrarium, the 256 zoom-4 tiles — GMTED2010 on land, ETOPO1 at sea (every tile's
+  `x-amz-meta-x-imagery-sources` names only those), public domain, credited in the footer while
+  shown (ETOPO1/NOAA, GMTED2010/USGS, "Mapzen" as the joerd attribution document asks). Encoded
+  by `scripts/texture/encode_relief.py` (tile hashes in `relief_tiles.sha256`; the 18 MB of
+  tiles are not committed) into `public/basemap/relief-{4096,2048}.jpg` (~910 kB / ~270 kB,
+  JPEG q92 4:4:4): Mercator → equirectangular with an area filter; the caps beyond ±85.05°
+  (where Mercator ends) filled with the last row, low-passed, relaxed to its median (Arctic sea
+  floor, Antarctic ice); σ 1 px Gaussian; multidirectional hillshade lit from the north-west
+  (315° ×0.5, 270°, 360° ×0.25, altitude 45°; ×20 land / ×8 sea; applied as exp(1.8·s) on land,
+  exp(2.0·s) at sea since 2026-12-02) — the same side as the scene's
+  rim light, and drawn unlit so it is the only light on the texture; a value-only blue-grey base
+  (no hypsometric hue), shade composed in linear light. Land/sea is the DEM's zero contour
+  (wrong for land below sea level — the Caspian depression, the Dead Sea, Qattara — and for
+  lakes above it, which read as flat land).
+  - **Data > basemap, with a margin.** Max relative luminance ≤ 0.050 and p99.9 ≤ 0.047 on the
+    decoded files — 0.050 is the ceiling the columns' colour floor is derived from (above), so
+    it may go down, never up, without the floor following; land ≥ 0.0145 and sea ≤ 0.0135 away
+    from the coast, so the coast is always a positive tone step; the 0 m shelf colour (12,28,50)
+    is itself Y 0.0114, and the sea is held under 0.0125 for dither and JPEG headroom. Louder
+    since 2026-12-02 (the owner's "okay"): land p5–p95 Y 0.0173–0.0396 (was 0.0135–0.0230), sea
+    0.0026–0.0115 (was 0.0039–0.0075) on the 4096 file; a block whose JPEG ringing overshoots
+    0.050 has its land contrast squeezed by the encoder's correction pass.
+    `encode_relief.py --check` asserts these, the antimeridian seam and no stripes at the poles
+    (with `--tiles` it asserts land/sea against the DEM's own mask).
+  - **Route**: the night lights' 1° `GlobeBitmapLayer` (`layers/nightLayer.ts`
+    `buildReliefLayer`, id `earth-relief`). In relief mode the sphere and the land fill are
+    hidden; the outline stays and fades out between zoom 6 and 7 (`lib/basemap.ts`
+    `landLineOpacity`), where the 110 m line visibly misses the relief's coast. Only the bitmap
+    shown is in the stack — switching to night lights drops the relief layer (and its GPU
+    texture), and back; both decoded ImageBitmaps are kept, so switching costs no request.
+  - **After the data.** Nothing under `basemap/` is fetched until deck.gl has drawn a frame
+    with the population layer and the browser has gone idle once (`Globe.tsx` `onAfterRender`
+    → `requestIdleCallback` → the store's `painted` event, `lib/basemap.ts`). A relief failure is
+    a `console.warn` and leaves the flat basemap — nothing the user asked for is missing; the
+    next switch back from night lights retries it.
+  - **A detail level at city zoom** (owner 2026-12-03: at z ≥ 7 the 4096 px relief was a blocky
+    blur over Cairo). Measured before choosing: the globe texture is ~9.8 km a texel, ~32 screen
+    px at zoom 8. One 8192×4096 image would halve that for 128 MB decoded (170 MB mipmapped on
+    the GPU, and over MAX_TEXTURE_SIZE on 4096-limit devices); 16384×8192 is 512 MB. So **per-view
+    cells**: 10° × 10°, 512 px (~2.2 km a texel, ~7 px at zoom 8, 1 MB decoded each), encoded by
+    `encode_relief.py --detail` from the zoom-6 Terrain Tiles (GMTED2010 + ETOPO1 only — every
+    one of the 2,560 tiles' `x-amz-meta-x-imagery-sources` names nothing else, so the credit is
+    unchanged; hashes in `relief_tiles_z6.sha256`, the 161 MB of tiles not committed) with the
+    same recipe and the same `--check` bounds, plus seams between cells and a georeference
+    against the globe texture. Only the 370 cells holding land between 60° S and 80° N are
+    written (`public/basemap/relief-detail/`, ~13.1 MB, ≤ 75 kB each, listed in its
+    `index.json`); the open sea, Antarctica and the Arctic keep the globe texture, and so does
+    most of Greenland: ETOPO1 is the *bed* model, and where a zoom-6 tile is ETOPO1-only over the
+    ice sheet it holds bedrock near or below sea level, so the cell drew the ice cap as sea. A cell
+    whose land / sea on 1° blocks contradicts the globe texture's, or whose 1° block tone sits
+    more than 12 levels off it, is not written (7 cells, all Greenland). Measured on the 370
+    against the globe texture: cell mean tone |offset| p95 0.92, max 3.60 levels; worst 1° block
+    max 9.9 (the Karakoram — sharper relief shades darker); mean step where a cell meets the globe
+    texture p95 1.26, max 2.69 levels — `--check` bounds them at 5, 12 and 3.
+    `lib/reliefDetail.ts` decides, `data/useReliefDetail.ts` does: nothing below zoom 6.5, off
+    the relief (so never before the overview has painted and the relief is held), or on a device
+    whose MAX_TEXTURE_SIZE is under 512; else the index once, then the cells the view shows
+    (nearest first, ≤ 12), each a plain whole GET. Held cells are drawn from zoom 5.5 (no pop at
+    6.5 on a zoom-out), at most 12 are held (13 for one arrival on a canvas showing ≥ 12 cells: the least recently wanted out of
+    view evicted first, then in view but outside the nearest 12 — never one of those);
+    a cell's layer leaves the stack (and deck frees its GPU texture) when it leaves the view. A
+    failed cell or index is a `console.warn`, the globe relief stays there, and it is not asked
+    again this session. Each cell is a `GlobeBitmapLayer` over its bounds on the same 1° grid —
+    its vertices are the globe mesh's to the bit, so drawn after it, it wins the `less-equal`
+    depth test with no z-fighting and no offset. Proof: `reliefDetail.test.ts`,
+    `globeBitmapMesh.test.ts`, `encode_relief.py --check`, `basemap_qa.mjs --only detail,detailfail`.
+  - Not checked here: how the detail cells (~2.2 km a texel) read at r8 zoom on a real GPU, and
+    the cost of their uploads (1 MB each) during a pan.
+- **Night-lights basemap** (decided 2026-11-23; `Controls` toggle, key `N`, off by default — it
+  replaces the relief while on — not in the share URL). NASA Black Marble (GIBS layer `VIIRS_Black_Marble`, the 2016 VIIRS composite,
   public domain, credited in the footer while on screen), encoded by
   `scripts/texture/encode_black_marble.py` (provenance, WMS request and source sha256 in its
   header) into `public/basemap/black-marble-{4096,2048}.jpg` (429 kB / 121 kB; the 5 MB source
@@ -276,21 +487,23 @@ src/
     midpoint, (186, 57, 83), relative luminance 0.140 (`lib/basemap.ts`
     `INFERNO_MID_LUMINANCE`). Baked into the texture, not applied at draw time (desaturation
     raises a blue pixel's luminance; a tint would darken the land too): a knee-and-shoulder
-    curve on luminance in linear light — untouched up to Y 0.04, so the land/ice tone (Y 0.035)
-    and the sea keep their exact colour (0.62 % of pixels change), then compressed smoothly
-    toward 0.11, hue kept — and a JPEG ringing pass that scales down the lights of any 16×16
+    curve on luminance in linear light — untouched up to Y 0.04, so the curve leaves the
+    land/ice tone (Y 0.035) and the sea as they were (0.62 % of pixels change; the JPEG
+    encoding then moves them by ~1 level on average and up to 40 next to lights, as measured
+    in tick 14's review), then compressed smoothly toward 0.11, hue kept — and a JPEG ringing pass that scales down the lights of any 16×16
     block whose decoded pixels overshoot 0.9 × 0.140. City lights end up a dull amber
     (~110, 97, 89) that never competes with the yellow top of the ramp.
   - **Lazy and sized to the GPU.** Nothing is requested until the toggle is first turned on
-    (`lib/basemap.ts` state machine: idle → loading → ready | failed; a failure leaves the dark
-    basemap, un-presses the toggle and says so; the next "on" retries). The file is the
+    (`lib/basemap.ts` state machine, per texture: idle → loading → ready | failed; a failure
+    returns to the relief, un-presses the toggle and says so; the next "on" retries). The file is the
     largest that fits `device.limits.maxTextureDimension2D` — 4096×2048, or 2048×1024 where
     MAX_TEXTURE_SIZE is WebGL 2's minimum 2048 — fetched whole, decoded with
     `createImageBitmap`, and kept, so later toggles cost no request. The layer is dropped when
     off (deck frees the ~45 MB mipmapped GPU texture); the ImageBitmap (~32 MB) stays.
-  - Proof: `scripts/qa/basemap_qa.mjs` (headless; pixel identity off/on/off, georeferencing at
-    six column-free places against mirror / flip / offset textures, the rendered and decoded
-    luminance bound, the network assertions, the failure path, a 2048 MAX_TEXTURE_SIZE).
+  - Proof: `scripts/qa/basemap_qa.mjs` (headless; pixel identity off/on/off, georeferencing of
+    both textures at six column-free places against mirror / flip / offset textures, the
+    rendered and decoded luminance bound, the network assertions — no basemap fetch before the
+    overview has painted — both failure paths, a 2048 MAX_TEXTURE_SIZE).
 - **Interaction performance** (panning was the user-felt cost — most of it was paid *per
   pointer event* during a drag, invisible to a synthetic `setViewState` benchmark):
   - **Picking off while dragging** — a `pickable` layer re-renders the picking buffer on every
@@ -353,17 +566,45 @@ src/
   - **Idle tile prefetch** — after the visible tiles merge, a `requestIdleCallback` warms the ring
     of parents around them into the LRU cache (no publish, so no rebuild), with visible-protecting
     eviction — so panning reveals ready tiles instead of falling back.
+  - **Next tier warmed in idle time** (owner 2026-12-03, "Smoother tier changes"; `lib/tierWarm.ts`,
+    `layers/useTierWarm.ts`). A culled tier's first frame used to pay its unit vectors, the cull,
+    a `cellToBoundary` for every culled cell the boundary cache lacked and the container — ~350 ms
+    of JS in one task at the r5 → mid threshold headless (`scripts/qa/tier_warm.mjs`). The camera
+    zooms about the view centre, so while the zoom is within 0.5 below the next tier's threshold
+    the swap's cull key is known (the centre at the threshold zoom), and the same work runs ahead
+    as resumable steps (`lod.ts` `cullSteps`, `columnGeometry.ts` / `cellDensity.ts` `…Steps`,
+    `populationLayer.ts` `warmColumnsSteps` — the one-shot functions drain the same generators, so
+    the result is the same value for value, `tierWarm.test.ts`) in `requestIdleCallback` slices of
+    ≤ 8 ms (250 ms timeout). The layer hook draws the warmed cull only for exactly its data object
+    and key; a pan to another window, leaving the margin or a new tile merge drops it. Only data
+    already decoded is warmed — no request is made for it — so a tiled tier is warmed only when its
+    published tiles cover the threshold view (a re-entry); its first entry, whose tiles are fetched
+    once its band is reached, is not. One slot: at most one tier's cull for one window and its
+    container (≤ ~20 MB at the 120 k cap). The swap frame still uploads, and on a real GPU that
+    upload is unmeasured.
+  - **What is under the pointer comes from a pick** (tick 38, the keyboard readout). On `_GlobeView`
+    the columns are drawn a few px away from where the JS `viewport.project()` puts the same lng/lat:
+    measured headless on SwiftShader (a real GPU is unmeasured) at 26° N 80.5° E, (−0.9, −4.3) px at zoom 9 and (−1.9, −7.9) px at zoom 10 — a
+    roughly constant ~0.5 km on the ground, the same with the columns flattened (elevationScale 0),
+    of the opposite sign at 55.75° N (+2.4 px, z10) — so not column parallax and not our geometry
+    (held equal to the stock tesselator, `columnGeometry.test.ts`); most likely the precision of the
+    shader's globe projection, which varies by GPU. A cell is ~6–12 px across from zoom 9, so
+    `latLngToCell(view centre)` named the drawn cell at only 3–5 of 16 nearby views at r8 (9/16 at
+    r7 z7.6, 16/16 at mid z6.5; at r4 z1.7 too, over Tokyo, it named another cell). Anything
+    that must name the cell the picture shows under the reticle or pointer comes from a deck.gl pick
+    (`Globe.tsx` keyboard readout: one `pickObject` at the canvas centre per settle, resolved by the
+    layer's own hover path, `populationLayer.ts` `pickedHoverInfo`; `scripts/qa/keyboard_cell.mjs`).
 
 ## 5. Deploy
 
 - Vite `base` = `/world-population-globe/` (prod) / `/` (dev); data fetched via `import.meta.env.BASE_URL`.
 - GitHub Actions: **CI** (tsc + ESLint + build) and **Pages deploy** (`actions/deploy-pages`).
-- No secrets — the dark basemap is self-rendered, the night-lights texture is a committed
-  static file; all data is open + static.
+- No secrets — the flat basemap is self-rendered, the relief and night-lights textures are
+  committed static files; all data is open + static.
 
 ## 6. Scale roadmap
 
-1. ✅ **400 m deep zoom** (Sprint 2) — r8 tiled into an H3-parent pyramid, streamed per-viewport.
+1. ✅ **r8 deep zoom** (Sprint 2) — r8 tiled into an H3-parent pyramid, streamed per-viewport.
 2. Sub-tile frustum culling + tile prefetch on pan; optional migration of tiles to a CDN/release
    asset if the in-repo set outgrows GitHub Pages (currently 502 MB, within limits).
 3. Time-series / animation; search + fly-to; bilingual RTL (he/en) UI; share-state URL; PWA offline.

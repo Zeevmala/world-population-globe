@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { MANIFEST } from '../test/fixtures'
 import { MAX_ZOOM } from './camera'
 import type { Canvas } from './footprint'
-import { streamWanted } from './lod'
+import { streamView } from './lod'
+import { tileKey } from './tiles'
+import { flightTween } from './flight'
 import { tierEntry } from './tierBands'
-import { PREFETCH_LEAD, arrivalZoom, flightTier, pendingWholeTier, planView, wholeTiersFor } from './tierPlan'
+import { PREFETCH_LEAD, arrivalZoom, flightTier, pendingWholeTier, planMoveKey, planView, takeoffTier, wholeTiersFor } from './tierPlan'
 import type { Flight } from './tierPlan'
 import type { GlobeViewState } from '../types'
 
@@ -56,21 +58,12 @@ function zoomPath(lng: number, lat: number, from: number, to: number, step = 0.0
   return Array.from({ length: n + 1 }, (_, i) => ({ view: v(lng, lat, from + ((to - from) * i) / n) }))
 }
 
-/** The store's fly-to tween (`Globe.tsx`: cubic ease over 1.6 s at 60 fps), `flyTarget` set until it lands. */
+/** The store's fly-to tween (`lib/flight.ts`, as `Globe.tsx` runs it: 96 frames ≈ 1.6 s at 60 fps), `flyTarget` set until it lands. */
 function flightPath(start: GlobeViewState, dest: Flight): Frame[] {
-  const frames: Frame[] = []
   const n = 96
-  const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
-  for (let i = 1; i <= n; i++) {
-    const e = ease(i / n)
-    const view = v(
-      start.longitude + (dest.longitude - start.longitude) * e,
-      start.latitude + (dest.latitude - start.latitude) * e,
-      start.zoom + (dest.zoom - start.zoom) * e,
-    )
-    frames.push({ view, flight: i < n ? dest : null }) // `landed` clears it on the last frame
-  }
-  return frames
+  const { at } = flightTween(start, dest)
+  // `landed` clears the target on the last frame.
+  return Array.from({ length: n }, (_, k) => ({ view: at((k + 1) / n), flight: k + 1 < n ? dest : null }))
 }
 
 const HERO = v(25, 20, 1.3)
@@ -168,15 +161,14 @@ describe('(f) a fly-to requests only the tiers it stops in or falls back on', ()
     expect(got).toEqual(['overview'])
     expect(status).toBe(null)
     // The tile streams: r7 is never followed (the camera only crosses it; the overview is on
-    // screen the whole way), r8 only once the camera has reached its band.
+    // screen the whole way); r8 serves the destination from take-off, on one key.
     const flight = flightTier(dest, canvas, MANIFEST)
     expect(flight).toBe('r8')
     const r7 = lods.findIndex((l) => l.lod === 'r7')
     const r8 = lods.findIndex((l) => l.lod === 'r8')
     for (const f of path) {
-      const ft = flightTier(f.flight, canvas, MANIFEST)
-      expect(streamWanted(lods, r7, f.view, canvas, 'overview', ft)).toBe(false)
-      expect(streamWanted(lods, r8, f.view, canvas, 'overview', ft)).toBe(f.view.zoom >= entryOf('r8', f.view.latitude, canvas))
+      expect(streamView(lods, r7, f.view, canvas, 'overview', f.flight)).toBe(null)
+      expect(tileKey(streamView(lods, r8, f.view, canvas, 'overview', f.flight)!, canvas)).toBe(tileKey(dest, canvas))
     }
   })
 
@@ -195,6 +187,42 @@ describe('(f) a fly-to requests only the tiers it stops in or falls back on', ()
   })
 })
 
+describe('(a) takeoffTier — the coarse whole tier a search flight asks for beside its tiles', () => {
+  const TOKYO = { longitude: 139.7, latitude: 35.68 }
+  const r5 = lods.find((l) => l.lod === 'r5')!
+  it.each([[HARNESS], [C1280], [C1920], [{ width: 3840, height: 2160 }]])('hero → Tokyo on %o: r5 from take-off, beside the destination\'s tile key; nothing once landed', (canvas) => {
+    const dest = { ...TOKYO, zoom: arrivalZoom(MANIFEST, TOKYO.latitude, canvas) }
+    const tiled = flightTier(dest, canvas, MANIFEST)!
+    expect(lods.find((l) => l.lod === tiled)!.tiled).toBe(true) // r8, or r7 on 3840×2160 (capped zoom)
+    const path = flightPath(HERO, dest)
+    const i = lods.findIndex((l) => l.lod === tiled)
+    // Take-off (the first frame with the target set): the destination's tiles and r5, both.
+    expect(tileKey(streamView(lods, i, path[0].view, canvas, 'overview', path[0].flight)!, canvas)).toBe(tileKey(dest, canvas))
+    expect(takeoffTier(path[0].flight, canvas, MANIFEST, { overview: true })).toBe(r5)
+    // The same answer every frame of the flight (the loader requests it once per flight id),
+    // and none once the target is cleared.
+    for (const f of path) expect(takeoffTier(f.flight, canvas, MANIFEST, { overview: true })).toBe(f.flight ? r5 : null)
+    // The planned whole tiers are unchanged by it: the overview only.
+    expect(drive(path, canvas).lods).toEqual(['overview'])
+  })
+
+  it('absent when r5 — or any finer whole tier — is loaded: they already beat the overview', () => {
+    const dest = { ...TOKYO, zoom: arrivalZoom(MANIFEST, TOKYO.latitude, C1280) }
+    expect(takeoffTier(dest, C1280, MANIFEST, { overview: true, r5: true })).toBe(null)
+    expect(takeoffTier(dest, C1280, MANIFEST, { overview: true, mid: true })).toBe(null)
+  })
+
+  it('absent for a zoom nudge, a flight that ends in a whole tier\'s band, and no flight', () => {
+    const at = (zoom: number) => ({ ...TOKYO, zoom })
+    expect(takeoffTier({ ...at(9.5), zoomOnly: true }, C1280, MANIFEST, {})).toBe(null)
+    expect(takeoffTier(at(4.4), HARNESS, MANIFEST, {})).toBe(null) // r5's band: the plan has it
+    expect(takeoffTier(at(6), C1280, MANIFEST, {})).toBe(null) // mid's band: the plan has it (+ r5 interim)
+    expect(takeoffTier(at(1.3), C1280, MANIFEST, {})).toBe(null) // home
+    expect(takeoffTier(null, C1280, MANIFEST, {})).toBe(null)
+    expect(takeoffTier(at(9.5), C1280, null, {})).toBe(null)
+  })
+})
+
 describe('arrivalZoom', () => {
   it('lands a place search half a zoom past r8’s threshold for the destination and canvas, never past MAX_ZOOM', () => {
     const r8 = lods.find((l) => l.lod === 'r8')!
@@ -205,5 +233,32 @@ describe('arrivalZoom', () => {
     expect(arrivalZoom(MANIFEST, 60, HARNESS)).toBeCloseTo(entryOf('r8', 60, HARNESS) + 0.5, 9)
     expect(arrivalZoom(MANIFEST, 0, { width: 3840, height: 2160 })).toBe(MAX_ZOOM)
     expect(arrivalZoom(null)).toBe(MAX_ZOOM)
+  })
+})
+
+describe('planMoveKey — "the user moved the map", for a whole tier\'s retry', () => {
+  it('holds across a drag of a few pixels, changes once the view moves a real share of the screen, and in zoom', () => {
+    const at = (view: GlobeViewState) => planMoveKey(view, null, false)
+    const base = at(v(10, 20, 5))
+    expect(base).not.toBeNull()
+    // One CSS px at zoom 5 is 360 / (512 · 2^5) ° of longitude: a few px stay in the bucket.
+    const px = 360 / (512 * 2 ** 5)
+    expect(at(v(10 + 3 * px, 20, 5))).toBe(base)
+    expect(at(v(10 + 300 * px, 20, 5))).not.toBe(base)
+    expect(at(v(10, 20, 5.5))).not.toBe(base)
+  })
+  it('a window resize is not a move: the key takes no canvas, so only the view changes it', () => {
+    // It used to read selection's canvas: a settled resize 1280×800 → 1312×800 turned
+    // "1280x800:7:3:5.00" into "1312x800:7:3:5.00" — a map move to the whole-tier loader.
+    expect(planMoveKey.length).toBe(3)
+  })
+  it('is null under auto-rotate, wherever the globe has turned', () => {
+    expect(planMoveKey(v(10, 20, 5), null, true)).toBeNull()
+    expect(planMoveKey(v(170, 20, 5), null, true)).toBeNull()
+  })
+  it('a flight under way is keyed by where it lands (planView), not each tween frame', () => {
+    const flight = { longitude: 139.7, latitude: 35.7, zoom: 9 } as Flight
+    expect(planMoveKey(v(0, 0, 1), flight, false)).toBe(planMoveKey(v(50, 10, 3), flight, false))
+    expect(planMoveKey(v(0, 0, 1), flight, false)).toBe(planMoveKey(v(139.7, 35.7, 9), null, false))
   })
 })

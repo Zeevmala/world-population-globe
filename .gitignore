@@ -37,3 +37,6 @@ __pycache__/
 # Throwaway worktrees (parallel-agent checkouts) and headless-QA artifacts
 .claude/worktrees/
 scripts/qa/out/
+
+# Eval scratch (cached verify:data result)
+scripts/eval/out/

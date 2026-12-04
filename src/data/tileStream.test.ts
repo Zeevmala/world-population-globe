@@ -5,14 +5,16 @@ import {
   TILE_RETRY_COOLDOWN_MS,
   TileStream,
   evictLru,
+  loadingTileSet,
   needsMerge,
   retryDelayMs,
   selectTiles,
+  settledTileSet,
   tileEligible,
   tileFiles,
 } from './tileStream'
 import type { LoadTile, TileCols } from './tileStream'
-import type { TileIndex } from '../types'
+import type { TileIndex, TileSet } from '../types'
 
 /**
  * Synthetic tile `k`: `n` cells whose packed H3 is `k * 1000 + i` and whose
@@ -516,5 +518,61 @@ describe('TileStream — one stream per tiled tier, merging only when the drawn 
     expect(grown.loaded).toEqual([parent(2), parent(3)])
     // Without `published` (the old call), it always merges.
     expect((await stream.loadVisible([parent(1)])).merged).toBe(true)
+  })
+})
+
+describe('what serve publishes around a load (useTileStreaming)', () => {
+  /**
+   * `serve`'s sequence for one key, as `useTileStreaming` runs it: put up `loading` when a
+   * wanted tile must be fetched, load the visible set against the drawn merge, publish the
+   * settled set, and come back after `retryInMs` with the same key.
+   */
+  async function serveOnce(stream: TileStream, published: TileSet | null, key: string, visible: string[]) {
+    const puts: TileSet[] = []
+    let cur = published
+    const prev = cur?.status === 'failed' ? null : cur
+    const wanted = stream.select(visible)
+    const loading = loadingTileSet(cur, 'r8', 3, wanted.some((p) => !stream.cache.has(p)))
+    if (loading) puts.push((cur = loading))
+    const res = await stream.loadVisible(visible, prev?.data ? prev.parents : null)
+    const settled = settledTileSet(cur, 'r8', 3, key, visible, res)
+    if (settled) puts.push((cur = settled))
+    return { published: cur, puts, retryInMs: res.retryInMs }
+  }
+
+  it('(c) after a failed same-key retry the published status is ready — every burst, every attempt', async () => {
+    const { stream, clock } = harness(2, (k) => k === 1)
+    const visible = [parent(0), parent(1)]
+    let published: TileSet | null = null
+    const statuses: string[] = []
+    for (let i = 0; i < 3 * TILE_MAX_ATTEMPTS; i++) {
+      const r = await serveOnce(stream, published, 'K', visible)
+      published = r.published
+      statuses.push(published!.status)
+      // Every retry that fetched put up `loading` first, and then settled it.
+      if (r.puts.length) expect(r.puts.at(-1)!.status).toBe('ready')
+      expect(r.retryInMs).not.toBeNull()
+      clock.t += r.retryInMs!
+    }
+    // At HEAD before this fix, the 2nd, 4th, 6th … serves left `loading` published
+    // (the skip compared against the set from before the load, not the `loading` one).
+    expect(statuses.every((s) => s === 'ready')).toBe(true)
+    expect(published!.parents).toEqual([parent(0)])
+  })
+
+  it('a same-key settle that changes nothing publishes nothing', async () => {
+    const { stream } = harness(2)
+    const visible = [parent(0), parent(1)]
+    const first = await serveOnce(stream, null, 'K', visible)
+    expect(first.puts.map((t) => t.status)).toEqual(['loading', 'ready'])
+    const again = await serveOnce(stream, first.published, 'K', visible)
+    expect(again.puts).toEqual([])
+    expect(again.published).toBe(first.published)
+  })
+
+  it('a failed (no index) set is not carried into loading', () => {
+    const failed: TileSet = { lod: 'r8', parentRes: 3, status: 'failed', key: '', settled: new Set(), data: null, parents: [] }
+    expect(loadingTileSet(failed, 'r8', 3, true)).toMatchObject({ status: 'loading', key: '', data: null })
+    expect(loadingTileSet(failed, 'r8', 3, false)).toBeNull()
   })
 })

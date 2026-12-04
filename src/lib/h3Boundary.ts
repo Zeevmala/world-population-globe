@@ -2,9 +2,9 @@ import { cellToBoundary } from 'h3-js'
 
 /**
  * Bounded LRU cache of H3 cell boundaries, in the exact form deck.gl's `H3HexagonLayer`
- * feeds its high-precision `PolygonLayer` sublayer — so the population layer can render
- * that `PolygonLayer` itself with a cached `getPolygon`, instead of recomputing every
- * boundary on every re-cull.
+ * feeds its high-precision `PolygonLayer` sublayer — so the population layer can build that
+ * geometry itself (today as binary data, `columnGeometry.ts` via {@link BoundaryCache.writeRing}),
+ * instead of recomputing every boundary on every re-cull.
  *
  * Why it pays: on a `_GlobeView`, `H3HexagonLayer` with `highPrecision: 'auto'` always
  * takes its per-cell polygon path, whose `getPolygon` is
@@ -149,6 +149,31 @@ export class BoundaryCache {
     }
     this.insert(lo, hi, out, open)
     return out
+  }
+
+  /**
+   * {@link polygon}'s ring, written into `out` from `offset` (flat XY, closed) instead of
+   * returned as a fresh array; returns its vertex count, the closing repeat included. A hit
+   * copies straight from the slab and allocates nothing — the binary column geometry
+   * (`columnGeometry.ts`) is built on it. `out` needs room for 22 values from `offset` (an H3
+   * boundary has at most 10 vertices). Counts and recency as {@link polygon}.
+   */
+  writeRing(lo: number, hi: number, out: Float64Array, offset: number): number {
+    const slot = this.lookup(lo, hi)
+    if (slot < 0) {
+      const ring = this.polygon(lo, hi) // the miss: computed, counted and cached there
+      for (let k = 0; k < ring.length; k++) out[offset + k] = ring[k]
+      return ring.length >> 1
+    }
+    this.hits++
+    this.touch(slot)
+    const n = this.nVerts[slot] * 2
+    const { coords } = this
+    const base = slot * STRIDE
+    for (let k = 0; k < n; k++) out[offset + k] = coords[base + k]
+    out[offset + n] = coords[base]
+    out[offset + n + 1] = coords[base + 1]
+    return (n >> 1) + 1
   }
 
   /** True if the cell is cached (does not touch its recency). */

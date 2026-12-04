@@ -10,10 +10,12 @@ import {
   footprintBoundary,
   horizonDeg,
   isOnScreen,
+  limbRadiusPx,
   lngLatToUnit,
   projectUnit,
   reachDeg,
   unprojectPixel,
+  zoomForLimbRadius,
 } from './footprint'
 
 const DEG = Math.PI / 180
@@ -147,6 +149,61 @@ describe("the footprint model against deck.gl's GlobeViewport", () => {
     const [lng, lat] = unitToLngLat(unprojectPixel(cam, 100, 100).u)
     const q = vp.project([lng, lat])
     expect(Math.hypot(q[0] - 100, q[1] - 100)).toBeLessThan(0.01)
+  })
+
+  it("puts the limb where deck.gl's GlobeViewport projects it (within 2 px, zoom −1 … 3.5)", () => {
+    // deck.gl's limb, found with deck.gl alone: walk out from the view center along a
+    // bearing and bisect for the point where the eye's line of sight grazes the sphere
+    // (P·E = |P|², the viewport's own camera position), then project it with the viewport.
+    const deckLimbPx = (vp: InstanceType<typeof GlobeViewport>, lat: number, az: number) => {
+      const cam = cameraFor({ longitude: 30, latitude: lat, zoom: vp.zoom }, vp)
+      const { c, e, n } = cam
+      const at = (r: number) => {
+        const s = Math.sin(r)
+        return unitToLngLat([0, 1, 2].map((k) => Math.cos(r) * c[k] + s * (Math.cos(az) * e[k] + Math.sin(az) * n[k])))
+      }
+      const facing = (r: number) => {
+        const [lng, la] = at(r)
+        const P = vp.projectPosition([lng, la, 0])
+        const E = vp.cameraPosition
+        return P[0] * E[0] + P[1] * E[1] + P[2] * E[2] >= P[0] * P[0] + P[1] * P[1] + P[2] * P[2]
+      }
+      let lo = 0
+      let hi = Math.PI / 2
+      for (let i = 0; i < 60; i++) {
+        const mid = (lo + hi) / 2
+        if (facing(mid)) lo = mid
+        else hi = mid
+      }
+      const [x, y] = vp.project(at(lo))
+      return Math.hypot(x - vp.width / 2, y - vp.height / 2)
+    }
+    let worst = 0
+    let checked = 0
+    for (const canvas of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
+      for (const lat of [0, 45, 80]) {
+        for (let zoom = -1; zoom <= 3.5; zoom += 0.25) {
+          const vp = new GlobeViewport({ ...canvas, longitude: 30, latitude: lat, zoom })
+          const r = limbRadiusPx(zoom, lat, canvas)
+          for (const az of [0, Math.PI / 4, Math.PI / 2, Math.PI, (5 * Math.PI) / 3]) {
+            worst = Math.max(worst, Math.abs(deckLimbPx(vp, lat, az) - r))
+            checked++
+          }
+          // …and the inverse lands on the same zoom.
+          expect(zoomForLimbRadius(r, lat, canvas)).toBeCloseTo(zoom, 9)
+        }
+      }
+    }
+    expect(checked).toBe(3 * 3 * 19 * 5)
+    expect(worst).toBeLessThanOrEqual(2)
+  })
+
+  it('reproduces the measured limb radii of the old fixed hero zoom (1.3 at 20° N)', () => {
+    // The design review's headless measurements (specs/TODO.md): 183 px on 1280×800,
+    // 190 px on 1920×1080, 263 px on 390×844 (wider than that phone's 195 px half-width).
+    expect(limbRadiusPx(1.3, 20, { width: 1280, height: 800 })).toBeCloseTo(183, 0)
+    expect(limbRadiusPx(1.3, 20, { width: 1920, height: 1080 })).toBeCloseTo(190, -0.5)
+    expect(limbRadiusPx(1.9, 20, { width: 390, height: 844 })).toBeCloseTo(263, -0.5)
   })
 
   it('a 0 × 0 canvas (mid-layout) gives a finite camera and a finite window', () => {

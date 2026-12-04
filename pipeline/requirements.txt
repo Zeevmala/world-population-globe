@@ -3,7 +3,14 @@
 # build_tiles.py the community `h3` extension), which DuckDB downloads on first use.
 # build_parents.py needs no extension. Checked with duckdb 2.0.0, h3 4.5.0,
 # h3ronpy 0.22.0.
-duckdb>=1.1
+#
+# duckdb is pinned: the version is written into every Parquet footer (`created_by`) and
+# decides the writer's layout, and the extensions it downloads are built for that version,
+# so a rebuild on another one changes the committed files' bytes even when their content is
+# identical. 2.0.1 is the newest that wrote a committed file (overview / mid, the 2026-12-01
+# antimeridian repair); r5 / r7 carry 2.0.0 and the r8 tiles 1.5.3, so a full rebuild on
+# 2.0.1 still rewrites those footers. Raise the pin on purpose, and rebuild everything with it.
+duckdb==2.0.1
 h3>=4.0
 h3ronpy>=0.22
 pyarrow>=14

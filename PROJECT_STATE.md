@@ -602,6 +602,173 @@ branch with pull request #3 open.
   a stale line in `render_qa.mjs`'s report; one sentence in `docs/data.md` §4.
 - Still no schedule: the factory runs when `/factory` is run.
 
+## Status: Sprint 11 — three reviews, a scorecard, a matte terrain globe ✅ ON BRANCH (not merged)
+
+Branch `claude/vibrant-cori-r9sfg2`, 2026-11-30 → 2026-12-01, factory ticks 16–25: ten items
+queued, ten done, none blocked. Nothing here is on `main` or deployed.
+
+**The brief** (owner, verbatim in `knowledge/INBOX.md`): a code review for smoother rendering
+and tiling; the data verified as accurate and current; the design / carto / UI-UX aligned
+with the factory's cartographic rules; a globe that is not "shiny" and reads as terrain
+("mimicking a DTM or DEM model"); and an eval status per category so there is a benchmark
+to improve against.
+
+**How it ran.** Three read-only review teams first (engineering, data, design), each
+returning findings, grades and the command that measures each grade. Their ten highest-value
+items went through the factory one at a time: maker → `npm run gate` (full, render run
+included) → a fresh checker → commit. Seven ticks passed review first time; the checker
+sent three back (ticks 16 twice, 21 once), each for a real defect the maker's tests had not
+seen.
+
+### The scorecard (`npm run eval`, `evals/SCORECARD.md`, `docs/evals.md`)
+
+Eight categories, 35 parameters: 27 measured in Node with the app's own functions, 8 judged
+by a dated reviewer. The baseline was measured before any fix; the judged parameters were
+re-graded at the end by a reviewer who had not seen the work, against the same screenshots.
+
+| Category | Baseline (2026-11-30) | After (2026-12-01) |
+|---|---:|---:|
+| Rendering smoothness | 35.7 | 68.1 |
+| Tile streaming | 27.0 | 94.0 |
+| Data accuracy | 57.2 | 95.5 |
+| Cartography | 43.7 | 90.0 |
+| UI/UX and accessibility | 35.9 | 83.0 |
+| Globe realism | 31.7 | 61.3 |
+| Payload and first paint | 73.4 | 72.6 |
+| Factory health | 67.0 | 65.8 |
+
+Read these with their limits: the baseline's carto and ux grades had two pixel parameters
+ungraded that the final run grades; nothing here is a GPU frame time; the two engineering
+judgments are capped because no real machine was available. Payload fell slightly — the
+entry chunk grew from 74.8 to ~77 kB gzip (disclosure copy, search state, the whole-tier
+loader). Factory health fell because the knowledge inbox grew to 83 uncurated entries.
+
+### What shipped, with the measured evidence
+
+| Tick | Item | Before → after |
+|---|---|---|
+| 16 | Eval scorecard | did not exist → `npm run eval`, `--check`, `--update` |
+| 17 | Matte, view-attached lighting | column tops ÷ legend colour 0.735 (Europe, US, Brazil), 0.87 (India), clipped (Japan) → 1.000 everywhere; sea glare pixels 12,781 → 0 |
+| 18 | Shaded-relief basemap, default on | flat land, ocean indistinguishable from the page → a hillshade from a real DEM (GMTED2010 + ETOPO1 via AWS Terrain Tiles), max luminance 0.037 against the data's 0.140 midpoint |
+| 19 | Atmosphere on the limb, viewport-sized hero | glow drawn at 442 px for a 183 px limb → within 2 px; desktop hero disc 366 → 608 px |
+| 20 | Binary column geometry | geometry JS per re-cull 84 → 20 ms at 60 k cells, 184 → 27 ms at 120 k; objects retained 360,001 → 7; seven views pixel-identical |
+| 21 | Flight streams its destination | stream first wanted 1200 ms into a 1600 ms flight → 0 ms; Tokyo 28 tiles requested for 7 needed → 7 |
+| 22 | True cell area | legend top 55k → 46k (the true maximum); tooltip density up to 2× off → exact; colour / height within 0.3 % of exact area |
+| 23 | Antimeridian centroids | 36 cells stored up to 16,166 km from their place → 0; `verify:data` now gates every tier's coordinates |
+| 24 | HUD, legend, disclosure | lowest HUD contrast 1.03:1, 34 of 50 pairs under 4.5:1 → 4.93:1, 0 of 54; OSM credit and "About the data" added |
+| 25 | Whole-tier retry, decode routing | a failed 31 MB tier never retried → bounded retry; tiles no longer queue behind a whole-tier decode |
+
+### What the checker caught
+
+- Tick 16: the first contrast measure composited HUD panels over the page background and
+  scored ~100 on contrast the design review had measured as failing; then a hard-coded panel
+  colour meant the planned fix could not move the score.
+- Tick 21: the +/− buttons use the same "flight" mechanism as search, so the first cut made
+  the 400 m tier drop to a coarser one for 13 of 26 frames of a zoom-in. Now a unit test, a
+  simulation scenario and a scorecard parameter.
+- Ticks 20 and 23: the items themselves were wrong in one place each (pole cells are not
+  convex in lng/lat; the example cell was in a tier that is never culled) — the makers'
+  tests found both.
+
+### Not verified, and why
+
+- Everything GPU-side: frame time at any cell count, texture and attribute upload cost, how
+  the 10 km/px relief reads magnified at city zoom, whether lights lag in a long drag. The
+  headless browser here rasterises on the CPU.
+- Real-network behaviour: whether a flight's tiles arrive before it lands; retry timing.
+- The full-rebuild half of tick 23 (`build_lods.py` / `build_tiles.py`): changed, never
+  executed — the sandbox cannot install DuckDB's `spatial` extension. Maker and checker ran
+  the real code against stand-ins and got the repaired content cell for cell.
+- `verify:live` against a deployment; a screen-reader pass; column sides under the new
+  lighting (only tops were measured).
+
+### Process notes
+
+- **A contract deviation, for the owner to rule on.** In tick 16 the second checker failed
+  the item on one narrow finding. The loop contract says a second FAIL blocks the item and
+  stops the run; the orchestrator sent that finding back once more and used a third
+  checker, which passed. Recorded in the tick's Done note and as an open `[owner]` entry.
+- The container restarted during tick 20; the maker was resumed from its transcript and
+  nothing committed was lost.
+- In tick 22 a checker's "scratch copy" wrote through a directory symlink into the real
+  `public/data/manifest.json`; it restored the file and the orchestrator re-verified before
+  committing. Scratch trees are now built from real copies.
+- The knowledge inbox holds 83 entries (35 at the start). No curation pass was run.
+
+### Level-up plan — what raises each category next
+
+From the final scorecard's lowest parameters and the re-grade's findings. Items marked ◆ need
+an owner decision first (all are in `specs/TODO.md`, Backlog).
+
+1. **Globe realism (61).** ◆ Low-density cells are darker than the land they stand on and
+   cover the relief exactly where mountains are (Tibet, the Andes, the Sahara's speckle) —
+   the terrain shows in the sea and not on land. Deciding that (a ramp floor, or outline /
+   translucent cells below the land's luminance) is the largest single gain; then ◆ re-encode
+   the relief louder (it uses 0.037 of a 0.050 ceiling). After that: a stronger top/side
+   split so columns read as solids, and limb shading on the sphere.
+2. **Rendering (68).** Tier entry is still ~230 ms of JS and a one-frame swap: warm the next
+   tier's unit vectors and boundary cache in idle time; then judge a cross-fade on a real
+   GPU. The 120 k cap decision still needs frame times from real hardware.
+3. **UI/UX (83).** Phone: dock the first-run cue (it covers the legend and half the globe on
+   first load), keep the tap readout clear of the rail (it covers zoom-out and help), ◆ the
+   hero size. Accessibility: a centre-reticle readout for keyboard users (WCAG 2.1.1), label
+   or remove deck's unlabelled first tab stop.
+4. **Tiling (94).** Request a small whole tier at take-off as a flight's landing fallback (a
+   landing can show 22 km cells at zoom 9 if tiles are late). ◆ What a flight shows on the
+   way; ◆ the retry cost of a dead 31 MB tier.
+5. **Data (96).** Run the full rebuild once on a machine with DuckDB `spatial`, with an
+   ORDER BY added so rebuild bytes are reproducible. ◆ The "400 m cells" wording; ◆
+   search-as-you-type against public Nominatim.
+6. **Delivery (73).** A bundle analysis of the 283 kB Globe chunk; keep the entry chunk from
+   growing further (it is 7 kB over `VISION.md`'s figure).
+7. **Factory (66).** A curation pass over the 83 inbox entries; trim the 29 s unit suite;
+   rule on the contract question above.
+
+### Addendum 2026-12-02 — the owner's seven rulings, ticks 26–29
+
+The owner ruled on the sprint's open decisions (verbatim in `knowledge/INBOX.md`); four
+ticks implemented them, each gated and reviewed. Scorecard at `54cbf558`, judged
+parameters re-graded the same day by an independent reviewer:
+
+| Category | Baseline (2026-11-30) | 2026-12-01 | Close (2026-12-02) |
+|---|---|---|---|
+| Rendering smoothness | 35.7 | 68.1 | 67.2 |
+| Tile streaming | 27.0 | 94.0 | 94.0 |
+| Data accuracy | 57.2 | 95.5 | 95.5 |
+| Cartography | 43.7 | 90.0 | 91.3 |
+| UI/UX and accessibility | 35.9 | 83.0 | 84.6 |
+| Globe realism | 31.7 | 61.3 | 64.0 |
+| Payload and first paint | 73.4 | 72.6 | 73.2 |
+| Factory health | 67.0 | 65.8 | 64.3 |
+
+Rendering and factory moved on noisy timing measures and the growing inbox, not on a
+code regression. Judged: cartographic design 70 → 74, interaction 66 → 74, terrain
+realism 50 → 58; the other five unchanged.
+
+| Tick | Item | Before → after |
+|---|---|---|
+| 26 | Ramp floor above a louder relief | 52 % of overview cells darker than the land → 0 % (0.5 % in Tibet); relief max luminance 0.037 → 0.050 |
+| 27 | Phone layout | 390×844 hero disc 238 → 296 px; first-run cue over half the disc → a one-line toast, 0 % overlap; readout clear of the rail; bottom stack 143 px |
+| 28 | True cell width, search on Enter | labels "22 km … 400 m" (edge lengths) → ≈ 45 / 17 / 6.5 / 2.4 / 0.9 km (width across flats); geocoder requests while typing: one per pause → 0, one per Enter |
+| 29 | Gentle whole-tier retry | dead tier, still view: 51 attempts in 10 min → 4 |
+
+What these ticks cost, measured by the reviewers and not yet resolved:
+
+- **The ramp floor flattened the bottom decade.** ΔE76 between 0.1 and 1 people/km² fell
+  20.4 → 8.2; the Sahara is a floor-purple carpet. This is the price of "no cell darker
+  than the land" on a single hue ramp; the level-up is a different floor treatment, not
+  a retreat from the ruling.
+- **A continuous pan across a dead whole tier now retries more than before** (~100
+  attempts / ≈ 3.1 GB in 10 min at 5 s late failures, vs ~35). OWNER DECISION in the
+  Backlog; recommended: at most one move-triggered burst per 60 s.
+- Phone leftovers: search button 40×44 px, the cue says "scroll to zoom" on touch, the
+  legend overlaps the rail at 360 px with "About the data" open and covers the disc's
+  south at 390 px, landscape rail taller than the screen. On phones the basemap credit
+  now lives inside "About the data"; the Kontur CC-BY row is always visible.
+
+Still not verified here: anything GPU-side (frame times, how sides read), the real
+geocoder, a real failing network, the 5-minute rest in a browser, a screen-reader pass.
+
 ## Iteration loop
 
 Human / sprint cadence (this file is the PM log):

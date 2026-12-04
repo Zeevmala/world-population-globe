@@ -4,7 +4,6 @@ import {
   cellAreaKm2,
   densityAt,
   densityDomainMax,
-  densityOf,
   formatDensity,
   makeDensityNorm,
 } from './density'
@@ -27,9 +26,18 @@ describe('the shared density domain', () => {
   const domainMax = densityDomainMax(MANIFEST)
   const norm = makeDensityNorm(domainMax)
 
-  it('is the densest cell any tier publishes (the r8 peak), in people/km²', () => {
-    expect(domainMax).toBeCloseTo(40673 / cellAreaKm2(8), 6)
-    expect(Math.round(domainMax)).toBe(55163)
+  it('is the densest cell any tier publishes over its TRUE area (the r8 peak), in people/km²', () => {
+    expect(domainMax).toBe(Math.max(...MANIFEST.lods.map((l) => l.maxDensity)))
+    expect(domainMax).toBe(46438.78)
+    // Not the most populous r8 cell over the mean hexagon area (40,673 ÷ 0.7373 = 55,163):
+    // that cell is not the densest, and no cell is anywhere near 55 k.
+    expect(domainMax).toBeLessThan((40673 / cellAreaKm2(8)) * 0.85)
+  })
+
+  it("puts the legend's top label at the true maximum: ≤ 47 k", () => {
+    // Legend.tsx prints formatDensity(densityDomainMax(manifest)) at the ramp's right end.
+    expect(formatDensity(domainMax)).toBe('46k')
+    expect(domainMax).toBeLessThanOrEqual(47_000)
   })
 
   it('is zero — and norms to zero — before the manifest loads', () => {
@@ -40,39 +48,16 @@ describe('the shared density domain', () => {
   it('normalizes every tier against that one domain, not its own maximum', () => {
     // The invariant that replaced per-tier normalization: tier maxima land at different
     // ramp positions because they are different densities.
-    const peak = (lod: string) => {
-      const l = MANIFEST.lods.find((x) => x.lod === lod)!
-      return norm(densityOf(l.maxPopulation, l.h3Res))
-    }
+    const peak = (lod: string) => norm(MANIFEST.lods.find((x) => x.lod === lod)!.maxDensity)
     const [r4, r5, r6, r7, r8] = ['overview', 'r5', 'mid', 'r7', 'r8'].map(peak)
     expect(r4).toBeCloseTo(0.866, 3)
-    // r5 is a roll-up of r6, so its peak density (32,950 /km²) is an average of r6
-    // peaks — below the r8 domain top, and below r6's own (53,951 /km²).
-    expect(densityOf(8333304, 5)).toBeCloseTo(32950, 0)
-    expect(r5).toBeLessThan(1)
-    expect(r5).toBeCloseTo(0.953, 3)
+    // A parent's density averages its children's, so each coarser tier peaks lower.
+    expect(r4).toBeLessThan(r5)
     expect(r5).toBeLessThan(r6)
-    expect(r6).toBeCloseTo(0.998, 3)
-    // r7 is a roll-up of r8: its peak (54,541 /km²) averages r8 peaks, so it sits just
-    // below the domain top.
-    expect(densityOf(281504, 7)).toBeCloseTo(54541, 0)
-    expect(r7).toBeLessThan(1)
-    expect(r7).toBeCloseTo(0.999, 3)
+    expect(r6).toBeLessThan(r7)
+    expect(r7).toBeLessThan(r8)
+    expect(r5).toBeCloseTo(0.977, 3)
     expect(r8).toBe(1)
-  })
-
-  it('gives one place the same ramp position on both sides of a tier crossing', () => {
-    // A uniformly-populated r4 cell holds (area ratio)× the people of an r6 cell inside it.
-    const density = 4200
-    const asR4 = norm(densityOf(density * cellAreaKm2(4), 4))
-    const asR5 = norm(densityOf(density * cellAreaKm2(5), 5))
-    const asR6 = norm(densityOf(density * cellAreaKm2(6), 6))
-    const asR7 = norm(densityOf(density * cellAreaKm2(7), 7))
-    const asR8 = norm(densityOf(density * cellAreaKm2(8), 8))
-    expect(asR4).toBeCloseTo(asR5, 12)
-    expect(asR5).toBeCloseTo(asR6, 12)
-    expect(asR6).toBeCloseTo(asR7, 12)
-    expect(asR7).toBeCloseTo(asR8, 12)
   })
 
   it('is a log1p ramp: 0 → 0, domain max → 1, clamped, monotonic, never linear', () => {
@@ -92,7 +77,7 @@ describe('the shared density domain', () => {
   })
 
   it('round-trips through densityAt (the legend reads ticks back out)', () => {
-    for (const d of [0, 1, 37, 2500, 55000]) {
+    for (const d of [0, 1, 37, 2500, 46000]) {
       expect(densityAt(norm(d), domainMax)).toBeCloseTo(d, 6)
     }
   })

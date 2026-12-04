@@ -12,8 +12,8 @@ const MAX_COLUMN_HEIGHT_M = 800_000
  * Height profile constants: a full-domain column is `HEIGHT_AT_Z0_M · 2^(-DECAY·zoom)`
  * meters tall. Calibrated against the two views the project actually ships:
  * the zoom-1.3 hero (~800 km columns, the global look) and zoom ≈5.5
- * (~13 km columns — calibrated when that zoom drew 400 m cells; since the re-band it
- * draws 3 km r6 cells, and r8 starts near zoom 8). The cap above takes over
+ * (~13 km columns — calibrated when that zoom drew r8 cells; since the re-band it
+ * draws r6 cells, and r8 starts near zoom 8). The cap above takes over
  * below zoom ≈1.3, so zooming out can't grow columns past the hero proportions.
  */
 const HEIGHT_AT_Z0_M = 2_900_000
@@ -23,7 +23,7 @@ const HEIGHT_ZOOM_DECAY = 1.425
  * Floor of the profile: a full-domain column is never shorter than 1 km. The decay
  * above shrinks a column's on-screen height by 2^-0.425 per zoom level, which is the
  * right look from orbit but makes the deep zooms flat: at zoom 10 it would leave a
- * 149 m column (≈ 2 px) over a 400 m cell that is ≈ 12 px wide. The decay reaches 1 km
+ * 149 m column (≈ 2 px) over an r8 cell that is ≈ 12 px wide. The decay reaches 1 km
  * at zoom ≈ 8.07 — just past where r8 switches on — and from there the height stays
  * put in metres, so zooming in magnifies a fixed scene: an r8 column keeps about the
  * aspect of its cell (1 km tall over a 0.92 km-wide hexagon) all the way to zoom 10.

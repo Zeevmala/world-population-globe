@@ -1,4 +1,6 @@
 import { MAX_ZOOM, MIN_ZOOM } from '../lib/camera'
+import { NUDGE_ZOOM } from '../lib/flight'
+import { HERO_CENTER, heroZoom } from '../lib/hero'
 import { effectiveBands } from '../lib/tierBands'
 import { bandsFor, type LadderBand } from '../lib/zoomLadder'
 import { useGlobeStore } from '../store/useGlobeStore'
@@ -15,18 +17,21 @@ import {
   IconPlus,
 } from './icons'
 
-/** Zoom step per +/− press — about two presses per tier band (22 km → 9 km → 3 km → 1 km → 400 m). */
-export const ZOOM_STEP = 0.7
+/** Zoom step per +/− press (`lib/flight.ts`, where the flight simulation reads it too). */
+export const ZOOM_STEP = NUDGE_ZOOM
 
 export type ShareState = 'idle' | 'copied' | 'failed'
 
 /**
- * Vertical zoom ladder: shows *where in the scale* the camera is (globe → 9 km → 3 km → 1 km → 400 m)
+ * Vertical zoom ladder: shows *where in the scale* the camera is (r4 → r5 → r6 → r7 → r8, each tier
+ * labelled by its cell width, `zoomLadder.ts` `ladderLabel`)
  * rather than just offering two anonymous buttons. It is `h-40` (160 px): five tiers about
  * 1.4 zoom levels apart need ~14.5 px per zoom level to keep their labels two label-heights
  * apart over the −1 … 10 range (`zoomLadder.test.ts`). The painted ladder is `aria-hidden`;
  * a transparent native range input on top carries the label, value, drag and arrow-key
- * semantics, so the control is a real slider for keyboard and screen-reader users.
+ * semantics, so the control is a real slider for keyboard and screen-reader users. Shown only
+ * with room (`roomy`, ≥ 640 × 576 px): on a phone, or a landscape phone 390 px tall, the rail
+ * without it is what fits on screen with 44 px targets (+ / − still step the zoom).
  */
 function ZoomLadder({
   zoom,
@@ -47,7 +52,7 @@ function ZoomLadder({
   const active = bands.find((b) => b.lod === activeLod)
 
   return (
-    <div className="relative hidden h-40 w-full items-stretch gap-1.5 rounded px-0.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-white/70 sm:flex">
+    <div className="relative hidden h-40 w-full items-stretch gap-1.5 rounded px-0.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-white/70 roomy:flex">
       {/* Scale labels, one per tier, parked at each band's midpoint. */}
       <div className="relative w-9 shrink-0" aria-hidden="true">
         {bands.map((b) => (
@@ -55,7 +60,7 @@ function ZoomLadder({
             key={b.lod}
             style={{ bottom: `${((b.from + b.to) / 2) * 100}%` }}
             className={`absolute right-0 translate-y-1/2 text-[10px] leading-none tabular-nums ${
-              b.lod === activeLod ? 'font-semibold text-white/90' : 'text-white/60'
+              b.lod === activeLod ? 'font-semibold text-white/90' : 'text-white/70'
             }`}
           >
             {b.label}
@@ -116,8 +121,8 @@ export function Controls({ onShowHelp, onShare, shareState }: ControlsProps) {
   const flyTo = useGlobeStore((s) => s.flyTo)
   const manifest = useGlobeStore((s) => s.manifest)
   // The tier actually on screen, published by the layer — not re-derived from zoom here.
-  // Zoom alone would light "400 m" the instant the camera passes the r8 band, while the globe is
-  // still drawing 3 km cells because the r8 tiles have not merged yet (and it would ignore
+  // Zoom alone would light r8's label the instant the camera passes the r8 band, while the globe
+  // is still drawing r6 cells because the r8 tiles have not merged yet (and it would ignore
   // the LOD hysteresis band). The ladder and the legend must name the same tier.
   const activeLod = useGlobeStore((s) => s.activeLod)
   // Primitive selectors: the rail re-renders on zoom, not on every rotation frame.
@@ -127,7 +132,7 @@ export function Controls({ onShowHelp, onShare, shareState }: ControlsProps) {
   const basemap = useGlobeStore((s) => s.basemap)
   const toggleBasemap = useGlobeStore((s) => s.toggleBasemap)
   const nightPressed = basemap.want === 'night'
-  const nightLoading = nightPressed && basemap.texture === 'loading'
+  const nightLoading = nightPressed && basemap.night === 'loading'
 
   // Where the tiers switch for this view (`tierBands.ts`): this canvas (as selection reads it,
   // `selectionCanvas.ts`), this latitude — rounded to 0.5° so a drag re-renders the rail only
@@ -136,11 +141,12 @@ export function Controls({ onShowHelp, onShare, shareState }: ControlsProps) {
   const lat = useGlobeStore((s) => Math.round(s.viewState.latitude * 2) / 2)
   const bands = manifest ? bandsFor(effectiveBands(manifest.lods, lat, canvas), minZoom, maxZoom) : []
 
-  // Mirrors the store's load-time framing (portrait needs a tighter hero zoom).
-  const home = () => flyTo(25, 20, window.innerHeight > window.innerWidth * 1.4 ? 1.9 : 1.3)
+  // The store's load-time framing, for the canvas as it is now (`lib/hero.ts`).
+  const home = () => flyTo(HERO_CENTER.longitude, HERO_CENTER.latitude, heroZoom(useGlobeStore.getState().canvas))
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    // The rail takes pointer events; the column `App` centres it in does not.
+    <div className="pointer-events-auto flex flex-col items-end gap-2">
       <div className="hud-panel flex flex-col items-center gap-1 p-1">
         <HudButton
           label={autoRotate ? 'Pause rotation' : 'Auto-rotate'}
@@ -153,7 +159,7 @@ export function Controls({ onShowHelp, onShare, shareState }: ControlsProps) {
         <HudButton label="Reset view" shortcut="H" onClick={home}>
           <IconGlobe />
         </HudButton>
-        {/* Pressed = asked for. While the texture loads the dark basemap stays and the
+        {/* Pressed = asked for. While the texture loads the relief (or flat) basemap stays and the
             button says so; a failed load un-presses it and the alert below explains. */}
         <HudButton
           label={nightLoading ? 'Night lights (loading…)' : 'Night lights'}

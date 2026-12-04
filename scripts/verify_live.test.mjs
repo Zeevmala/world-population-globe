@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { parseArgs, tierSetProblems } from './verify_live.mjs'
+import { basemapProblems, parseArgs, tierSetProblems } from './verify_live.mjs'
 
 // The source of truth is the committed manifest — the pipeline's output, whose tier set
 // `verify:data` asserts — so the test runs against the real file, not a hand-typed copy.
@@ -80,5 +80,35 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--expect'])).toThrow('--expect needs a path to a manifest.json')
     expect(() => parseArgs(['--expect', '--x'])).toThrow('--expect needs a path to a manifest.json')
     expect(() => parseArgs(['--exepct', '/m.json'])).toThrow('unknown option --exepct')
+  })
+})
+
+describe('basemapProblems — a deployed texture against the committed file', () => {
+  const committed = new Uint8Array(readFileSync(join(ROOT, 'public', 'basemap', 'relief-2048.jpg')))
+  const served = (over = {}) => ({ status: 200, contentType: 'image/jpeg', bytes: committed.slice(), ...over })
+
+  it('accepts the committed bytes served as image/jpeg', () => {
+    expect(basemapProblems(served(), committed)).toEqual([])
+    expect(basemapProblems(served({ contentType: 'image/jpeg; charset=binary' }), committed)).toEqual([])
+  })
+
+  it('fails a missing file, whatever the body', () => {
+    expect(basemapProblems(served({ status: 404 }), committed)).toEqual(['HTTP 404'])
+  })
+
+  it('fails an HTML page served in its place (a SPA fallback, a CDN error page)', () => {
+    const html = new TextEncoder().encode('<!doctype html><title>404</title>')
+    const p = basemapProblems(served({ contentType: 'text/html; charset=utf-8', bytes: html }), committed)
+    expect(p).toContain('content-type text/html; charset=utf-8')
+    expect(p).toContain('not a whole JPEG (SOI … EOI)')
+  })
+
+  it('fails a truncated file and a same-size file with other bytes', () => {
+    const cut = basemapProblems(served({ bytes: committed.slice(0, 1000) }), committed)
+    expect(cut).toContain('not a whole JPEG (SOI … EOI)')
+    expect(cut.some((m) => m.includes('committed'))).toBe(true)
+    const other = committed.slice()
+    other[1000] ^= 0xff
+    expect(basemapProblems(served({ bytes: other }), committed)).toEqual(['bytes differ from the committed file'])
   })
 })

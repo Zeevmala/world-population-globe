@@ -1,27 +1,25 @@
 import { useGlobeStore } from '../store/useGlobeStore'
-import { formatLat, formatLng, formatPop } from '../lib/format'
-import { formatDensity } from '../lib/density'
+import { cellReadout } from '../lib/cellReadout'
 
 export function InfoPanel() {
   const hover = useGlobeStore((s) => s.hover)
   if (!hover) return null
-
-  const cell = hover.approxKm >= 1 ? `${Math.round(hover.approxKm)} km` : `${Math.round(hover.approxKm * 1000)} m`
+  // The same words the keyboard announcement reads out (`lib/cellReadout.ts`).
+  const r = cellReadout(hover)
 
   return (
-    <div className="w-56 rounded-lg border border-white/10 bg-black/50 px-3 py-2 shadow-lg backdrop-blur-md">
-      <div className="text-lg font-semibold text-white">{formatPop(hover.population)} people</div>
-      {/* Density is the encoded quantity — the number that maps to this cell's color and
-          height — so it leads. Nominal cell area for the resolution (see lib/density.ts),
-          hence "≈". */}
-      <div className="text-xs text-white/70">
-        ≈ {formatDensity(hover.density)} /km²
-        <span className="text-white/60"> · {cell} cell</span>
+    <div className="hud-panel w-56 px-3 py-2">
+      <div className="text-lg font-semibold text-white">{r.people}</div>
+      {/* Density is the encoded quantity — the number that maps to this cell's colour and
+          height — so it leads. Population over this cell's exact area (h3-js cellArea,
+          lib/cellDensity.ts), and that area is shown — so no "≈": both numbers are the
+          cell's own, not a resolution average. */}
+      <div className="text-xs text-white/85">
+        {r.density}
+        <span className="text-white/70"> · {r.area}</span>
       </div>
-      <div className="mt-1 text-xs text-white/60">
-        {formatLat(hover.lat)}, {formatLng(hover.lng)}
-      </div>
-      <div className="mt-1 font-mono text-[10px] text-white/60">{hover.h3}</div>
+      <div className="mt-1 text-[11px] text-white/70">{r.place}</div>
+      <div className="mt-0.5 font-mono text-[11px] text-white/70">{r.h3}</div>
     </div>
   )
 }
