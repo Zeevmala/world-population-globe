@@ -11,7 +11,7 @@
  * a few seconds apart are byte-identical. 900×560 at deviceScaleFactor 1 — the render
  * gate's canvas.
  *
- * Phases (all by default; `--only main,fail,relieffail,max2048` picks):
+ * Phases (all by default; `--only main,fail,relieffail,max2048,detail,detailfail` picks):
  *
  *   main     cold load: the first fetch under basemap/ happens after deck.gl has drawn a
  *            frame with a non-empty population layer (an init script hooks `fetch` and deck's
@@ -37,6 +37,18 @@
  *   max2048  `MAX_TEXTURE_SIZE` reported as 2048 (WebGL 2's minimum): the app requests the
  *            2048×1024 relief and night textures, never the 4096×2048 ones, and both
  *            georeferences hold.
+ *   detail   the relief's detail cells (`src/lib/reliefDetail.ts`): none requested at the hero
+ *            nor at zoom 5.9 / 6.4; at zoom 8 over Cairo, Kathmandu and Denver exactly the index
+ *            once plus the cells deck.gl's own viewport shows (a 4 px grid of canvas pixels
+ *            unprojected), each once, and those cells drawn over the 4096 relief; georeferenced
+ *            at each — population filtered out, canvas pixels on a grid match the cell texture
+ *            sampled at their unprojected lng/lat, and an east–west mirror, a north–south flip,
+ *            0.1° shifts and the globe texture all match worse. A deep link straight to zoom 8
+ *            requests no cell before the overview has painted and the relief was requested.
+ *            With --shots: {cairo,kathmandu,denver}-z8-{before,after}{,-basemap-only}.png.
+ *   detailfail  every cell request blocked: the 4096 relief stays drawn, no cell layer, no app
+ *            console.error, a console.warn per cell, and a failed cell is not asked again on a
+ *            pan away and back; then the index blocked: no cell requested at all.
  *
  * Extra modes:
  *   --baseline-out <dir>   capture only the toggle-off views (works on a tree without the
@@ -57,6 +69,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parquetReadObjects } from 'hyparquet'
 import { effectiveBands } from '../../src/lib/tierBands.ts'
+import { DETAIL_CELL_DEG, DETAIL_LAT, DETAIL_MAX_HELD, DETAIL_PX } from '../../src/lib/reliefDetail.ts'
 import { launchBrowser } from './browser.mjs'
 import { appReady, readAppState, setCamera } from './page-probe.mjs'
 import { decodePng } from './png.mjs'
@@ -73,7 +86,7 @@ const BASELINE_OUT = opt('baseline-out')
 const BASELINE = opt('baseline')
 const SHOTS = opt('shots')
 const RAW_TEXTURE = opt('raw-texture')
-const ONLY = (opt('only') ?? (BASELINE_OUT ? 'main' : `main,fail,relieffail,max2048${RAW_TEXTURE ? ',raw' : ''}`)).split(',')
+const ONLY = (opt('only') ?? (BASELINE_OUT ? 'main' : `main,fail,relieffail,max2048,detail,detailfail${RAW_TEXTURE ? ',raw' : ''}`)).split(',')
 const CANVAS = { width: 900, height: 560 }
 
 const t0 = Date.now()
@@ -332,7 +345,7 @@ async function toggle(page, how) {
   }
 }
 
-async function boot(context, server, { init = [] } = {}) {
+async function boot(context, server, { init = [], hash = '' } = {}) {
   const page = await context.newPage()
   const out = { page, requests: [], consoleErrors: [], pageErrors: [] }
   page.on('request', (r) => {
@@ -344,7 +357,7 @@ async function boot(context, server, { init = [] } = {}) {
   page.on('pageerror', (e) => out.pageErrors.push(e.message))
   await page.addInitScript(INIT)
   for (const s of init) await page.addInitScript(s)
-  await page.goto(server.url, { waitUntil: 'load', timeout: 120_000 })
+  await page.goto(`${server.url}${hash}`, { waitUntil: 'load', timeout: 120_000 })
   await page.waitForFunction(appReady, null, { timeout: 180_000, polling: 500 })
   return out
 }
@@ -462,7 +475,8 @@ async function georeference(page, browser, server, label, { path, tol = TOL, con
   return ref
 }
 
-const isRelief = (u) => /relief-/.test(u)
+const isRelief = (u) => /relief-\d+\.jpg/.test(u)
+const isDetail = (u) => /relief-detail\//.test(u)
 const isNight = (u) => /black-marble-/.test(u)
 
 /** Criterion (c) on a boot: the first basemap fetch came after the overview tier was drawn. */
@@ -598,7 +612,9 @@ async function phaseMain(browser, server, LMID) {
     }
   }
   if (!BASELINE_OUT) {
-    check('each texture was requested exactly once (relief at load, night on the first "on")', app.requests.length === 2 && app.requests.filter(isRelief).length === 1 && app.requests.filter(isNight).length === 1, app.requests.join(', '))
+    // The relief's detail cells (requested at the r8 view) are phase detail's to count.
+    const textures = app.requests.filter((u) => !isDetail(u))
+    check('each texture was requested exactly once (relief at load, night on the first "on")', textures.length === 2 && app.requests.filter(isRelief).length === 1 && app.requests.filter(isNight).length === 1, textures.join(', '))
     check('max-size device gets the 4096×2048 night texture', /black-marble-4096/.test(result.nightPath ?? ''), result.nightPath)
     const st = await basemapState(page)
     check('no unhandled rejection / page error', st.rejections.length === 0 && app.pageErrors.length === 0, [...st.rejections, ...app.pageErrors].join(' | '))
@@ -722,6 +738,300 @@ async function phaseMax2048(browser, server) {
   await context.close()
 }
 
+// ---- the relief's detail level --------------------------------------------------------
+
+/** The owner's three places, at zoom 8 (item "Sharper relief at city zoom"). */
+const DETAIL_VIEWS = [
+  { id: 'cairo-z8', longitude: 31.24, latitude: 30.04, zoom: 8 },
+  { id: 'kathmandu-z8', longitude: 85.32, latitude: 27.72, zoom: 8 },
+  { id: 'denver-z8', longitude: -104.99, latitude: 39.74, zoom: 8 },
+]
+const DETAIL_INDEX = new Set(JSON.parse(readFileSync(join(ROOT, 'public', 'basemap', 'relief-detail', 'index.json'), 'utf8')).cells)
+const DETAIL_PREFIX = 'earth-relief-detail-'
+/**
+ * Mean over the grid of the max-channel |canvas − texture| (8-bit levels). The cell layer is
+ * unlit and untinted and both sides decode the same JPEG in the same browser; what is left is
+ * the GPU's bilinear filter against ours and 8-bit rounding.
+ */
+const DETAIL_TOL = 2
+/** A wrong mapping must miss by at least this factor of the true one's mean error (and DETAIL_TOL). */
+const DETAIL_CONTRADICT = 2
+
+/** The detail cells deck.gl's own viewport shows: a 4 px grid of canvas pixels, unprojected. */
+function deckDetailCells([deg, lo, hi]) {
+  const vp = window.__deck.getViewports()[0]
+  const out = new Set()
+  for (let y = 0; y <= vp.height; y += 4) {
+    for (let x = 0; x <= vp.width; x += 4) {
+      const [lng, lat] = vp.unproject([x, y])
+      if (!Number.isFinite(lng) || !Number.isFinite(lat) || lat < lo || lat >= hi) continue
+      const w = Math.floor(lng / deg) * deg
+      out.add(`${((((w + 180) % 360) + 360) % 360) - 180}_${Math.floor(lat / deg) * deg}`)
+    }
+  }
+  return [...out]
+}
+
+async function detailState(page) {
+  return page.evaluate((prefix) => {
+    const layers = (window.__deck?.props?.layers ?? []).filter(Boolean)
+    const relief = layers.find((l) => l.id === 'earth-relief')
+    return {
+      drawn: layers.filter((l) => l.id.startsWith(prefix)).map((l) => l.id.slice(prefix.length)),
+      stack: layers.filter((l) => l.props.visible !== false).map((l) => l.id),
+      held: [...window.__globe.getState().reliefDetail.keys()],
+      reliefImage: relief?.props?.image ? [relief.props.image.width, relief.props.image.height] : null,
+      relief: window.__globe.getState().basemap.relief,
+    }
+  }, DETAIL_PREFIX)
+}
+
+async function waitDetail(page, what, pred, timeoutMs = 240_000) {
+  const start = Date.now()
+  for (;;) {
+    const st = await detailState(page)
+    if (pred(st)) return st
+    if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(st)}`)
+    await sleep(500)
+  }
+}
+
+const sameSet = (a, b) => a.length === b.length && new Set(a).size === a.length && a.every((k) => b.includes(k))
+
+/**
+ * Bilinear samples, decoded by the same browser in a separate context, of the cell textures
+ * and of the globe texture at each point and at each wrong mapping of it.
+ */
+async function detailReference(browser, server, cells, points) {
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  try {
+    await page.goto(server.url.replace(/\/$/, '') + '/basemap/relief-4096.jpg', { waitUntil: 'load' })
+    return await page.evaluate(
+      async ({ cells, points, base, deg, px }) => {
+        const decode = async (url) => {
+          const img = new Image()
+          img.src = url
+          await img.decode()
+          const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight)
+          const g = c.getContext('2d')
+          g.drawImage(img, 0, 0)
+          return { w: img.naturalWidth, h: img.naturalHeight, data: g.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data }
+        }
+        const tex = {}
+        for (const k of cells) tex[k] = await decode(`${base}basemap/relief-detail/${k}.jpg`)
+        const globe = await decode(`${base}basemap/relief-4096.jpg`)
+        const bilinear = (t, u, v) => {
+          const x = Math.min(t.w - 1, Math.max(0, u * t.w - 0.5))
+          const y = Math.min(t.h - 1, Math.max(0, v * t.h - 0.5))
+          const x0 = Math.floor(x)
+          const y0 = Math.floor(y)
+          const x1 = Math.min(t.w - 1, x0 + 1)
+          const y1 = Math.min(t.h - 1, y0 + 1)
+          const fx = x - x0
+          const fy = y - y0
+          const at = (xx, yy, k) => t.data[(yy * t.w + xx) * 4 + k]
+          return [0, 1, 2].map((k) => (at(x0, y0, k) * (1 - fx) + at(x1, y0, k) * fx) * (1 - fy) + (at(x0, y1, k) * (1 - fx) + at(x1, y1, k) * fx) * fy)
+        }
+        const cellAt = ([lng, lat]) => {
+          const w = Math.floor(lng / deg) * deg
+          const s = Math.floor(lat / deg) * deg
+          const t = tex[`${w}_${s}`]
+          return t ? bilinear(t, (lng - w) / deg, (s + deg - lat) / deg) : null
+        }
+        return points.map(([lng, lat]) => {
+          const w = Math.floor(lng / deg) * deg + deg / 2
+          const s = Math.floor(lat / deg) * deg + deg / 2
+          return {
+            truth: cellAt([lng, lat]),
+            'east-west mirror': cellAt([2 * w - lng, lat]),
+            'north-south flip': cellAt([lng, 2 * s - lat]),
+            '0.1° east shift': cellAt([lng + 0.1, lat]),
+            '0.1° north shift': cellAt([lng, lat + 0.1]),
+            'the globe texture': bilinear(globe, (lng + 180) / 360, (90 - lat) / 180),
+          }
+        })
+      },
+      { cells, points, base: server.url, deg: DETAIL_CELL_DEG, px: DETAIL_PX },
+    )
+  } finally {
+    await ctx.close()
+  }
+}
+
+/** Criterion (d) on the detail level: the canvas, population filtered out, against the cells. */
+async function detailGeoreference(page, browser, server, label, cells) {
+  await page.evaluate(() => window.__deck.setProps({ layerFilter: ({ layer }) => layer.id !== 'population' }))
+  const png = await settle(page, null, { background: '#000000' })
+  const grid = await page.evaluate(() => {
+    const vp = window.__deck.getViewports()[0]
+    const out = []
+    for (let j = 1; j < 8; j++) {
+      for (let i = 1; i < 10; i++) {
+        const x = Math.round((i * vp.width) / 10)
+        const y = Math.round((j * vp.height) / 8)
+        out.push({ x, y, lngLat: vp.unproject([x + 0.5, y + 0.5]).slice(0, 2) })
+      }
+    }
+    return out
+  })
+  await page.evaluate(() => window.__deck.setProps({ layerFilter: null }))
+  const img = decodePng(png)
+  const ref = await detailReference(browser, server, cells, grid.map((g) => g.lngLat))
+  const err = {}
+  grid.forEach((g, i) => {
+    const o = (g.y * img.width + g.x) * img.channels
+    const canvas = [img.data[o], img.data[o + 1], img.data[o + 2]]
+    for (const [name, v] of Object.entries(ref[i])) {
+      if (!v) continue
+      ;(err[name] ??= []).push(maxDiff(canvas, v))
+    }
+  })
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length
+  const truth = mean(err.truth)
+  check(`${label}: ${err.truth.length} canvas pixels match the detail cells at their lng/lat`, err.truth.length >= 60 && truth <= DETAIL_TOL, `mean max-channel Δ ${truth.toFixed(2)} ≤ ${DETAIL_TOL} (max ${Math.max(...err.truth).toFixed(1)})`)
+  for (const [name, e] of Object.entries(err)) {
+    if (name === 'truth') continue
+    const m = mean(e)
+    const bound = Math.max(DETAIL_TOL, DETAIL_CONTRADICT * truth)
+    check(`${label}: a ${name} would fail the check`, e.length >= 30 && m >= bound, `mean Δ ${m.toFixed(2)} ≥ ${bound.toFixed(2)} over ${e.length} px`)
+  }
+}
+
+async function phaseDetail(browser, server) {
+  log('— phase detail: the relief detail cells —')
+  const context = await browser.newContext({ viewport: CANVAS, deviceScaleFactor: 1 })
+  const app = await boot(context, server)
+  const { page } = app
+  await goView(page, VIEWS[0])
+  await waitFor(page, 'the relief on screen', (s) => s.basemap?.relief === 'ready' && s.drawn.includes('earth-relief'))
+  await settle(page, VIEWS[0].tier)
+  check('detail: no cell or index requested at the hero', !app.requests.some(isDetail), app.requests.join(', '))
+  for (const zoom of [5.9, 6.4]) {
+    await goView(page, { ...DETAIL_VIEWS[0], zoom })
+    await settle(page, null)
+    const st = await detailState(page)
+    check(`detail: nothing requested at zoom ${zoom} over Cairo`, !app.requests.some(isDetail) && st.drawn.length === 0, app.requests.filter(isDetail).join(', ') || 'none')
+  }
+  let firstZ8 = true
+  for (const view of DETAIL_VIEWS) {
+    const before = app.requests.length
+    await goView(page, view)
+    const expected = (await page.evaluate(deckDetailCells, [DETAIL_CELL_DEG, ...DETAIL_LAT])).filter((k) => DETAIL_INDEX.has(k))
+    await waitDetail(page, `${view.id} cells drawn`, (st) => sameSet(st.drawn, expected))
+    await settle(page, null)
+    const st = await detailState(page)
+    const fresh = app.requests.slice(before).filter(isDetail)
+    const want = [...(firstZ8 ? ['index.json'] : []), ...expected.map((k) => `${k}.jpg`)]
+    const got = fresh.map((u) => u.split('/').pop())
+    check(`detail: ${view.id}: exactly the index${firstZ8 ? ' (once)' : ' (not again)'} + the ${expected.length} cells deck.gl shows, each once`, sameSet(got, want), `requested ${got.join(', ')}; expected ${want.join(', ')}`)
+    check(`detail: ${view.id}: those cells drawn over the 4096 relief`, sameSet(st.drawn, expected) && st.stack.indexOf('earth-relief') >= 0 && st.stack.indexOf('earth-relief') < st.stack.indexOf(`${DETAIL_PREFIX}${expected[0]}`) && st.reliefImage?.[0] === 4096, `drawn ${st.drawn.join(', ')}; stack ${st.stack.join(', ')}`)
+    firstZ8 = false
+    if (SHOTS) {
+      await page.screenshot({ path: join(SHOTS, `${view.id}-after.png`) })
+      await page.evaluate((p) => window.__deck.setProps({ layerFilter: ({ layer }) => !layer.id.startsWith(p) }), DETAIL_PREFIX)
+      await settle(page, null)
+      await page.screenshot({ path: join(SHOTS, `${view.id}-before.png`) })
+      await page.evaluate((p) => window.__deck.setProps({ layerFilter: ({ layer }) => !layer.id.startsWith(p) && layer.id !== 'population' }), DETAIL_PREFIX)
+      writeFileSync(join(SHOTS, `${view.id}-before-basemap-only.png`), await settle(page, null, { background: '#000000' }))
+      await page.evaluate(() => window.__deck.setProps({ layerFilter: ({ layer }) => layer.id !== 'population' }))
+      writeFileSync(join(SHOTS, `${view.id}-after-basemap-only.png`), await settle(page, null, { background: '#000000' }))
+      await page.evaluate(() => window.__deck.setProps({ layerFilter: null }))
+      await settle(page, null)
+      log(`  saved ${view.id}-{before,after}{,-basemap-only}.png`)
+    }
+    await detailGeoreference(page, browser, server, `detail georef ${view.id}`, expected)
+  }
+  const held = (await detailState(page)).held
+  check(`detail: at most ${DETAIL_MAX_HELD} cells held`, held.length <= DETAIL_MAX_HELD, held.join(', '))
+  const fin = await basemapState(page)
+  check('detail: no unhandled rejection / page error', fin.rejections.length === 0 && app.pageErrors.length === 0, [...fin.rejections, ...app.pageErrors].join(' | '))
+  check('detail: 0 console errors', app.consoleErrors.length === 0, app.consoleErrors.join(' | '))
+  await context.close()
+
+  // A deep link straight to zoom 8: the cells still wait for the overview to paint (and the relief).
+  log('  deep link to Cairo at zoom 8')
+  const ctx2 = await browser.newContext({ viewport: CANVAS, deviceScaleFactor: 1 })
+  const deep = await boot(ctx2, server, { hash: '#31.2400/30.0400/8.00' })
+  await waitDetail(deep.page, 'cells drawn after a deep link', (st) => st.drawn.length > 0)
+  const bs = await basemapState(deep.page)
+  const cellsFetched = bs.fetches.filter((f) => isDetail(f.url))
+  const reliefAt = bs.fetches.find((f) => isRelief(f.url))?.at ?? Infinity
+  check(
+    'detail: deep link — no cell or index requested before the overview painted, nor before the relief',
+    cellsFetched.length > 0 && bs.paintedAt !== null && cellsFetched.every((f) => f.paintedAt !== null && f.at >= f.paintedAt && f.at > reliefAt),
+    `population first drawn at ${bs.paintedAt?.toFixed(0)} ms, relief requested at ${reliefAt.toFixed(0)} ms, first detail request ${cellsFetched[0]?.url.split('/').pop()} at ${cellsFetched[0]?.at.toFixed(0)} ms`,
+  )
+  await ctx2.close()
+}
+
+async function phaseDetailFail(browser, server) {
+  log('— phase detailfail: every relief detail cell request blocked —')
+  const context = await browser.newContext({ viewport: CANVAS, deviceScaleFactor: 1 })
+  const blocked = []
+  await context.route('**/basemap/relief-detail/*.jpg', (route) => {
+    blocked.push(route.request().url().split('/').pop())
+    return route.abort('blockedbyclient')
+  })
+  const app = await boot(context, server)
+  const warnings = []
+  app.page.on('console', (m) => {
+    if (m.type() === 'warning') warnings.push(m.text())
+  })
+  const { page } = app
+  const cairo = DETAIL_VIEWS[0]
+  await goView(page, VIEWS[0])
+  await waitFor(page, 'the relief on screen', (s) => s.basemap?.relief === 'ready')
+  await goView(page, cairo)
+  const expected = (await page.evaluate(deckDetailCells, [DETAIL_CELL_DEG, ...DETAIL_LAT])).filter((k) => DETAIL_INDEX.has(k))
+  const start = Date.now()
+  while (warnings.filter((w) => /relief detail/.test(w)).length < expected.length && Date.now() - start < 240_000) await sleep(500)
+  const frame = await settle(page, null)
+  const st = await detailState(page)
+  check('detailfail: every in-view cell was requested once and blocked', sameSet(blocked, expected.map((k) => `${k}.jpg`)), `blocked ${blocked.join(', ')}`)
+  check('detailfail: the 4096 relief stays drawn, no cell layer, nothing held', st.stack.includes('earth-relief') && st.reliefImage?.[0] === 4096 && st.drawn.length === 0 && st.held.length === 0, `stack ${st.stack.join(', ')}`)
+  const again = await settle(page, null)
+  check('detailfail: the frame is stable', samePixels(frame, again).identical)
+  await goView(page, DETAIL_VIEWS[1])
+  await settle(page, null)
+  const n = blocked.length
+  await goView(page, cairo)
+  await settle(page, null)
+  check('detailfail: a pan away and back does not ask for the failed cells again', blocked.length === n && blocked.filter((u) => u === `${expected[0]}.jpg`).length === 1, `${blocked.length} blocked in all; ${blocked.join(', ')}`)
+  const fin = await basemapState(page)
+  check('detailfail: no unhandled rejection / page error', fin.rejections.length === 0 && app.pageErrors.length === 0, [...fin.rejections, ...app.pageErrors].join(' | '))
+  const other = app.consoleErrors.filter((e) => !/Failed to load resource/.test(e))
+  log(`  console errors: ${app.consoleErrors.length} (the browser's own "Failed to load resource" lines for blocked requests: ${app.consoleErrors.length - other.length}); app warnings naming the detail: ${warnings.filter((w) => /relief detail/.test(w)).length}`)
+  check('detailfail: no console error from the app; a console.warn per blocked cell', other.length === 0 && warnings.filter((w) => /relief detail/.test(w)).length === n, other.join(' | ') || warnings.join(' | '))
+  await context.close()
+
+  log('  the index blocked')
+  const ctx2 = await browser.newContext({ viewport: CANVAS, deviceScaleFactor: 1 })
+  const idxBlocked = []
+  await ctx2.route('**/basemap/relief-detail/index.json', (route) => {
+    idxBlocked.push(route.request().url())
+    return route.abort('blockedbyclient')
+  })
+  const app2 = await boot(ctx2, server)
+  const warn2 = []
+  app2.page.on('console', (m) => {
+    if (m.type() === 'warning') warn2.push(m.text())
+  })
+  await goView(app2.page, VIEWS[0])
+  await waitFor(app2.page, 'the relief on screen', (s) => s.basemap?.relief === 'ready')
+  await goView(app2.page, cairo)
+  const t2 = Date.now()
+  while (!warn2.some((w) => /relief detail index/.test(w)) && Date.now() - t2 < 240_000) await sleep(500)
+  await settle(app2.page, null)
+  await goView(app2.page, DETAIL_VIEWS[2])
+  await settle(app2.page, null)
+  const st2 = await detailState(app2.page)
+  check('detailfail: index blocked — requested once, no cell requested, the 4096 relief stays', idxBlocked.length === 1 && !app2.requests.some((u) => isDetail(u) && u.endsWith('.jpg')) && st2.reliefImage?.[0] === 4096 && st2.drawn.length === 0, `${app2.requests.join(', ')}`)
+  const other2 = app2.consoleErrors.filter((e) => !/Failed to load resource/.test(e))
+  check('detailfail: index blocked — no console error from the app, a console.warn', other2.length === 0 && warn2.some((w) => /relief detail index/.test(w)), other2.join(' | '))
+  await ctx2.close()
+}
+
 async function phaseRaw(browser, server) {
   log(`— phase raw: ${RAW_TEXTURE} served as the texture —`)
   const context = await browser.newContext({ viewport: CANVAS, deviceScaleFactor: 1 })
@@ -759,6 +1069,8 @@ async function main() {
     if (ONLY.includes('fail') && !BASELINE_OUT) await phaseFail(browser, server)
     if (ONLY.includes('relieffail') && !BASELINE_OUT) await phaseReliefFail(browser, server)
     if (ONLY.includes('max2048') && !BASELINE_OUT) await phaseMax2048(browser, server)
+    if (ONLY.includes('detail') && !BASELINE_OUT) await phaseDetail(browser, server)
+    if (ONLY.includes('detailfail') && !BASELINE_OUT) await phaseDetailFail(browser, server)
     if (ONLY.includes('raw') && RAW_TEXTURE) await phaseRaw(browser, server)
   } catch (err) {
     check(`run completed`, false, err instanceof Error ? err.stack : String(err))

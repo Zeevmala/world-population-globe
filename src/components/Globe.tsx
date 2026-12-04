@@ -13,6 +13,7 @@ import { useGlobeLayers } from '../layers/useGlobeLayers'
 import { useGlobeData } from '../data/useGlobeData'
 import { useTileStreaming } from '../data/useTileStreaming'
 import { useBasemapTexture } from '../data/useBasemapTexture'
+import { useReliefDetail } from '../data/useReliefDetail'
 import { useReducedMotion } from '../lib/useReducedMotion'
 import { FLIGHT_MS, flightTween } from '../lib/flight'
 import { stopsAutoRotate } from '../lib/autoRotate'
@@ -79,6 +80,8 @@ export function Globe() {
   // The GPU's texture-size limit picks the basemap files (`lib/basemap.ts` `basemapTextureFor`).
   const [maxTextureSize, setMaxTextureSize] = useState<number | null>(null)
   useBasemapTexture(maxTextureSize)
+  // The relief's sharper cells at zoom ≥ 6.5, once the relief is on screen (`lib/reliefDetail.ts`).
+  useReliefDetail(maxTextureSize)
   // The basemap textures wait for the data: nothing under `basemap/` is fetched until a frame
   // with the population layer in it has been drawn and the browser has gone idle once.
   const basemapPainted = useGlobeStore((s) => s.basemapPainted)

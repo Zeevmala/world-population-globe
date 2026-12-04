@@ -67,6 +67,44 @@ What it does
    then decoded and corrected: any 8x8 block whose decoded pixels break a class bound away
    from the coast has those pixels nudged in linear light and is re-encoded, until none does.
 
+Detail level (``--detail``)
+--------------------------
+At zoom 8 a texel of the 4096 image covers ~32 screen pixels: Cairo is a blur with no Nile
+valley. One 8192x4096 image would halve that for 128 MB decoded (16384x8192: 512 MB), so the
+detail is a set of cells drawn per view: 10 x 10 degrees, DETAIL_PX = 512 (~2.2 km a texel),
+between DETAIL_LAT, from the zoom-6 Terrain Tiles of rows 6..45 (60.5 S - 80.5 N), fetched
+2026-12-03 the same way as the zoom-4 ones:
+
+    for y in $(seq 6 45); do for x in $(seq 0 63); do
+      curl -sf -o "$DIR/6_${x}_${y}.png" \
+        "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/6/$x/$y.png"
+    done; done
+
+All 2,560 answer with ``x-amz-meta-x-imagery-sources`` naming only ``gmted/...`` and
+``etopo1/...`` files (1,775 and 2,185 mentions), so the credit is the globe's.
+``relief_tiles_z6.sha256`` pins each tile (161 MB, not committed). Per 10-degree band, with
+DETAIL_PAD rows beyond it on each side so blur, gradients and the coast agree across band edges:
+the band's Mercator rows (despiked as in step 1), an exact area mean to 18432 x 544 px in both
+axes, then steps 4-8 and the encoding of step 9 unchanged (sigma 1 px, the same light, exaggeration and gains, the same
+bands and correction pass).
+
+Only cells holding land (z > 0) are written, as ``relief-detail/{west}_{south}.jpg``, listed
+in ``relief-detail/index.json`` -- and not every one: ETOPO1 is the *Bed* model, so where a
+zoom-6 tile is ETOPO1-only over an ice sheet (most of Greenland; zoom 4 has GMTED's ice surface
+there) it holds bedrock, near or below sea level under 2 km of ice, and the cell would draw the
+ice cap as sea or as a dark lowland. A cell is left out, and the globe texture stays there, when
+any 1-degree block wholly land (or wholly sea) on relief-4096.jpg is mostly the other class in
+the cell, or any 1-degree block's tone sits more than BLOCK_TONE_MAX levels from the globe
+texture's. On the 2026-12-03 encode that leaves out 7 cells, all Greenland: -70_70, -60_70,
+-50_70, -40_70, -30_70, -50_60 (class) and -40_60 (tone, 20.0 levels; mountain blocks elsewhere
+reach 9.9). Measured on the 370 cells written, against relief-4096.jpg over the same ground:
+mean tone |offset| p50 0.20, p95 0.92, max 3.60 levels (90_30); worst 1-degree block per cell
+p95 6.1, max 9.9 (70_30, the Karakoram -- sharper relief shades darker on average); mean step
+along the 254 edges where a cell meets the globe texture (80 N, 60 S, the sea, the left-out
+cells) p95 1.26, max 2.69 levels (-60_60 east), per 1-degree segment p95 2.8, max 12.6. Other
+land below sea level (the Caspian, the Dead Sea, Death Valley, Qattara, the polders) is sea in
+both encodings alike, so no cell disagrees there.
+
 ``--check`` asserts on the DECODED committed files: max relative luminance <= 0.050 (the
 ceiling the columns' colour floor is derived from, ``lib/colorRamp.ts``) and p99.9 <= 0.047; a
 tonal gap between land and sea -- every pixel with 0.0135 < Y < 0.0145 lies within 2 px of the other class (the
@@ -75,6 +113,17 @@ sane land share; the two edge columns agree (the antimeridian seam is no rougher
 neighbouring pair of columns); and no pixel poleward of 85 deg differs from its row's median
 by more than RELIEF_AMPLITUDE (no stripes). With ``--tiles DIR`` it also rebuilds the DEM's
 land mask and asserts land >= 0.0145 and sea <= 0.0135 against it, away from the coast.
+On the detail level (``check_detail``): every listed cell on disk and nothing else, 512 px,
+max Y <= MAX_Y in every cell and at most 0.1 % of all pixels over P999_Y; no seam between
+neighbouring cells a tone step over SEAM_STEP or rougher than sqrt(2) x the roughest
+neighbouring columns inside the two cells; and a georeference -- 2-degree block means of the
+cells correlate with the same blocks of relief-4096.jpg, and an east-west mirror, a
+north-south flip or a one-cell shift correlates worse by 0.1. Against relief-4096.jpg, per cell: the
+globe's land probes in the cells that hold them, land / sea on every 1-degree block away from
+the coast, mean tone within TONE_MAX, every block within BLOCK_TONE_MAX, and the mean step along
+every edge onto the globe texture within BORDER_STEP. With ``--detail-tiles DIR`` the cells with
+land in the DEM, less the left-out ones, are exactly the listed ones, and land / sea hold their
+bands.
 
 Reproducibility: numpy + Pillow, no row loops (the loops are over the 256 tiles and the few
 correction passes). Output bytes depend on the libjpeg build; the bounds are asserted on
@@ -82,12 +131,14 @@ whatever it writes.
 
 Usage:
     python3 -I scripts/texture/encode_relief.py <tiles-dir> [--out public/basemap]
-    python3 -I scripts/texture/encode_relief.py --check [--tiles <tiles-dir>] [--out public/basemap]
+    python3 -I scripts/texture/encode_relief.py --detail <zoom-6-tiles-dir> [--out public/basemap]
+    python3 -I scripts/texture/encode_relief.py --check [--tiles <tiles-dir>] [--detail-tiles <zoom-6-tiles-dir>] [--out public/basemap]
 """
 
 import argparse
 import hashlib
 import io
+import json
 import os
 import sys
 
@@ -145,6 +196,31 @@ DITHER_SEED = 20261130
 
 WEIGHTS = np.array([0.2126, 0.7152, 0.0722])
 
+# The detail level: 10-degree cells of DETAIL_PX square from the zoom-6 tiles, between DETAIL_LAT.
+DETAIL_ZOOM = 6
+DETAIL_N = TILE * 2**DETAIL_ZOOM  # 16384 Mercator pixels across
+DETAIL_CELL_DEG = 10
+DETAIL_PX = 512
+DETAIL_W = DETAIL_PX * 360 // DETAIL_CELL_DEG  # 18432 equirectangular pixels across
+DETAIL_LAT = (-60, 80)
+DETAIL_DIR = "relief-detail"
+DETAIL_PAD = 16
+# Largest mean signed 8-bit step allowed across a seam between two detail cells.
+SEAM_STEP = 2.0
+SEAM_CODEC = 2**0.5
+# Land / sea split of a decoded pixel (between SEA_MAX_Y and LAND_MIN_Y), as --check reads the class.
+CLASS_Y = 0.014
+# A cell's mean tone may sit at most TONE_MAX 8-bit levels from the globe texture's over the same
+# ground -- a quarter of the land's p5-p95 spread (Y 0.0173-0.0396, levels ~36-55) -- and the
+# mean step along an edge where a cell meets the globe texture at most BORDER_STEP.
+TONE_MAX = 5.0
+BORDER_STEP = 3.0
+# A 1-degree block may sit at most this far from the globe texture's tone. Measured on the first
+# encode: mountain blocks, sharper at 2.2 km than at 9.8 km, reach 9.9 levels (70_30, the
+# Karakoram); the Greenland cells on bedrock 19.9 and more. A cell past it is not written.
+BLOCK_TONE_MAX = 12.0
+DETAIL_MANIFEST = os.path.join(HERE, "relief_tiles_z6.sha256")
+
 # Probes for --check without the tiles: (name, lng, lat, expected class).
 PROBES = (
     ("Sahara (Tibesti foreland)", 15.0, 22.0, "land"),
@@ -180,9 +256,9 @@ def luminance8(u8):
 # ---- source --------------------------------------------------------------------------
 
 
-def read_manifest():
+def read_manifest(path=MANIFEST):
     out = {}
-    with open(MANIFEST) as f:
+    with open(path) as f:
         for line in f:
             if line.strip():
                 digest, name = line.split()
@@ -296,11 +372,12 @@ def gaussian(a, sigma):
     return sum(w * p[r + s : r + s + a.shape[0]] for s, w in zip(range(-r, r + 1), k))
 
 
-def gradients(z):
-    """dz/d(east), dz/d(north) in metres per metre."""
+def gradients(z, lat_deg=None, dphi_deg=None):
+    """dz/d(east), dz/d(north) in metres per metre. A strip (the detail level) passes its own
+    row latitudes and row height; the whole globe's are implied by its shape."""
     h, w = z.shape
-    lat = np.radians(row_lat_centres(h))
-    dphi = np.radians(180 / h)
+    lat = np.radians(row_lat_centres(h) if lat_deg is None else lat_deg)
+    dphi = np.radians(180 / h if dphi_deg is None else dphi_deg)
     dlam = np.radians(360 / w)
     cosphi = np.maximum(np.cos(lat), np.cos(np.radians(MERC_LAT)))[:, None]
     p = np.pad(z, ((1, 1), (0, 0)), mode="edge")
@@ -386,10 +463,14 @@ def near(mask, px):
     return out
 
 
-def encode_bounded(linear, land, seed):
-    """Encode; nudge the pixels of any 8x8 block that decodes outside its class band; repeat."""
+def encode_bounded(linear, land, seed, interior=None):
+    """Encode; nudge the pixels of any 8x8 block that decodes outside its class band; repeat.
+
+    `interior` (away from the coast) defaults to the image's own; a detail cell passes the
+    one computed on its whole band, so its edge pixels see the coast across the cell edge."""
     h, w, _ = linear.shape
-    interior = ~near(land, COAST_PX)
+    if interior is None:
+        interior = ~near(land, COAST_PX)
     u8 = quantise(linear, seed)
     for it in range(30):
         data = encode(u8)
@@ -422,6 +503,145 @@ def encode_bounded(linear, land, seed):
         fix = (in_block & interior)[..., None]
         u8 = np.where(fix, np.clip(np.round(to_srgb(moved) * 255), 0, 255).astype(np.uint8), u8)
     raise SystemExit("bound correction did not converge")
+
+
+# ---- detail level --------------------------------------------------------------------
+
+
+def detail_cells():
+    """(west, south) of every detail cell, west to east within each band, north band first."""
+    lo, hi = DETAIL_LAT
+    return [(w, s) for s in range(hi - DETAIL_CELL_DEG, lo - 1, -DETAIL_CELL_DEG) for w in range(-180, 180, DETAIL_CELL_DEG)]
+
+
+def detail_name(west, south):
+    return f"{DETAIL_DIR}/{west}_{south}.jpg"
+
+
+def merc_y_at(lat_deg, n):
+    """Continuous Mercator pixel row (0 at the top edge) of a latitude on an n-pixel mosaic."""
+    lat = np.radians(np.clip(lat_deg, -MERC_LAT, MERC_LAT))
+    return (1 - np.log(np.tan(lat) + 1 / np.cos(lat)) / np.pi) / 2 * n
+
+
+def load_detail_rows(tiles_dir, ty0, ty1, expected):
+    """Tile rows ty0..ty1 (inclusive) of the zoom-6 mosaic, all 64 columns, each tile checked."""
+    rows = ty1 - ty0 + 1
+    dem = np.empty((rows * TILE, DETAIL_N), np.float64)
+    bad = []
+    for ty in range(ty0, ty1 + 1):
+        for tx in range(2**DETAIL_ZOOM):
+            name = f"{DETAIL_ZOOM}_{tx}_{ty}.png"
+            if name not in expected:
+                raise SystemExit(f"{name} is not in {os.path.basename(DETAIL_MANIFEST)}")
+            raw = open(os.path.join(tiles_dir, name), "rb").read()
+            if hashlib.sha256(raw).hexdigest() != expected[name]:
+                bad.append(name)
+                continue
+            a = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB"), np.float64)
+            r = (ty - ty0) * TILE
+            dem[r : r + TILE, tx * TILE : (tx + 1) * TILE] = a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
+    if bad:
+        raise SystemExit(f"{len(bad)} tile(s) differ from {os.path.basename(DETAIL_MANIFEST)}: {', '.join(bad[:8])}")
+    return dem
+
+
+def area_mean(a, edges, axis):
+    """Exact mean of piecewise-constant samples of `a` over each [edges[i], edges[i+1]) (pixel units)."""
+    a = np.moveaxis(a, axis, 0)
+    n = a.shape[0]
+    csum = np.concatenate([np.zeros((1,) + a.shape[1:]), np.cumsum(a, axis=0)])
+    e = np.clip(edges, 0, n)
+    k = np.minimum(np.floor(e).astype(int), n - 1)
+    f = (e - k).reshape((-1,) + (1,) * (a.ndim - 1))
+    integral = csum[k] + f * a[k]
+    span = np.maximum(np.diff(e), 1e-9).reshape((-1,) + (1,) * (a.ndim - 1))
+    return np.moveaxis((integral[1:] - integral[:-1]) / span, 0, axis)
+
+
+def detail_band(tiles_dir, south, expected):
+    """One 10-degree band of the detail level, DETAIL_PAD rows beyond it on each side.
+
+    Returns the equirectangular DEM (rows x DETAIL_W) and its row-centre latitudes. The pad is
+    computed from the same Mercator rows the neighbouring band uses, so blur, gradients and the
+    coast blend agree across the band edge.
+    """
+    dl = DETAIL_CELL_DEG / DETAIL_PX
+    rows = DETAIL_PX + 2 * DETAIL_PAD
+    edges = south + DETAIL_CELL_DEG + DETAIL_PAD * dl - np.arange(rows + 1) * dl
+    yg = merc_y_at(edges, DETAIL_N)
+    ty0 = int(np.floor(yg.min() / TILE))
+    ty1 = int(np.floor((yg.max() - 1e-9) / TILE))
+    merc, spikes = despike(load_detail_rows(tiles_dir, ty0, ty1, expected))
+    eq = area_mean(merc, yg - ty0 * TILE, axis=0)
+    eq = area_mean(eq, np.arange(DETAIL_W + 1) * (DETAIL_N / DETAIL_W), axis=1)
+    return eq, (edges[:-1] + edges[1:]) / 2, spikes
+
+
+def compose_band(tiles_dir, south, expected):
+    """One band of the detail level composed (steps 4-8): land mask, linear RGB, interior mask."""
+    z, lat, spikes = detail_band(tiles_dir, south, expected)
+    land = z > 0
+    z_blur = gaussian(z, SIGMA_PX)
+    de, dn = gradients(z_blur, lat, DETAIL_CELL_DEG / DETAIL_PX)
+    land_w = np.clip(gaussian(land.astype(np.float64), COAST_SIGMA_PX), 0, 1)
+    linear = compose(z_blur, land_w, de, dn)[0]
+    return land, linear, ~near(land, COAST_PX), spikes
+
+
+def contradicts_globe(cell_land, cell_linear, base, west, south):
+    """(1-degree blocks whose class contradicts the globe texture, worst block tone offset)."""
+    return class_disagreement(cell_land, base, west, south), block_tone(cell_linear @ WEIGHTS, base, west, south)
+
+
+def encode_detail(tiles_dir, out_dir):
+    """Write the detail level (DETAIL_DIR) from the zoom-6 tiles, the same recipe as the globe.
+
+    Only cells holding land are written (the open ocean keeps the globe texture: nothing is
+    drawn there, and it would add ~7 MB), less those whose land or tone contradicts the globe
+    texture (the docstring's "Detail level"); index.json lists them, so the app requests no
+    cell that is not there.
+    """
+    expected = read_manifest(DETAIL_MANIFEST)
+    folder = os.path.join(out_dir, DETAIL_DIR)
+    os.makedirs(folder, exist_ok=True)
+    for old in os.listdir(folder):
+        os.remove(os.path.join(folder, old))
+    written, skipped = [], []
+    base = globe_y(out_dir)
+    total = 0
+    lo, hi = DETAIL_LAT
+    for south in range(hi - DETAIL_CELL_DEG, lo - 1, -DETAIL_CELL_DEG):
+        land, linear, interior, spikes = compose_band(tiles_dir, south, expected)
+        band = slice(DETAIL_PAD, DETAIL_PAD + DETAIL_PX)
+        sizes = []
+        for i, west in enumerate(range(-180, 180, DETAIL_CELL_DEG)):
+            cols = slice(i * DETAIL_PX, (i + 1) * DETAIL_PX)
+            if not land[band, cols].any():
+                continue
+            # Where the zoom-6 tiles hold a different surface from the globe texture's (ETOPO1
+            # bedrock under the Greenland ice sheet, where zoom 4 has GMTED's ice surface), the
+            # cell would redraw land as sea: it is left out, and the globe texture stays there.
+            # A wholly-land block can also stay land but sit on bedrock tens of metres up where the
+            # ice is 2 km thick (south-east Greenland): its tone, not its class, gives it away.
+            off, tone = contradicts_globe(land[band, cols], linear[band, cols], base, west, south)
+            if off or tone > BLOCK_TONE_MAX:
+                skipped.append(f"{west}_{south} ({off} blocks, worst block {tone:.1f} levels)")
+                continue
+            seed = DITHER_SEED + 1000 + (south + 90) * 36 + i
+            data, _ = encode_bounded(linear[band, cols], land[band, cols], seed, interior[band, cols])
+            with open(os.path.join(out_dir, detail_name(west, south)), "wb") as f:
+                f.write(data)
+            sizes.append(len(data))
+            written.append(f"{west}_{south}")
+        total += sum(sizes)
+        print(f"detail band {south}..{south + DETAIL_CELL_DEG} deg: {len(sizes)} cells with land, {sum(sizes):,} bytes (largest {max(sizes, default=0):,}); {spikes} spike pixel(s) removed")
+    index = {"cellDeg": DETAIL_CELL_DEG, "size": DETAIL_PX, "cells": written}
+    with open(os.path.join(folder, "index.json"), "w") as f:
+        json.dump(index, f, separators=(",", ":"))
+        f.write("\n")
+    print(f"left out, land / sea or a block's tone contradicting relief-4096.jpg: {', '.join(skipped) or 'none'}")
+    print(f"detail level: {len(written)} of {len(detail_cells())} cells, {total:,} bytes")
 
 
 # ---- check ---------------------------------------------------------------------------
@@ -514,7 +734,270 @@ def downsample_mask(mask):
     return mask.reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3)) >= 0.5
 
 
-def check(out_dir, tiles_dir=None):
+def block_means(y, rows, cols):
+    """Area means of a 2-D array over the blocks cut by fractional pixel edges `rows` x `cols`."""
+    return area_mean(area_mean(y, rows, axis=0), cols, axis=1)
+
+
+def levels(y):
+    """8-bit sRGB level of a relative luminance (for tone offsets people can read)."""
+    return to_srgb(np.asarray(y, np.float64)) * 255
+
+
+def globe_y(out_dir):
+    """The decoded globe relief (relief-4096.jpg), relative luminance."""
+    return luminance8(decode(open(os.path.join(out_dir, "relief-4096.jpg"), "rb").read()))
+
+
+def globe_blocks(base, west, south):
+    """Row and column edges (globe pixels) of a cell's 1-degree blocks."""
+    bh, bw = base.shape
+    rows = (90 - (south + DETAIL_CELL_DEG) + np.arange(DETAIL_CELL_DEG + 1)) / 180 * bh
+    cols = (west + 180 + np.arange(DETAIL_CELL_DEG + 1)) / 360 * bw
+    return rows, cols
+
+
+def class_disagreement(cell_land, base, west, south):
+    """1-degree blocks where the cell's land class contradicts the globe texture's, away from
+    its coast: a block that is wholly land (or wholly sea) on the globe texture and mostly the
+    other class in the cell. `cell_land` is a boolean DETAIL_PX square (DEM mask or decoded)."""
+    rows, cols = globe_blocks(base, west, south)
+    e = np.linspace(0, DETAIL_PX, DETAIL_CELL_DEG + 1)
+    g = block_means((base >= CLASS_Y).astype(np.float64), rows, cols)
+    c = block_means(cell_land.astype(np.float64), e, e)
+    return int((((g >= 0.999) & (c < 0.5)) | ((g <= 0.001) & (c > 0.5))).sum())
+
+
+def tone_offset(y_cell, base, west, south):
+    """Cell mean tone minus the globe texture's over the same ground, in 8-bit levels."""
+    rows, cols = globe_blocks(base, west, south)
+    g = block_means(base, rows[[0, -1]], cols[[0, -1]])[0, 0]
+    return float(levels(y_cell.mean()) - levels(g))
+
+
+def block_tone(y_cell, base, west, south):
+    """Largest |tone offset| (8-bit levels) of a cell's 1-degree blocks against the globe texture's."""
+    rows, cols = globe_blocks(base, west, south)
+    e = np.linspace(0, DETAIL_PX, DETAIL_CELL_DEG + 1)
+    return float(np.abs(levels(block_means(y_cell, e, e)) - levels(block_means(base, rows, cols))).max())
+
+
+def border_steps(images, base):
+    """Tone step (8-bit levels, signed) at every edge of a cell whose neighbour is NOT a detail
+    cell -- where the view goes from a cell to the globe texture, including 80 N and 60 S: the
+    cell's strip one globe texel wide inside the edge against the globe texture's strip outside
+    it, per 1-degree segment along the edge. Returns {(key, side): array of segment steps}."""
+    bh, bw = base.shape
+    tex = 360 / bw  # one globe texel, degrees
+    px = int(round(tex / (DETAIL_CELL_DEG / DETAIL_PX)))
+    e = np.linspace(0, DETAIL_PX, DETAIL_CELL_DEG + 1)
+    seg = np.arange(DETAIL_CELL_DEG + 1)
+    out = {}
+    for key, y in images.items():
+        west, south = (int(v) for v in key.split("_"))
+        east, north = west + DETAIL_CELL_DEG, south + DETAIL_CELL_DEG
+        wrap = lambda lng: (lng + 180) % 360 - 180  # noqa: E731
+        sides = {
+            "north": (f"{west}_{north}", y[:px], (90 - north - tex, 90 - north), (west, None)),
+            "south": (f"{west}_{south - DETAIL_CELL_DEG}", y[-px:], (90 - south, 90 - south + tex), (west, None)),
+            "west": (f"{wrap(west - DETAIL_CELL_DEG)}_{south}", y[:, :px], (90 - north, None), (wrap(west - tex), wrap(west - tex) + tex)),
+            "east": (f"{wrap(east)}_{south}", y[:, -px:], (90 - north, None), (wrap(east), wrap(east) + tex)),
+        }
+        for side, (nkey, strip, (lat0, lat1), (lng0, lng1)) in sides.items():
+            if nkey in images:
+                continue
+            if side in ("north", "south"):
+                inside = area_mean(strip, e, axis=1).mean(axis=0)
+                r = np.array([lat0, lat1]) / 180 * bh
+                c = (lng0 + 180 + seg) / 360 * bw
+                outside = block_means(base, r, c)[0]
+            else:
+                inside = area_mean(strip, e, axis=0).mean(axis=1)
+                r = (lat0 + seg) / 180 * bh
+                c = (np.array([lng0, lng1]) + 180) / 360 * bw
+                outside = block_means(base, r, c)[:, 0]
+            out[(key, side)] = levels(inside) - levels(outside)
+    return out
+
+
+def check_detail(out_dir, detail_tiles=None):
+    """The detail level, decoded: every listed cell there and nothing else, each within the
+    globe's luminance bounds, seamless against its neighbours, and drawn where the globe
+    texture draws the same ground (a georeference check that a mirror, a flip or a one-cell
+    shift fails). With the zoom-6 tiles: the cells with land are exactly the listed ones, and
+    land / sea sit in their bands against the DEM's own mask, away from the coast."""
+    lines = []
+    ok = True
+
+    def item(good, text):
+        nonlocal ok
+        ok &= bool(good)
+        lines.append(f"  {'ok  ' if good else 'FAIL'} {text}")
+
+    folder = os.path.join(out_dir, DETAIL_DIR)
+    index_path = os.path.join(folder, "index.json")
+    if not os.path.exists(index_path):
+        print(f"FAIL {DETAIL_DIR}: {index_path} missing")
+        return False
+    index = json.load(open(index_path))
+    cells = index["cells"]
+    item(index["cellDeg"] == DETAIL_CELL_DEG and index["size"] == DETAIL_PX, f"index: {len(cells)} cells of {index['cellDeg']} deg, {index['size']} px (expected {DETAIL_CELL_DEG}, {DETAIL_PX})")
+    allowed = {f"{w}_{s}" for w, s in detail_cells()}
+    item(set(cells) <= allowed and len(set(cells)) == len(cells), f"every listed cell is a {DETAIL_CELL_DEG}-degree cell between {DETAIL_LAT[0]} and {DETAIL_LAT[1]} deg, listed once")
+    on_disk = {f[:-4] for f in os.listdir(folder) if f.endswith(".jpg")}
+    item(on_disk == set(cells) and len(os.listdir(folder)) == len(cells) + 1, f"{len(on_disk)} files on disk = the {len(cells)} listed + index.json")
+
+    base = luminance8(decode(open(os.path.join(out_dir, "relief-4096.jpg"), "rb").read()))
+    bh, bw = base.shape
+    images = {}
+    total = above = 0
+    worst = (0.0, None)
+    sizes = []
+    over = []
+    for key in cells:
+        data = open(os.path.join(folder, f"{key}.jpg"), "rb").read()
+        sizes.append(len(data))
+        u8 = decode(data)
+        if u8.shape[:2] != (DETAIL_PX, DETAIL_PX) or len(data) > MAX_BYTES:
+            over.append(key)
+            continue
+        images[key] = u8
+        y = luminance8(u8)
+        total += y.size
+        above += int((y > P999_Y).sum())
+        if y.max() > worst[0]:
+            worst = (float(y.max()), key)
+    item(not over, f"every cell {DETAIL_PX}x{DETAIL_PX} and <= {MAX_BYTES:,} bytes ({len(over)} not: {', '.join(over[:5])}); {sum(sizes):,} bytes in all, largest {max(sizes):,}")
+    item(worst[0] <= MAX_Y, f"max relative luminance {worst[0]:.4f} <= {MAX_Y} (cell {worst[1]})")
+    item(above <= 0.001 * total, f"p99.9 relative luminance <= {P999_Y}: {above:,} of {total:,} px above it ({above / max(total, 1) * 100:.3f} % <= 0.1 %)")
+
+    # Seams: a cell's edge column (row) against its neighbour's is no rougher than neighbouring
+    # columns (rows) inside the two cells.
+    rough = []
+    seams = 0
+    for key, u8 in images.items():
+        west, south = (int(v) for v in key.split("_"))
+        for nkey, axis in ((f"{(west + DETAIL_CELL_DEG + 180) % 360 - 180}_{south}", 1), (f"{west}_{south - DETAIL_CELL_DEG}", 0)):
+            if nkey not in images:
+                continue
+            a = u8.astype(np.int16)
+            b = images[nkey].astype(np.int16)
+            seam = float(np.abs(a[:, -1] - b[:, 0]).mean() if axis == 1 else np.abs(a[-1] - b[0]).mean())
+            inside = np.concatenate([np.abs(np.diff(a, axis=axis)).mean(axis=(1 - axis, 2)), np.abs(np.diff(b, axis=axis)).mean(axis=(1 - axis, 2))])
+            # Each side of a seam is a separate JPEG (and correction pass), so its two edge
+            # columns carry independent codec error where two columns inside one image share
+            # it: the bound is sqrt(2) x the roughest neighbouring pair inside the two cells
+            # (measured on the first encode: 3 of 628 seams over 1.0x, none over 1.06x), and
+            # the seam may not be a tone step (signed mean) -- the line an eye would see.
+            limit = max(1.0, SEAM_CODEC * float(inside.max()))
+            step = abs(float(((a[:, -1] - b[:, 0]) if axis == 1 else (a[-1] - b[0])).mean()))
+            if seam > limit or step > SEAM_STEP:
+                rough.append(f"{key}|{nkey} {seam:.2f} (limit {limit:.2f}), step {step:.2f}")
+            seams += 1
+    item(not rough, f"{seams} seams between neighbouring cells: none rougher than sqrt(2) x the roughest neighbouring columns / rows inside its two cells, none a tone step over {SEAM_STEP} levels ({len(rough)} not: {'; '.join(rough[:4])})")
+
+    # Georeference against the globe texture: 2-degree block means of every cell against the
+    # same blocks of relief-4096.jpg; a mirrored, flipped or shifted mapping must correlate worse.
+    k = DETAIL_CELL_DEG // 2
+    dpx = np.linspace(0, DETAIL_PX, k + 1)
+    truth, mine, alts = [], [], {"east-west mirror": [], "north-south flip": [], "one cell east": [], "one cell south": []}
+    for key, u8 in images.items():
+        west, south = (int(v) for v in key.split("_"))
+        rows = (90 - (south + DETAIL_CELL_DEG) + np.linspace(0, DETAIL_CELL_DEG, k + 1)) / 180 * bh
+        cols = (west + 180 + np.linspace(0, DETAIL_CELL_DEG, k + 1)) / 360 * bw
+        ref = block_means(base, rows, cols)
+        y = block_means(luminance8(u8), dpx, dpx)
+        truth.append(ref.ravel())
+        mine.append(y.ravel())
+        alts["east-west mirror"].append(y[:, ::-1].ravel())
+        alts["north-south flip"].append(y[::-1].ravel())
+        east = f"{(west + DETAIL_CELL_DEG + 180) % 360 - 180}_{south}"
+        south_key = f"{west}_{south - DETAIL_CELL_DEG}"
+        alts["one cell east"].append(block_means(luminance8(images[east]), dpx, dpx).ravel() if east in images else np.full(k * k, np.nan))
+        alts["one cell south"].append(block_means(luminance8(images[south_key]), dpx, dpx).ravel() if south_key in images else np.full(k * k, np.nan))
+    t = np.concatenate(truth)
+
+    def corr(v):
+        v = np.concatenate(v)
+        m = ~np.isnan(v)
+        return float(np.corrcoef(t[m], v[m])[0, 1])
+
+    r = corr(mine)
+    bias = float(np.abs(np.concatenate(mine) - t).mean())
+    item(r >= 0.95, f"georeference: {len(t):,} 2-degree blocks correlate with the globe texture's, r {r:.3f} >= 0.95 (mean |dY| {bias:.4f})")
+    for name, v in alts.items():
+        ra = corr(v)
+        item(ra <= r - 0.1, f"georeference: a {name} would correlate worse, r {ra:.3f} <= {r - 0.1:.3f}")
+
+    # Against the globe texture, cell by cell -- what a cell drawn over it may not change.
+    # The land probes, in the cells that hold them, read as the globe encoder's do.
+    probed = []
+    for pname, lng, la, want in PROBES:
+        key = f"{int(np.floor(lng / DETAIL_CELL_DEG) * DETAIL_CELL_DEG)}_{int(np.floor(la / DETAIL_CELL_DEG) * DETAIL_CELL_DEG)}"
+        if key not in images:
+            continue
+        west, south = (int(v) for v in key.split("_"))
+        y = luminance8(images[key])
+        x = min(DETAIL_PX - 1, int((lng - west) / DETAIL_CELL_DEG * DETAIL_PX))
+        yy = min(DETAIL_PX - 1, int((south + DETAIL_CELL_DEG - la) / DETAIL_CELL_DEG * DETAIL_PX))
+        cls = y >= CLASS_Y
+        got = "land" if cls[yy, x] else "sea"
+        coastal = bool(near(cls, COAST_PX)[yy, x])
+        item(got == want and not coastal, f"probe {pname} ({lng}, {la}) in cell {key}: Y {y[yy, x]:.4f} reads as {got}")
+        probed.append(pname)
+    lines.append(f"  (probes in no detail cell: {len(PROBES) - len(probed)})")
+    # Land / sea on 1-degree blocks away from the coast agree with the globe texture (a DEM that
+    # holds bedrock under an ice sheet, as the zoom-6 tiles do over Greenland, fails this).
+    ys = {k: luminance8(u8) for k, u8 in images.items()}
+    wrong = [(class_disagreement(y >= CLASS_Y, base, *(int(v) for v in k.split("_"))), k) for k, y in ys.items()]
+    wrong = sorted((n, k) for n, k in wrong if n)
+    item(not wrong, f"land / sea agree with relief-4096.jpg on every 1-degree block away from the coast ({len(wrong)} cells do not: {', '.join(f'{k} {n} blocks' for n, k in wrong[::-1][:6])})")
+    # Mean tone per cell, and the step where a cell meets the globe texture.
+    offs = sorted(((tone_offset(y, base, *(int(v) for v in k.split("_"))), k) for k, y in ys.items()), key=lambda r: -abs(r[0]))
+    a = np.abs([o for o, _ in offs])
+    item(a.max() <= TONE_MAX, f"cell mean tone against relief-4096.jpg: |offset| p50 {np.median(a):.2f}, p95 {np.percentile(a, 95):.2f}, max {a.max():.2f} levels ({offs[0][1]}) <= {TONE_MAX}")
+    blocks = sorted(((block_tone(y, base, *(int(v) for v in k.split("_"))), k) for k, y in ys.items()), reverse=True)
+    item(blocks[0][0] <= BLOCK_TONE_MAX, f"worst 1-degree block tone against relief-4096.jpg, per cell: p95 {np.percentile([b for b, _ in blocks], 95):.2f}, max {blocks[0][0]:.2f} levels ({blocks[0][1]}) <= {BLOCK_TONE_MAX}")
+    steps = border_steps(ys, base)
+    whole = sorted(((float(v.mean()), k) for k, v in steps.items()), key=lambda r: -abs(r[0]))
+    w = np.abs([v for v, _ in whole])
+    segs = np.abs(np.concatenate(list(steps.values())))
+    item(w.max() <= BORDER_STEP, f"{len(steps)} cell edges onto the globe texture (80 N, 60 S, open sea, excluded cells): mean step p95 {np.percentile(w, 95):.2f}, max {w.max():.2f} levels ({whole[0][1][0]} {whole[0][1][1]}) <= {BORDER_STEP}; per 1-degree segment p95 {np.percentile(segs, 95):.2f}, p99 {np.percentile(segs, 99):.2f}, max {segs.max():.2f}")
+
+    if detail_tiles:
+        expected = read_manifest(DETAIL_MANIFEST)
+        with_land, contradicting, lmin, smax = [], [], 1.0, 0.0
+        lo, hi = DETAIL_LAT
+        for south in range(hi - DETAIL_CELL_DEG, lo - 1, -DETAIL_CELL_DEG):
+            land, linear, interior, _ = compose_band(detail_tiles, south, expected)
+            band = slice(DETAIL_PAD, DETAIL_PAD + DETAIL_PX)
+            for i, west in enumerate(range(-180, 180, DETAIL_CELL_DEG)):
+                cols = slice(i * DETAIL_PX, (i + 1) * DETAIL_PX)
+                lm, inner = land[band, cols], interior[band, cols]
+                if not lm.any():
+                    continue
+                off, tone = contradicts_globe(lm, linear[band, cols], base, west, south)
+                if off or tone > BLOCK_TONE_MAX:
+                    contradicting.append(f"{west}_{south}")
+                    continue
+                with_land.append(f"{west}_{south}")
+                if f"{west}_{south}" not in images:
+                    continue
+                y = luminance8(images[f"{west}_{south}"])
+                if (lm & inner).any():
+                    lmin = min(lmin, float(y[lm & inner].min()))
+                if (~lm & inner).any():
+                    smax = max(smax, float(y[~lm & inner].max()))
+        item(set(with_land) == set(cells), f"the {len(with_land)} cells with land in the DEM, less the {len(contradicting)} whose land or block tone contradicts relief-4096.jpg ({', '.join(contradicting)}), are exactly the listed ones")
+        item(lmin >= LAND_MIN_Y, f"DEM land (z > 0), away from the coast: min Y {lmin:.4f} >= {LAND_MIN_Y}")
+        item(smax <= SEA_MAX_Y, f"DEM sea (z <= 0), away from the coast: max Y {smax:.4f} <= {SEA_MAX_Y}")
+
+    print(f"{'ok  ' if ok else 'FAIL'} {DETAIL_DIR}/: {len(cells)} cells")
+    print("\n".join(lines))
+    return ok
+
+
+def check(out_dir, tiles_dir=None, detail_tiles=None):
     truth = land_mask_from(tiles_dir) if tiles_dir else None
     ok = True
     for name, size in OUTPUTS.items():
@@ -524,7 +1007,7 @@ def check(out_dir, tiles_dir=None):
         ok &= good
         print(f"{'ok  ' if good else 'FAIL'} {name}: sha256 {hashlib.sha256(data).hexdigest()}")
         print("\n".join(lines))
-    return ok
+    return check_detail(out_dir, detail_tiles) and ok
 
 
 def main():
@@ -533,9 +1016,14 @@ def main():
     ap.add_argument("--out", default=os.path.join("public", "basemap"))
     ap.add_argument("--check", action="store_true", help="only re-check the committed outputs")
     ap.add_argument("--tiles", dest="tiles_opt", help="with --check: also assert against the DEM's land mask")
+    ap.add_argument("--detail", help="encode only the detail level, from this directory of zoom-6 tiles 6_{x}_{y}.png")
+    ap.add_argument("--detail-tiles", help="with --check: also assert the detail level against the zoom-6 DEM")
     a = ap.parse_args()
     if a.check:
-        sys.exit(0 if check(a.out, a.tiles_opt or a.tiles) else 1)
+        sys.exit(0 if check(a.out, a.tiles_opt or a.tiles, a.detail_tiles) else 1)
+    if a.detail:
+        encode_detail(a.detail, a.out)
+        sys.exit(0 if check_detail(a.out, a.detail) else 1)
     if not a.tiles:
         ap.error("tiles directory required (or --check)")
 

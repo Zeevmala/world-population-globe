@@ -8,6 +8,8 @@ const MESH_STEP_DEG = 1
 const WORLD: [number, number, number, number] = [-180, -90, 180, 90]
 
 let mesh: GlobeMesh | null = null
+/** Detail cells' meshes by key (≤ 377 cells, ~2.5 kB each), built on first use. */
+const cellMeshes = new Map<string, GlobeMesh>()
 
 /**
  * BitmapLayer on a finer lng/lat grid than the GlobeView's 10° `resolution`. Everything else
@@ -18,8 +20,18 @@ class GlobeBitmapLayer extends BitmapLayer {
   static layerName = 'GlobeBitmapLayer'
 
   protected _createMesh(): GlobeMesh {
-    mesh ??= globeBitmapMesh(MESH_STEP_DEG)
-    return mesh
+    const b = this.props.bounds as number[]
+    if (b[0] === -180 && b[1] === -90 && b[2] === 180 && b[3] === 90) {
+      mesh ??= globeBitmapMesh(MESH_STEP_DEG)
+      return mesh
+    }
+    const key = b.join(',')
+    let m = cellMeshes.get(key)
+    if (!m) {
+      m = globeBitmapMesh(MESH_STEP_DEG, [b[0], b[1], b[2], b[3]])
+      cellMeshes.set(key, m)
+    }
+    return m
   }
 }
 
@@ -40,4 +52,14 @@ export function buildNightLayer(image: ImageBitmap): Layer {
  */
 export function buildReliefLayer(image: ImageBitmap): Layer {
   return new GlobeBitmapLayer({ id: 'earth-relief', image, bounds: WORLD, pickable: false })
+}
+
+/**
+ * One cell of the relief's detail level (`lib/reliefDetail.ts`), over its own 10° bounds on
+ * the same 1° grid as the globe relief: its vertices are the globe mesh's to the bit, so drawn
+ * after the globe relief it replaces it exactly there (`less-equal` depth, draw order), with
+ * no z-fighting and nothing to tune. Same route, unlit, same luminance bounds (the encoder's).
+ */
+export function buildReliefDetailLayer(key: string, image: ImageBitmap, bounds: [number, number, number, number]): Layer {
+  return new GlobeBitmapLayer({ id: `earth-relief-detail-${key}`, image, bounds, pickable: false })
 }

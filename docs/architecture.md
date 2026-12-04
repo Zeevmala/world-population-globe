@@ -200,6 +200,7 @@ src/
     tileStream.ts       # one tiled tier's tile cache: LRU eviction, dedupe, merge, bounded retry
     useTileStreaming.ts # every tiled tier: tile key → selectParents → tileStream, retry timer, idle ring prefetch
     useBasemapTexture.ts # relief + night-lights textures: fetched when the store says (after first paint / on the first "on"), sized to MAX_TEXTURE_SIZE
+    useReliefDetail.ts  # the relief's 10° detail cells at zoom ≥ 6.5: index once, in-view cells, at most 12 held (LRU, out of view first), failures not retried
   lib/
     density.ts          # cell area per H3 res, people/km², shared cross-tier domain
     lod.ts              # pickLod() + selectActive() + streamWanted() + cullForView() + quickselect cap
@@ -213,7 +214,8 @@ src/
     scales.ts           # zoom-continuous column height + earth constants
     colorRamp.ts        # Inferno ramp; the colour floor above the basemap ceiling; legend CSS stops; relative luminance
     basemap.ts          # basemap state machine (relief / night / flat), layer plan, outline fade, texture choice, the luminance bound
-    globeBitmapMesh.ts  # 1° lng/lat mesh for the relief and night-lights BitmapLayers
+    globeBitmapMesh.ts  # 1° lng/lat mesh for the relief, its detail cells and the night-lights BitmapLayers
+    reliefDetail.ts     # which relief detail cells a view draws / fetches / evicts (pure; zoom, device, failure)
     format.ts           # population / lat-lng formatting
   store/useGlobeStore   # Zustand: manifest, data, viewState, canvas size, hover, autoRotate, status
 ```
@@ -398,7 +400,39 @@ src/
     → `requestIdleCallback` → the store's `painted` event, `lib/basemap.ts`). A relief failure is
     a `console.warn` and leaves the flat basemap — nothing the user asked for is missing; the
     next switch back from night lights retries it.
-  - Not checked here: how a ~10 km/px texture reads magnified at r8 zoom on a real GPU.
+  - **A detail level at city zoom** (owner 2026-12-03: at z ≥ 7 the 4096 px relief was a blocky
+    blur over Cairo). Measured before choosing: the globe texture is ~9.8 km a texel, ~32 screen
+    px at zoom 8. One 8192×4096 image would halve that for 128 MB decoded (170 MB mipmapped on
+    the GPU, and over MAX_TEXTURE_SIZE on 4096-limit devices); 16384×8192 is 512 MB. So **per-view
+    cells**: 10° × 10°, 512 px (~2.2 km a texel, ~7 px at zoom 8, 1 MB decoded each), encoded by
+    `encode_relief.py --detail` from the zoom-6 Terrain Tiles (GMTED2010 + ETOPO1 only — every
+    one of the 2,560 tiles' `x-amz-meta-x-imagery-sources` names nothing else, so the credit is
+    unchanged; hashes in `relief_tiles_z6.sha256`, the 161 MB of tiles not committed) with the
+    same recipe and the same `--check` bounds, plus seams between cells and a georeference
+    against the globe texture. Only the 370 cells holding land between 60° S and 80° N are
+    written (`public/basemap/relief-detail/`, ~13.1 MB, ≤ 75 kB each, listed in its
+    `index.json`); the open sea, Antarctica and the Arctic keep the globe texture, and so does
+    most of Greenland: ETOPO1 is the *bed* model, and where a zoom-6 tile is ETOPO1-only over the
+    ice sheet it holds bedrock near or below sea level, so the cell drew the ice cap as sea. A cell
+    whose land / sea on 1° blocks contradicts the globe texture's, or whose 1° block tone sits
+    more than 12 levels off it, is not written (7 cells, all Greenland). Measured on the 370
+    against the globe texture: cell mean tone |offset| p95 0.92, max 3.60 levels; worst 1° block
+    max 9.9 (the Karakoram — sharper relief shades darker); mean step where a cell meets the globe
+    texture p95 1.26, max 2.69 levels — `--check` bounds them at 5, 12 and 3.
+    `lib/reliefDetail.ts` decides, `data/useReliefDetail.ts` does: nothing below zoom 6.5, off
+    the relief (so never before the overview has painted and the relief is held), or on a device
+    whose MAX_TEXTURE_SIZE is under 512; else the index once, then the cells the view shows
+    (nearest first, ≤ 12), each a plain whole GET. Held cells are drawn from zoom 5.5 (no pop at
+    6.5 on a zoom-out), at most 12 are held (13 for one arrival on a canvas showing ≥ 12 cells: the least recently wanted out of
+    view evicted first, then in view but outside the nearest 12 — never one of those);
+    a cell's layer leaves the stack (and deck frees its GPU texture) when it leaves the view. A
+    failed cell or index is a `console.warn`, the globe relief stays there, and it is not asked
+    again this session. Each cell is a `GlobeBitmapLayer` over its bounds on the same 1° grid —
+    its vertices are the globe mesh's to the bit, so drawn after it, it wins the `less-equal`
+    depth test with no z-fighting and no offset. Proof: `reliefDetail.test.ts`,
+    `globeBitmapMesh.test.ts`, `encode_relief.py --check`, `basemap_qa.mjs --only detail,detailfail`.
+  - Not checked here: how the detail cells (~2.2 km a texel) read at r8 zoom on a real GPU, and
+    the cost of their uploads (1 MB each) during a pan.
 - **Night-lights basemap** (decided 2026-11-23; `Controls` toggle, key `N`, off by default — it
   replaces the relief while on — not in the share URL). NASA Black Marble (GIBS layer `VIIRS_Black_Marble`, the 2016 VIIRS composite,
   public domain, credited in the footer while on screen), encoded by

@@ -10,11 +10,12 @@ import { basemapPlan, landLineOpacity, shownBasemap } from '../lib/basemap'
 import { densityDomainMax } from '../lib/density'
 import { MATTE_MATERIAL } from '../lib/lighting'
 import { cullForView, cullKeyFor, selectActive } from '../lib/lod'
+import { cellBounds, detailToDraw } from '../lib/reliefDetail'
 import type { TileCoverage } from '../lib/lod'
 import { EARTH_RADIUS_M, maxColumnHeightM } from '../lib/scales'
 import { tileSetCovers } from '../lib/tiles'
 import { useGlobeStore } from '../store/useGlobeStore'
-import { buildNightLayer, buildReliefLayer } from './nightLayer'
+import { buildNightLayer, buildReliefDetailLayer, buildReliefLayer } from './nightLayer'
 import { buildPopulationLayer } from './populationLayer'
 
 const OCEAN: Color = [8, 18, 33]
@@ -52,6 +53,14 @@ export function useGlobeLayers(): Layer[] {
   const bitmapImage = plan.bitmap ? (images[plan.bitmap] ?? null) : null
   const bitmapKind = plan.bitmap
   const { sphere: showSphere, landFill } = plan
+  // The relief's detail cells in view, drawn over it (`lib/reliefDetail.ts`); keyed so a camera
+  // move that keeps the same cells does not rebuild them.
+  const detailImages = useGlobeStore((s) => s.reliefDetail)
+  const detailKey = bitmapKind === 'relief' && bitmapImage ? detailToDraw(viewState, canvas, shown, detailImages).join(',') : ''
+  const detailLayers = useMemo(
+    () => (detailKey ? detailKey.split(',').map((k) => buildReliefDetailLayer(k, detailImages.get(k)!, cellBounds(k))) : []),
+    [detailKey, detailImages],
+  )
   // The outline fades out over the relief between zoom 6 and 7; quantised so a zoom drag does
   // not rebuild the layer stack on every frame.
   const lineOpacity = plan.landLine ? Math.round(landLineOpacity(shown, viewState.zoom) * 20) / 20 : 0
@@ -99,6 +108,8 @@ export function useGlobeLayers(): Layer[] {
         visible: showSphere,
       }),
       ...(bitmapImage ? [bitmapKind === 'night' ? buildNightLayer(bitmapImage) : buildReliefLayer(bitmapImage)] : []),
+      // After the globe relief, on the same vertices: each cell replaces it exactly over its bounds.
+      ...detailLayers,
       new GeoJsonLayer({
         id: 'earth-land',
         data: LAND_URL,
@@ -126,5 +137,5 @@ export function useGlobeLayers(): Layer[] {
       )
     }
     return layers
-  }, [drawData, cull, styleKey, isDragging, domainMax, elevationScale, setHover, showSphere, landFill, lineOpacity, bitmapImage, bitmapKind])
+  }, [drawData, cull, styleKey, isDragging, domainMax, elevationScale, setHover, showSphere, landFill, lineOpacity, bitmapImage, bitmapKind, detailLayers])
 }

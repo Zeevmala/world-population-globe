@@ -43,26 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Sharper relief at city zoom: owner 2026-12-03, group "Globe realism". At z ≥ 7 the
-      4096 px relief is magnified until Cairo at z8 is a blocky blur with no Nile valley.
-      Read `knowledge/` notes on the basemap first. Add a higher-resolution relief level
-      produced by `scripts/texture/encode_relief.py` (same source, same hillshade recipe,
-      `--check` max luminance 0.050 unchanged — the colour floor derives from it), fetched
-      only when the view needs it (z ≥ ~6.5), after the overview has painted, never
-      blocking; a failed fetch keeps the current relief. Choose the form by measurement
-      and say why: one 8192 px (or 16384) image vs. a small tile pyramid fetched per view
-      — every committed file < 100 MB, total added bytes stated, a phone must not decode
-      a texture beyond its `MAX_TEXTURE_SIZE` (fall back to the current one). Also raise
-      relief contrast on flat land only if `--check` still holds.
-      Accept: (a) encoder `--check` green on every relief file; files are encoder output,
-      not hand-edited; (b) tests on the pure decision (which level for zoom / device
-      limit / failure); (c) headless: no hi-res request before the overview paints nor at
-      z < 6; exactly the expected requests at z 8; a blocked request leaves the 4096
-      relief and no console error; (d) `qa:basemap` georeference check passes on the new
-      level; (e) LOOK: Cairo z8, Kathmandu z8, Denver z8 before/after captures named in
-      the Done note; (f) delivery eval: first-paint bytes unchanged.
-      Gate: verify + qa:render.
-
 - [ ] Limb shading on the sphere: owner 2026-12-03, group "Globe realism". The globe is
       lit flat edge to edge, so it reads as a disc with a glow. Darken the basemap (not
       the columns' top colours — tops must still equal the legend, tick "matte lighting")
@@ -2258,3 +2238,49 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       submitted count (the fill past the canvas is vertex work only); all caps are timed
       at the 300 k zoom, not r8's entry zoom; a > 16 MB POST leaves the launcher waiting;
       `import('../bench/gpuBench')` has no `.catch`.
+
+- [x] Sharper relief at city zoom: owner 2026-12-03, group "Globe realism". At z ≥ 7 the
+      4096 px relief is magnified until Cairo at z8 is a blocky blur with no Nile valley.
+      Read `knowledge/` notes on the basemap first. Add a higher-resolution relief level
+      produced by `scripts/texture/encode_relief.py` (same source, same hillshade recipe,
+      `--check` max luminance 0.050 unchanged — the colour floor derives from it), fetched
+      only when the view needs it (z ≥ ~6.5), after the overview has painted, never
+      blocking; a failed fetch keeps the current relief. Choose the form by measurement
+      and say why: one 8192 px (or 16384) image vs. a small tile pyramid fetched per view
+      — every committed file < 100 MB, total added bytes stated, a phone must not decode
+      a texture beyond its `MAX_TEXTURE_SIZE` (fall back to the current one). Also raise
+      relief contrast on flat land only if `--check` still holds.
+      Accept: (a) encoder `--check` green on every relief file; files are encoder output,
+      not hand-edited; (b) tests on the pure decision (which level for zoom / device
+      limit / failure); (c) headless: no hi-res request before the overview paints nor at
+      z < 6; exactly the expected requests at z 8; a blocked request leaves the 4096
+      relief and no console error; (d) `qa:basemap` georeference check passes on the new
+      level; (e) LOOK: Cairo z8, Kathmandu z8, Denver z8 before/after captures named in
+      the Done note; (f) delivery eval: first-paint bytes unchanged.
+      Gate: verify + qa:render.
+      DONE 2026-12-04 (tick 33; gate green: verify 64 s + qa:render PASS; first checker FAIL →
+      one send-back → fresh checker PASS a–f). Form chosen: per-view detail cells, not a
+      larger image (8192×4096 is 2× sharper for 128 MB decoded; 16384×8192 is 512 MB). 370
+      land cells of 10°×10° at 512 px (~2.2 km a texel) from zoom-6 AWS Terrain Tiles
+      (GMTED2010 + ETOPO1, same credit), `public/basemap/relief-detail/` + `index.json`,
+      13.1 MB (largest cell 74.6 kB; + 199 kB `relief_tiles_z6.sha256`); max luminance
+      0.049957 over every pixel. Fetched only at zoom ≥ 6.5 once the relief is shown, drawn
+      from zoom 5.5 on the globe mesh's own vertices, ≤ 12 held; a failed cell or index
+      keeps the 4096 relief (console.warn, not re-asked). First paint: no texture bytes
+      added, JS +1.94 kB gzip. `relief-4096/2048.jpg` untouched.
+      The FAIL: zoom-6 tiles over the Greenland ice sheet are ETOPO1 *bedrock*, so `z > 0`
+      drew half the ice cap as sea and `--check` (self-consistent) missed it. Fix: 7 cells
+      whose land/sea or 1° block tone contradicts relief-4096 are not written (-70_70,
+      -60_70, -50_70, -40_70, -30_70, -50_60, -40_60); `check_detail` now holds every cell
+      to relief-4096 (class on 1° blocks, cell mean ≤ 5 levels, worst block ≤ 12, edge step
+      ≤ 3) — FAILs on the old 377 cells, passes on the 370; a full re-encode is
+      byte-identical (checker).
+      LOOK (owner): `{cairo,kathmandu,denver}-z8-{before,after}{,-basemap-only}.png` in the
+      session scratchpad `relief2/` — Cairo's Nile valley now reads; the gain is real but
+      soft (~7 screen px a texel at zoom 8; sharper needs zoom-7 = SRTM credit + 4× bytes).
+      Leftovers (checker minors): held cells can reach 13 for one arrival on a ≥ 2560 px
+      canvas (wording corrected after review, comment/doc only); an ice-margin remnant in
+      -60_60 (lon −51..−50, 66–70° N, up to 12.8 levels darker, inside the global spread);
+      a straight sharpness line where a listed cell meets an unlisted one (80° N, the
+      Greenland gap, open-sea meridians); `-180_30` listed with 0 land pixels (one wasted
+      25 kB fetch). Not verified: real GPU / phone; browser-decoded max of the cells.

@@ -92,6 +92,11 @@ interface GlobeStore {
   basemap: BasemapState
   /** The decoded textures, once loaded; kept so switching back costs no request. */
   basemapImages: Partial<Record<BasemapTextureKind, ImageBitmap>>
+  /**
+   * The relief's detail cells held, by key (`lib/reliefDetail.ts`; at most DETAIL_MAX_HELD,
+   * managed by `data/useReliefDetail.ts`). A new Map on every change.
+   */
+  reliefDetail: ReadonlyMap<string, ImageBitmap>
   /** The GPU benchmark's cells ({@link BenchCells}); always null outside `?bench=gpu`. */
   benchCells: BenchCells | null
 
@@ -119,6 +124,7 @@ interface GlobeStore {
   basemapPainted: () => void
   basemapLoaded: (texture: BasemapTextureKind, image: ImageBitmap) => void
   basemapFailed: (texture: BasemapTextureKind, message: string) => void
+  setReliefDetail: (held: ReadonlyMap<string, ImageBitmap>) => void
   setBenchCells: (cells: BenchCells | null) => void
 }
 
@@ -144,6 +150,7 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
   selectionCanvas: { width: window.innerWidth, height: window.innerHeight },
   basemap: INITIAL_BASEMAP,
   basemapImages: {},
+  reliefDetail: new Map(),
   benchCells: null,
 
   setManifest: (manifest) => set({ manifest }),
@@ -218,6 +225,7 @@ export const useGlobeStore = create<GlobeStore>((set, get) => ({
       const basemap = basemapReducer(s.basemap, { type: 'loaded', texture })
       return basemap === s.basemap ? s : { basemap, basemapImages: { ...s.basemapImages, [texture]: image } }
     }),
+  setReliefDetail: (reliefDetail) => set({ reliefDetail }),
   basemapFailed: (texture, message) =>
     set((s) => {
       const basemap = basemapReducer(s.basemap, { type: 'failed', texture, message })

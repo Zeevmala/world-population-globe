@@ -684,6 +684,27 @@ agent flagged the same thing it is listed once with all of them named.
 - [missing] `npm run x -- --flag` under PowerShell passes `--` only because npm ≥ ~9's
   `npm.ps1` re-parses the command line; checked by reading the shim, never run on Windows.
 
+### 2026-12-04 · tick 33 · sharper relief at city zoom
+
+- [missing] AWS Terrain Tiles do not carry one surface across zooms: over the Greenland ice
+  sheet zoom 6 is ETOPO1-only and ETOPO1 there is the *bed* model (bedrock), while zoom 4
+  carries GMTED's ice surface. Same credit, different ground. Never take land/sea or tone
+  from a finer zoom without holding it to the shipped `relief-4096.jpg`.
+  check: `encode_relief.py --check` (`check_detail`: class on 1° blocks, cell mean, worst
+  block, edge step); source per tile: the `x-amz-meta-x-imagery-sources` header.
+- [missing] A check that derives its expectation from the same mask as the output is
+  vacuous (the first `--check --detail-tiles` passed on sea-coloured ice). A new encoder
+  check must be shown to FAIL on a known-bad output before it counts.
+- [missing] Sharper relief shades mountains darker locally: per-cell mean offsets are small
+  (p95 0.92, max 3.60 levels) while 0.25° blocks reach −17 (Alps) and per-1° edge segments
+  12.55 — so never claim "no tone jump" from cell means.
+- [missing] `cellsInView` is tested against deck.gl's own `GlobeViewport.unproject` (8 views
+  incl. the antimeridian and a pole on screen) — the pattern for any new view-footprint logic.
+- [missing] The permission classifier refuses makers `npm run gate -- --skip-render`; a
+  maker runs eslint / vitest / tsc / vite build one by one and the orchestrator runs the gate.
+- [wrong] The maker's first report: "GMTED2010 + ETOPO1 only, same as zoom 4" — right about
+  the credit, wrong about the data.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,
