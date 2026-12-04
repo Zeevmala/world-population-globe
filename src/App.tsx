@@ -53,6 +53,8 @@ export default function App() {
   const [introOpen, setIntroOpen] = useState(introUnseen)
   const [shareState, setShareState] = useState<ShareState>('idle')
   const searchRef = useRef<HTMLInputElement>(null)
+  const searchButtonRef = useRef<HTMLButtonElement>(null)
+  const cueRef = useRef<HTMLDivElement>(null)
   const shareTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => () => window.clearTimeout(shareTimer.current), [])
@@ -67,6 +69,12 @@ export default function App() {
   const closeHelp = useCallback(() => setHelpOpen(false), [])
 
   const dismissIntro = useCallback(() => {
+    // Dismissed from inside the cue (its ✕, "Start exploring", Escape on one of them): the focused
+    // button goes with it and focus would fall to BODY. Hand it to the search button instead —
+    // the next thing a first-time visitor does, and a button, so it neither opens the suggestion
+    // list nor the on-screen keyboard as the field would. A dismissal by the first pick (hover /
+    // tap) leaves focus where it is.
+    if (cueRef.current?.contains(document.activeElement)) searchButtonRef.current?.focus()
     setIntroOpen(false)
     try {
       localStorage.setItem(INTRO_KEY, 'seen')
@@ -155,7 +163,7 @@ export default function App() {
           {/* `z-10`: on a phone the open result list runs the full width, and it must
               paint over the control rail rather than under it. */}
           <div className="pointer-events-auto relative z-10 sm:absolute sm:left-1/2 sm:top-0 sm:w-80 sm:-translate-x-1/2">
-            <Search inputRef={searchRef} />
+            <Search inputRef={searchRef} buttonRef={searchButtonRef} />
             <DataStatus />
           </div>
           {/* The readout on a phone: under the search, left-aligned — in the sky above the hero
@@ -169,38 +177,51 @@ export default function App() {
           </div>
         </div>
 
-        {/* Control rail: right edge, vertically centred on phones (thumb reach), tucked
-            into the top-right corner on desktop. */}
-        <div className="pointer-events-auto absolute right-3 top-1/2 -translate-y-1/2 sm:right-4 sm:top-4 sm:translate-y-0">
+        {/* Control rail: the right edge's column. On a phone it is centred (thumb reach) between
+            the search field and the credits' closed row, so neither full-width box runs over it; on a short
+            `sm` canvas (a landscape phone) it is centred in the whole height, with its zoom ladder
+            hidden (`Controls`); with room (`roomy`) it is tucked into the top-right corner. The
+            column itself lets drags through; the rail takes them. */}
+        <div className="absolute bottom-[4.125rem] right-3 top-[7.75rem] flex items-center sm:bottom-2 sm:right-4 sm:top-2 roomy:items-start roomy:pt-2">
           <Controls onShowHelp={openHelp} onShare={share} shareState={shareState} />
         </div>
 
-        {/* Read-out zone. One grid: phones stack (first-run cue → legend → credit; the readout
-            sits up top, as on any canvas short of `roomy`), desktop places the cue above the
-            legend bottom-left and the readout + credit bottom-right. Rows are explicit, so the
-            cue keeps its place last in the DOM (and in the tab order) while it docks above the
-            legend. */}
-        <div className="absolute inset-x-3 bottom-3 grid gap-2 sm:inset-x-4 sm:bottom-4 sm:grid-cols-2 sm:items-end">
-          <div className="pointer-events-auto hidden justify-self-end sm:col-start-2 sm:row-start-1 roomy:block">
-            <InfoPanel />
-          </div>
-          <div className="pointer-events-auto row-start-2 justify-self-start sm:col-start-1 sm:row-start-2">
-            <Legend />
-          </div>
-          <div className="pointer-events-auto row-start-3 justify-self-end sm:col-start-2 sm:row-start-2">
-            <Attribution />
-          </div>
-
-          {/* First-run cue, docked above the legend: covering neither the legend nor more than a
-              sliver of the hero disc. On phones it stops 68 px short of the right edge, clear of
-              the rail's 44 px buttons and gutters; with room it is the full card (`FirstRunCue`). */}
-          {introOpen && status === 'ready' ? (
-            <div className="pointer-events-auto row-start-1 w-[calc(100%-3.5rem)] justify-self-start sm:col-start-1 sm:row-start-1 sm:w-80 sm:max-w-full">
-              <Suspense fallback={null}>
-                <FirstRunCue onDismiss={dismissIntro} onShowHelp={openHelp} />
-              </Suspense>
+        {/* Read-out zone: two independent stacks, so one growing ("About the data" opening) never
+            moves the other. Phones put them one above the other in the column left of the rail
+            (`hudLayout.ts`: cue and legend end by W − 12 − 56) — first-run cue → legend → credits;
+            the readout sits up top, as on any canvas short of `roomy`. From `sm` the cue + legend
+            stack bottom-left and the readout + credits bottom-right — left of the rail's column
+            on a canvas too short for them to sit under it (`cramped`). The credits stack comes
+            first in the DOM and the cue last (and last in the tab order); `-reverse` draws them
+            bottom-up. */}
+        <div className="absolute inset-x-3 bottom-3 flex flex-col-reverse gap-2 sm:inset-x-4 sm:bottom-4 sm:flex-row-reverse sm:items-end sm:justify-between cramped:mr-[4.5rem]">
+          <div className="flex flex-col items-end gap-2">
+            <div className="pointer-events-auto hidden roomy:block">
+              <InfoPanel />
             </div>
-          ) : null}
+            {/* On a phone the closed credits are one 44 px row along the bottom, under the rail's
+                column (the rail is centred above it); opened, they move into the left column
+                (W − 80 wide), since "About the data" grows them up beside the rail. */}
+            <div className="pointer-events-auto max-sm:has-[[aria-expanded=true]]:w-[calc(100%-3.5rem)] max-sm:has-[[aria-expanded=true]]:self-start">
+              <Attribution />
+            </div>
+          </div>
+          <div className="flex flex-col-reverse items-start gap-2">
+            <div className="pointer-events-auto">
+              <Legend />
+            </div>
+
+            {/* First-run cue, docked above the legend: covering neither the legend nor more than
+                a sliver of the hero disc. On phones it keeps to the rail's left (W − 80 wide);
+                with room it is the full card (`FirstRunCue`). */}
+            {introOpen && status === 'ready' ? (
+              <div ref={cueRef} className="pointer-events-auto w-[calc(100%-3.5rem)] sm:w-80 sm:max-w-full">
+                <Suspense fallback={null}>
+                  <FirstRunCue onDismiss={dismissIntro} onShowHelp={openHelp} />
+                </Suspense>
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 

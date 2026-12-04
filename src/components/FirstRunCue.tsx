@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { cellWidthLabel } from '../lib/cellSize'
+import { gestureHint } from '../lib/touchLayout'
+import { useCoarsePointer } from '../lib/useCoarsePointer'
 import { useGlobeStore } from '../store/useGlobeStore'
 import { HudButton } from './HudButton'
 import { IconClose, IconDrag, IconSearch, IconZoomIn } from './icons'
@@ -33,6 +35,7 @@ export function FirstRunCue({ onDismiss, onShowHelp }: FirstRunCueProps) {
 
   const [expanded, setExpanded] = useState(false)
   const bodyId = useId()
+  const touch = useCoarsePointer()
 
   return (
     <section aria-label="How to read this globe" className="hud-panel hud-rise w-full p-1 roomy:p-3">
@@ -68,7 +71,7 @@ export function FirstRunCue({ onDismiss, onShowHelp }: FirstRunCueProps) {
         <ul className="mt-3 grid gap-2">
           <li className="flex items-center gap-2 text-[11px] text-white/70">
             <IconDrag className="h-4 w-4 shrink-0 text-white/60" />
-            Drag to spin, scroll to zoom
+            {gestureHint(touch)}
           </li>
           <li className="flex items-center gap-2 text-[11px] text-white/70">
             <IconSearch className="h-4 w-4 shrink-0 text-white/60" />
@@ -84,14 +87,14 @@ export function FirstRunCue({ onDismiss, onShowHelp }: FirstRunCueProps) {
           <button
             type="button"
             onClick={onDismiss}
-            className="min-h-11 rounded-lg border border-white/20 bg-white/12 px-3 text-[13px] font-medium text-white transition hover:bg-white/20 sm:min-h-0 sm:py-2"
+            className="min-h-11 rounded-lg border border-white/20 bg-white/12 px-3 text-[13px] font-medium text-white transition hover:bg-white/20 desk:min-h-0 desk:py-2"
           >
             Start exploring
           </button>
           <button
             type="button"
             onClick={onShowHelp}
-            className="hidden min-h-11 rounded-lg px-3 text-[13px] text-white/70 transition hover:bg-white/10 hover:text-white sm:inline-flex sm:min-h-0 sm:items-center sm:py-2"
+            className="hidden min-h-11 rounded-lg px-3 text-[13px] text-white/70 transition hover:bg-white/10 hover:text-white desk:inline-flex desk:min-h-0 desk:items-center desk:py-2"
           >
             Keyboard shortcuts
           </button>

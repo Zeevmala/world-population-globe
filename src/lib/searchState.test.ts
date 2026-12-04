@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   SEARCH_ERROR,
   SEARCH_HINT,
+  SEARCH_HINT_TOUCH,
   enterAction,
+  enterHint,
+  escapeAction,
   initialSearchState,
   searchListKind,
   searchListMessage,
@@ -109,5 +112,68 @@ describe('search on Enter only (searchState)', () => {
     expect(enterAction('suggestions', 0, 6)).toBe('choose')
     expect(enterAction('searching', -1, 0)).toBe('none')
     expect(enterAction('empty', -1, 0)).toBe('none')
+  })
+})
+
+describe('Escape in the field (owner 2026-12-03: "Clear the field")', () => {
+  const submitted = run([...typing('cairo'), { type: 'submit' }]).s
+
+  it('after a submitted search, one Escape clears — pending, answered, failed or empty, list open or closed', () => {
+    const answered = run([{ type: 'done', term: 'cairo', results: ['Cairo, Egypt'] }], submitted).s
+    const failed = run([{ type: 'fail', term: 'cairo' }], submitted).s
+    const empty = run([{ type: 'done', term: 'cairo', results: [] }], submitted).s
+    for (const [name, s] of [['pending', submitted], ['answered', answered], ['failed', failed], ['empty', empty]] as const) {
+      expect(escapeAction(s, true), name).toBe('clear')
+      expect(escapeAction(s, false), name).toBe('clear')
+    }
+  })
+
+  it('clearing forgets the term: the field is empty, the list shows the suggestions, a late answer is ignored', () => {
+    const cleared = run([{ type: 'clear' }], submitted).s
+    expect(cleared).toEqual(initialSearchState<string>())
+    expect(searchListKind(cleared)).toBe('suggestions')
+    const late = run([{ type: 'done', term: 'cairo', results: ['Cairo, Egypt'] }, { type: 'fail', term: 'cairo' }, { type: 'abort', term: 'cairo' }], cleared)
+    expect(late.s).toEqual(initialSearchState<string>())
+    // …and the same term typed again is a new search, not an answer already held.
+    expect(run([...typing('cairo'), { type: 'submit' }], cleared).requests).toEqual(['cairo'])
+  })
+
+  it('while typing (nothing submitted) Escape closes an open list first and keeps the text, then clears, then blurs', () => {
+    const typed = run(typing('cai')).s
+    expect(escapeAction(typed, true)).toBe('close')
+    expect(escapeAction(typed, false)).toBe('clear')
+    const suggestions = run([{ type: 'input', query: 'c' }]).s
+    expect(escapeAction(suggestions, true)).toBe('close')
+    expect(escapeAction(initialSearchState<string>(), true)).toBe('close')
+    expect(escapeAction(initialSearchState<string>(), false)).toBe('blur')
+  })
+
+  it('an edited term after an answer is unsearched again: Escape closes its list first', () => {
+    const answered = run([{ type: 'done', term: 'cairo', results: ['Cairo, Egypt'] }], submitted).s
+    const edited = run([{ type: 'input', query: 'cairns' }], answered).s
+    expect(escapeAction(edited, true)).toBe('close')
+  })
+})
+
+describe('the keyboard footer and the touch hint', () => {
+  it('names Enter only for what Enter does: nothing while a search is pending or came back empty', () => {
+    expect(enterHint('searching', 0, 0)).toBeNull()
+    expect(enterHint('searching', -1, 0)).toBeNull()
+    expect(enterHint('empty', 0, 0)).toBeNull()
+    expect(enterHint('idle', -1, 2)).toBe('to search')
+    expect(enterHint('error', 0, 0)).toBe('to search')
+    expect(enterHint('idle', 0, 2)).toBe('to fly')
+    expect(enterHint('results', 0, 3)).toBe('to fly')
+    expect(enterHint('suggestions', 0, 6)).toBe('to fly')
+  })
+
+  it('a touch layout\'s hint names no key; a keyboard layout\'s says Enter', () => {
+    expect(searchListMessage('idle', 'cairo', true)).toBe(SEARCH_HINT_TOUCH)
+    expect(SEARCH_HINT_TOUCH).toBe('Tap search')
+    expect(SEARCH_HINT_TOUCH).not.toMatch(/enter|press|↵/i)
+    expect(searchListMessage('idle', 'cairo', false)).toBe(SEARCH_HINT)
+    expect(searchListMessage('idle', 'cairo')).toBe(SEARCH_HINT)
+    // Only the hint changes with the layout.
+    for (const k of ['searching', 'error', 'empty'] as const) expect(searchListMessage(k, 'cairo', true)).toBe(searchListMessage(k, 'cairo', false))
   })
 })

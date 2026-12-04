@@ -29,7 +29,9 @@ export type ShareState = 'idle' | 'copied' | 'failed'
  * 1.4 zoom levels apart need ~14.5 px per zoom level to keep their labels two label-heights
  * apart over the −1 … 10 range (`zoomLadder.test.ts`). The painted ladder is `aria-hidden`;
  * a transparent native range input on top carries the label, value, drag and arrow-key
- * semantics, so the control is a real slider for keyboard and screen-reader users.
+ * semantics, so the control is a real slider for keyboard and screen-reader users. Shown only
+ * with room (`roomy`, ≥ 640 × 576 px): on a phone, or a landscape phone 390 px tall, the rail
+ * without it is what fits on screen with 44 px targets (+ / − still step the zoom).
  */
 function ZoomLadder({
   zoom,
@@ -50,7 +52,7 @@ function ZoomLadder({
   const active = bands.find((b) => b.lod === activeLod)
 
   return (
-    <div className="relative hidden h-40 w-full items-stretch gap-1.5 rounded px-0.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-white/70 sm:flex">
+    <div className="relative hidden h-40 w-full items-stretch gap-1.5 rounded px-0.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-white/70 roomy:flex">
       {/* Scale labels, one per tier, parked at each band's midpoint. */}
       <div className="relative w-9 shrink-0" aria-hidden="true">
         {bands.map((b) => (
@@ -143,7 +145,8 @@ export function Controls({ onShowHelp, onShare, shareState }: ControlsProps) {
   const home = () => flyTo(HERO_CENTER.longitude, HERO_CENTER.latitude, heroZoom(useGlobeStore.getState().canvas))
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    // The rail takes pointer events; the column `App` centres it in does not.
+    <div className="pointer-events-auto flex flex-col items-end gap-2">
       <div className="hud-panel flex flex-col items-center gap-1 p-1">
         <HudButton
           label={autoRotate ? 'Pause rotation' : 'Auto-rotate'}

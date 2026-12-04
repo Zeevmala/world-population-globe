@@ -43,26 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Phone and search leftovers: owner 2026-12-03, group "Phone and keyboard fixes", plus
-      the ruling "Clear the field" for Escape. (1) Escape after a submitted search clears
-      the field (`searchState.ts` — a pure transition, tested). (2) Phone search button
-      44×44. (3) The keyboard footer does not say "↵ to fly" while a search is pending.
-      (4) Touch layouts: the first-run cue says "pinch to zoom", and the search hint does
-      not name a key ("Tap search"). (5) Bound the phone legend's width by the rail
-      (W − 12 − 56) so at 360 px and 320 px it never overlaps Zoom in / out / Help, with
-      "About the data" open or closed; at 390×844 with About open the legend does not
-      cover the disc. (6) 844×390 landscape: a height-aware rail — every control on
-      screen, targets ≥ 44 px or the stated compact size, nothing overlapping.
-      (7) 1024×600: the hover readout clears the rail. (8) Focus returns to the search
-      field's button (or another stated, sensible control) after the first-run cue is
-      dismissed. (9) "About the data" region follows its button in the DOM. (10) Widen
-      `cellSize.test.ts`' scan to catch `{entry.approxKm} km cells` in JSX and bare
-      "9 km"-style literals.
-      Accept: (a) Node tests for 1, 3, 4's copy choice, 5's width rule, 10; (b) headless
-      layout assertions (bounding boxes, no intersections, target sizes) at 320×568,
-      360×740, 390×844, 844×390, 1024×600, with About open and closed; (c) LOOK at each.
-      Gate: verify + qa:render.
-
 - [ ] Keyboard route to a cell's value (WCAG 2.1.1): owner 2026-12-03, group "Phone and
       keyboard fixes". The first Tab stop is deck's unlabelled `div.deck-events-root` and
       a cell's value can be read only by pointer. Make the globe one labelled, focusable
@@ -2352,3 +2332,51 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       store listener (later listeners are notified twice); r5 now usually stays loaded
       after a first search (~7.9 MB columns + 4.7 MB unit vectors) — not in the docs;
       `flight_sim.mjs` and the eval's tiling measure do not model the extra request.
+
+- [x] Phone and search leftovers: owner 2026-12-03, group "Phone and keyboard fixes", plus
+      the ruling "Clear the field" for Escape. (1) Escape after a submitted search clears
+      the field (`searchState.ts` — a pure transition, tested). (2) Phone search button
+      44×44. (3) The keyboard footer does not say "↵ to fly" while a search is pending.
+      (4) Touch layouts: the first-run cue says "pinch to zoom", and the search hint does
+      not name a key ("Tap search"). (5) Bound the phone legend's width by the rail
+      (W − 12 − 56) so at 360 px and 320 px it never overlaps Zoom in / out / Help, with
+      "About the data" open or closed; at 390×844 with About open the legend does not
+      cover the disc. (6) 844×390 landscape: a height-aware rail — every control on
+      screen, targets ≥ 44 px or the stated compact size, nothing overlapping.
+      (7) 1024×600: the hover readout clears the rail. (8) Focus returns to the search
+      field's button (or another stated, sensible control) after the first-run cue is
+      dismissed. (9) "About the data" region follows its button in the DOM. (10) Widen
+      `cellSize.test.ts`' scan to catch `{entry.approxKm} km cells` in JSX and bare
+      "9 km"-style literals.
+      Accept: (a) Node tests for 1, 3, 4's copy choice, 5's width rule, 10; (b) headless
+      layout assertions (bounding boxes, no intersections, target sizes) at 320×568,
+      360×740, 390×844, 844×390, 1024×600, with About open and closed; (c) LOOK at each.
+      Gate: verify + qa:render.
+      DONE 2026-12-04 (tick 37; gate green: verify 73 s + qa:render PASS; checker PASS a–c,
+      all ten parts measured in a browser).
+      (1) `escapeAction` (`src/lib/searchState.ts`): a submitted search (pending, results,
+      none, error) clears on the first Escape and aborts a pending request; unsearched
+      typing with the list open closes the list first and keeps the text. (2) 44×44.
+      (3) `enterHint` — no "↵" while pending. (4) `src/lib/touchLayout.ts`: "pinch to
+      zoom", "Tap search", keyed on `(pointer: coarse)`; target sizes shrink only under the
+      new `desk` variant (≥ 40rem AND a fine pointer). (5) `legendPanelWidth` =
+      min(296, W − 80): 280 px at 360, 240 at 320; About scrolls instead of pushing the
+      legend over the disc (390×844: legend top 579 vs disc bottom 570). (6) 844×390: rail
+      centred, every target ≥ 44 px, ladder only on canvases ≥ 576 px tall. (7) new
+      `cramped` variant (≤ 56rem tall): the bottom-right zone stops at the rail's column.
+      (8) focus → the Search button. (9) region after its button in the DOM. (10) scan
+      widened, nothing newly caught. New `scripts/qa/hud_layout.mjs` (six viewports,
+      About open/closed, not in the gate): every viewport failed at HEAD, all pass now.
+      OWNER, LOOK (session scratchpad `rev37/shots/`): desktop changed — at ≤ 896 px tall
+      (1280×800, 1366×768) the credits/readout sit 72–88 px left of the edge, an empty
+      strip under the rail (`head-1280x800-nocue-closed.png` vs `new-…`); it cures a
+      readout/Help overlap HEAD had with About open + a readout. No zoom ladder under
+      576 px tall. On touch tablets the relief and OSM credits live inside "About the
+      data" only (Kontur's credit unchanged, visible everywhere).
+      Leftovers (checker minors): Enter on the focused Search button with an unfocused
+      empty field opens a list that Escape / a globe click do not close (pre-existing by
+      mouse, now one keypress away); touch canvases ≥ 640 wide and 897–1008 tall overlap
+      the rail with About open + a readout; 740×360 rail panels run 5 px off screen;
+      667×375 / 740×360 About panel rises under the search field; pending footer still
+      says "↑ ↓ to move". Not verified: real iOS / Android, iPadOS pointer type, Safari's
+      keyboard access to a scroll region with no focusable child.

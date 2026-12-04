@@ -5,6 +5,8 @@ import {
   MIN_QUERY,
   SEARCH_CREDIT,
   enterAction,
+  enterHint,
+  escapeAction,
   initialSearchState,
   searchListKind,
   searchListMessage,
@@ -13,6 +15,7 @@ import {
   type SearchEvent,
   type SearchState,
 } from '../lib/searchState'
+import { useCoarsePointer } from '../lib/useCoarsePointer'
 import { useGlobeStore } from '../store/useGlobeStore'
 import { IconClose, IconSearch } from './icons'
 
@@ -39,6 +42,8 @@ const SUGGESTIONS: Place[] = [
 interface SearchProps {
   /** Owned by `App` so the `/` shortcut can focus the field from anywhere. */
   inputRef?: RefObject<HTMLInputElement | null>
+  /** The search button — where `App` returns focus when the first-run cue is dismissed. */
+  buttonRef?: RefObject<HTMLButtonElement | null>
 }
 
 /**
@@ -48,7 +53,8 @@ interface SearchProps {
  * offers curated dense cities instead of a blank dropdown; a typed term lists the ones that
  * match and says how to search.
  */
-export function Search({ inputRef }: SearchProps) {
+export function Search({ inputRef, buttonRef }: SearchProps) {
+  const touch = useCoarsePointer()
   const flyTo = useGlobeStore((s) => s.flyTo)
   const [search, setSearch] = useState<SearchState<GeoResult>>(initialSearchState)
   const [open, setOpen] = useState(false)
@@ -65,7 +71,8 @@ export function Search({ inputRef }: SearchProps) {
   const suggestions = suggestionsFor(kind, term, SUGGESTIONS)
   const showSuggestions = suggestions.length > 0
   const options: Place[] = kind === 'results' ? search.results : suggestions
-  const message = searchListMessage(kind, term)
+  const message = searchListMessage(kind, term, touch)
+  const enterWord = enterHint(kind, active, options.length)
   // The geocoder's results (or its answer that there are none) can be on screen.
   const geocoderShown = kind !== 'suggestions' && kind !== 'idle'
 
@@ -110,18 +117,26 @@ export function Search({ inputRef }: SearchProps) {
     field.current?.blur()
   }
 
+  /** Empty the field and forget the term — a request still in flight for it is aborted. */
   const clear = () => {
-    setQuery('')
+    abortRef.current?.abort()
+    abortRef.current = null
+    setSearch((s) => searchStep(s, { type: 'clear' }).state)
+    setActive(0)
     field.current?.focus()
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
-      // Progressive dismissal: close the list, then clear the field, then release focus.
+      // `escapeAction` decides: a submitted search clears at once (list closed with it); an
+      // unsearched term closes its list first; then clear; then release focus.
       e.stopPropagation()
-      if (open) setOpen(false)
-      else if (query) clear()
-      else field.current?.blur()
+      const action = escapeAction(search, open)
+      if (action === 'close') setOpen(false)
+      else if (action === 'clear') {
+        clear()
+        setOpen(false)
+      } else field.current?.blur()
       return
     }
     if (e.key === 'Enter') {
@@ -169,33 +184,34 @@ export function Search({ inputRef }: SearchProps) {
           autoCorrect="off"
           spellCheck={false}
           enterKeyHint="search"
-          className="hud-panel h-11 w-full pl-10 pr-12 text-sm text-white/90 outline-none placeholder:text-white/60 focus:border-white/30 sm:h-10 sm:pl-9 sm:pr-10"
+          className="hud-panel h-11 w-full pl-11 pr-12 text-sm text-white/90 outline-none placeholder:text-white/60 focus:border-white/30 desk:h-10 desk:pl-9 desk:pr-10"
         />
         {/* After the input, so it paints above it: the input's backdrop blur makes it a
             stacking context, which covered an icon declared before it. The search button —
             Enter's twin for a pointer; out of the tab order, as Enter in the field is the
             keyboard's way (tabbing to it would close the list). */}
         <button
+          ref={buttonRef}
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={submit}
           aria-label="Search"
           tabIndex={-1}
-          className="hud-btn absolute left-0 top-1/2 h-11 w-10 -translate-y-1/2 text-white/70 sm:left-0.5 sm:h-8 sm:w-8"
+          className="hud-btn absolute left-0 top-1/2 h-11 w-11 -translate-y-1/2 text-white/70 desk:left-0.5 desk:h-8 desk:w-8"
         >
           <IconSearch className="h-4 w-4" />
         </button>
         {loading ? (
           <span
             aria-hidden="true"
-            className="absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-white/25 border-t-white/80 motion-safe:animate-spin sm:right-3"
+            className="absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-white/25 border-t-white/80 motion-safe:animate-spin desk:right-3"
           />
         ) : query ? (
           <button
             type="button"
             onClick={clear}
             aria-label="Clear search"
-            className="hud-btn absolute right-0 top-1/2 h-11 w-11 -translate-y-1/2 sm:h-8 sm:w-8 sm:right-1"
+            className="hud-btn absolute right-0 top-1/2 h-11 w-11 -translate-y-1/2 desk:right-1 desk:h-8 desk:w-8"
           >
             <IconClose className="h-4 w-4" />
           </button>
@@ -227,7 +243,7 @@ export function Search({ inputRef }: SearchProps) {
                   aria-selected={i === active}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => choose(o)}
-                  className={`flex min-h-[44px] w-full items-center px-3 py-2 text-left text-white/85 transition hover:bg-white/10 sm:min-h-0 ${
+                  className={`flex min-h-[44px] w-full items-center px-3 py-2 text-left text-white/85 transition hover:bg-white/10 desk:min-h-0 ${
                     i === active ? 'bg-white/10 text-white' : ''
                   }`}
                 >
@@ -238,7 +254,7 @@ export function Search({ inputRef }: SearchProps) {
           </ul>
           {/* Results come from OSM Nominatim (ODbL): credit it wherever they can appear. */}
           {geocoderShown ? (
-            <p className="border-t border-white/10 px-3 text-[11px] text-white/70 sm:py-1">
+            <p className="border-t border-white/10 px-3 text-[11px] text-white/70 desk:py-1">
               Search ©{' '}
               <a
                 href="https://www.openstreetmap.org/copyright"
@@ -248,15 +264,22 @@ export function Search({ inputRef }: SearchProps) {
                 // link would vanish under the focus. "About the data" carries it for keyboards.
                 tabIndex={-1}
                 onMouseDown={(e) => e.preventDefault()}
-                className="inline-flex min-h-11 items-center underline decoration-white/40 underline-offset-2 hover:text-white sm:min-h-0"
+                className="inline-flex min-h-11 items-center underline decoration-white/40 underline-offset-2 hover:text-white desk:min-h-0"
               >
                 {SEARCH_CREDIT}
               </a>
             </p>
           ) : null}
-          <p className="hidden border-t border-white/10 px-3 py-1.5 text-[11px] text-white/70 sm:block">
+          {/* The keyboard's footer: a mouse layout only (a touch layout names no key), and Enter
+              only for what it does now (`enterHint` — nothing while a search is in flight). */}
+          <p className="hidden border-t border-white/10 px-3 py-1.5 text-[11px] text-white/70 desk:block">
             <kbd className="hud-kbd">↑</kbd> <kbd className="hud-kbd">↓</kbd> to move ·{' '}
-            <kbd className="hud-kbd">↵</kbd> {enterAction(kind, active, options.length) === 'search' ? 'to search' : 'to fly'} · <kbd className="hud-kbd">Esc</kbd> to close
+            {enterWord ? (
+              <>
+                <kbd className="hud-kbd">↵</kbd> {enterWord} ·{' '}
+              </>
+            ) : null}
+            <kbd className="hud-kbd">Esc</kbd> {escapeAction(search, true) === 'clear' ? 'to clear' : 'to close'}
           </p>
         </div>
       ) : null}

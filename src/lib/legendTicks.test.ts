@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { densityDomainMax } from './density'
-import { LEGEND_PANEL_PX, LEGEND_RAMP_PX, formatLegendMax, formatTick, legendTicks } from './legendTicks'
+import { legendPanelWidth } from './hudLayout'
+import { LEGEND_PANEL_INSET_PX, LEGEND_PANEL_PX, LEGEND_RAMP_PX, formatLegendMax, formatTick, legendTicks } from './legendTicks'
 import type { Manifest } from '../types'
 
 const manifest = JSON.parse(
@@ -72,6 +73,15 @@ describe('legend ticks', () => {
       const b = boxes(max, LEGEND_RAMP_PX)
       for (let i = 1; i < b.length; i++) expect(b[i].left - b[i - 1].right, `${b[i].label} at max ${max}`).toBeGreaterThanOrEqual(MIN_GAP_PX)
       expect(b[b.length - 1].right).toBeLessThanOrEqual(LEGEND_RAMP_PX)
+    }
+  })
+
+  it('stays clear on the narrower phone ramps the rail bounds the panel to (320 and 360 px)', () => {
+    for (const viewport of [320, 360]) {
+      const ramp = legendPanelWidth(viewport) - 2 * LEGEND_PANEL_INSET_PX
+      const b = boxes(DOMAIN, ramp)
+      for (let i = 1; i < b.length; i++) expect(b[i].left - b[i - 1].right, `${b[i].label} at ${viewport} px`).toBeGreaterThanOrEqual(MIN_GAP_PX)
+      expect(b[b.length - 1].right).toBeLessThanOrEqual(ramp)
     }
   })
 

@@ -9,7 +9,8 @@
  * Steps, on one page: type a term key by key → after a wait longer than the old 350 ms
  * debounce, ZERO requests and the hint, never "No places match"; Enter → exactly ONE request,
  * and (blocked) the error copy; a new term → still one; Enter → two in all (stubbed) and the
- * canned result listed. It also measures the legend's title row with each tier's cell-size
+ * canned result listed; Escape → the field cleared and the list closed in one press; a search held
+ * in flight → the keyboard footer offers no Enter, and Escape clears it too. It also measures the legend's title row with each tier's cell-size
  * label and the zoom ladder's labels (overflow, wrapping), and writes a screenshot per step to
  * `--out` (default `scripts/qa/out/search_enter/`).
  *
@@ -64,6 +65,8 @@ async function main() {
   page.setDefaultTimeout(120_000)
   const checks = {}
   const requests = []
+  /** Requests left unanswered (`held`): a search in flight for as long as the step needs it. */
+  const held = []
   let mode = 'blocked'
   try {
     await context.route(
@@ -72,6 +75,10 @@ async function main() {
         requests.push(route.request().url())
         log(`geocoder request #${requests.length} (${mode}): ${route.request().url()}`)
         if (mode === 'blocked') return route.abort('failed')
+        if (mode === 'held') {
+          held.push(route)
+          return undefined
+        }
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -168,7 +175,38 @@ async function main() {
     checks.secondEnterSendsOne = requests.length === 2
     checks.resultListed = answered.includes('Lagos, Lagos State, Nigeria')
     await page.screenshot({ path: join(OUT, `${TAG}-3-results.png`) })
+
+    // Escape after a submitted search clears the field in one press, and closes the list (owner
+    // 2026-12-03, "Clear the field"; `searchState.ts` `escapeAction`).
+    const fieldState = () =>
+      page.evaluate(() => {
+        const f = document.querySelector('input[role="combobox"]')
+        return { value: f?.value, expanded: f?.getAttribute('aria-expanded'), focused: document.activeElement === f }
+      })
+    await field.press('Escape')
+    await sleep(500)
+    const afterEsc = await fieldState()
+    log(`Escape after results: ${JSON.stringify(afterEsc)}`)
+    checks.escapeClearsSubmitted = afterEsc.value === '' && afterEsc.expanded === 'false' && afterEsc.focused
+
+    // While a search is in flight the keyboard footer does not offer Enter ("↵ to fly" was shown);
+    // Escape clears the field then too.
+    mode = 'held'
+    await field.fill('Accra')
+    await field.press('Enter')
+    await waitFor(page, () => document.body.innerText.includes('Searching…'), null, 60_000, 'the pending search')
+    await sleep(500)
+    const pending = await listText(page)
+    log(`pending search: ${requests.length} geocoder requests; list: ${JSON.stringify(pending)}`)
+    checks.pendingFooterOffersNoEnter = pending.includes('Searching…') && !pending.includes('to fly') && !pending.includes('↵') && pending.includes('Esc')
+    await page.screenshot({ path: join(OUT, `${TAG}-4-pending.png`) })
+    await field.press('Escape')
+    await sleep(500)
+    const afterPendingEsc = await fieldState()
+    log(`Escape while pending: ${JSON.stringify(afterPendingEsc)}`)
+    checks.escapeClearsPending = afterPendingEsc.value === '' && afterPendingEsc.expanded === 'false'
   } finally {
+    for (const r of held) await r.abort('failed').catch(() => {})
     await browser.close().catch(() => {})
     await server.stop()
   }

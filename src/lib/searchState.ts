@@ -14,8 +14,14 @@
 /** Shown when the geocoder request fails (offline, blocked, HTTP error) — not "No places match". */
 export const SEARCH_ERROR = 'Search is unavailable right now — check your connection.'
 
-/** Shown under a typed term that has not been searched yet. */
+/** Shown under a typed term that has not been searched yet (a keyboard layout). */
 export const SEARCH_HINT = 'Press Enter to search'
+
+/**
+ * The same hint on a touch layout (`(pointer: coarse)`): it names no key — the on-screen
+ * keyboard's key is labelled "search" (`enterKeyHint`), and so is the field's own button.
+ */
+export const SEARCH_HINT_TOUCH = 'Tap search'
 
 /** The geocoder's credit (OSM Nominatim — ODbL), shown wherever its results can appear. */
 export const SEARCH_CREDIT = 'OpenStreetMap contributors'
@@ -49,6 +55,8 @@ export type SearchEvent<R> =
   | { type: 'fail'; term: string }
   /** The request for `term` was aborted (superseded or cleared). */
   | { type: 'abort'; term: string }
+  /** The field was cleared (the ✕ button, or Escape): forget the term and anything sent for it. */
+  | { type: 'clear' }
 
 export function initialSearchState<R>(): SearchState<R> {
   return { query: '', submitted: '', loading: false, results: [], failed: false }
@@ -79,7 +87,33 @@ export function searchStep<R>(s: SearchState<R>, e: SearchEvent<R>): { state: Se
       if (e.term !== s.submitted || !s.loading) return { state: s, request: null }
       // Nothing answered this term: forget it, so the next Enter sends it again.
       return { state: { ...s, submitted: '', loading: false }, request: null }
+    case 'clear':
+      // An answer still in flight is for a term that is gone: `submitted` no longer names it,
+      // so `done` / `fail` / `abort` for it are ignored (the caller aborts the request too).
+      return { state: initialSearchState<R>(), request: null }
   }
+}
+
+/** The state shows a term that was sent to the geocoder — pending, answered or failed. */
+export function isSubmitted<R>(s: SearchState<R>): boolean {
+  const kind = searchListKind(s)
+  return kind === 'searching' || kind === 'error' || kind === 'empty' || kind === 'results'
+}
+
+/**
+ * What Escape in the field does (owner's ruling 2026-12-03, "Clear the field"):
+ *   - a submitted search — pending, answered, failed or empty, list open or not → `clear`: the
+ *     field empties, the list closes and a pending request is aborted, in ONE press;
+ *   - an unsearched term, or the suggestions, with the list open → `close` the list (the text
+ *     stays — Escape while typing must not throw away what was typed);
+ *   - list closed, text in the field → `clear`;
+ *   - list closed, field empty → `blur` (hand the keyboard back to the globe).
+ * So a picked place ("Cairo", list closed) clears on the first press, as before.
+ */
+export function escapeAction<R>(s: SearchState<R>, listOpen: boolean): 'clear' | 'close' | 'blur' {
+  if (isSubmitted(s)) return 'clear'
+  if (listOpen) return 'close'
+  return s.query ? 'clear' : 'blur'
 }
 
 /** What the list shows for a state. */
@@ -92,11 +126,14 @@ export function searchListKind<R>(s: SearchState<R>): SearchListKind {
   return s.results.length === 0 ? 'empty' : 'results'
 }
 
-/** The one-line status the list prints for a kind, or null when it lists options instead. */
-export function searchListMessage(kind: SearchListKind, term: string): string | null {
+/**
+ * The one-line status the list prints for a kind, or null when it lists options instead. `touch`:
+ * a touch layout (`(pointer: coarse)`), whose hint names no key.
+ */
+export function searchListMessage(kind: SearchListKind, term: string, touch = false): string | null {
   switch (kind) {
     case 'idle':
-      return SEARCH_HINT
+      return touch ? SEARCH_HINT_TOUCH : SEARCH_HINT
     case 'searching':
       return 'Searching…'
     case 'error':
@@ -135,5 +172,21 @@ export function enterAction(kind: SearchListKind, active: number, optionCount: n
       return 'search'
     default:
       return 'none'
+  }
+}
+
+/**
+ * The keyboard footer's word for Enter: "to search", "to fly" (pick the highlighted place), or
+ * null when Enter does nothing — a search in flight, or an answer with no places — so the footer
+ * never promises a flight Enter will not make.
+ */
+export function enterHint(kind: SearchListKind, active: number, optionCount: number): 'to search' | 'to fly' | null {
+  switch (enterAction(kind, active, optionCount)) {
+    case 'search':
+      return 'to search'
+    case 'choose':
+      return 'to fly'
+    default:
+      return null
   }
 }

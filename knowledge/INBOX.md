@@ -765,6 +765,23 @@ agent flagged the same thing it is listed once with all of them named.
 - [missing] `cellSize.test.ts` rejects "≈ 17 km cells"-style text even in comments; write
   true widths with decimals.
 
+### 2026-12-04 · tick 37 · phone and search leftovers
+
+- [missing] The HUD's layout now depends on pointer type as well as width and height
+  (`desk` = ≥ 40rem and `(pointer: fine)`, `cramped` = sm and ≤ 56rem tall, `roomy` =
+  ≥ 640×576). Shapes that fall between the variants still fail: touch at 640×900 and
+  740×360. check: `node scripts/qa/hud_layout.mjs` — six canvases only, not in the gate.
+- [missing] Headless touch: a Playwright context with `hasTouch: true` makes Chromium match
+  `(pointer: coarse)`; `isMobile` is not needed; `launchBrowser` in `browser.mjs` cannot
+  pass it.
+- [missing] No script asserted HUD geometry before this tick: a 3 px readout/Help overlap
+  at 1280×800 (About open + readout) sat unseen at HEAD. A layout script written by the
+  maker asserts what it built — the checker's own sweep (26 viewports) found the gaps.
+- [missing] The Search button is a focus target but handles no Escape, and `submit()`
+  opens the list whether or not the field has focus (stuck list). Backlog.
+- [stale] `legendTicks.ts` `LEGEND_PANEL_PX` comment: the panel is no longer fixed "at
+  every viewport" (narrower under 376 px — `hudLayout.ts`).
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,
