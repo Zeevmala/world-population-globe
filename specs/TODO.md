@@ -55,10 +55,17 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       NOT run here (no `spatial` extension) — say so in the Done note; `public/data/**`
       untouched. (6) `verify_live.mjs` fetches the relief and the Black Marble file.
       (7) `docs/architecture.md`: the JPEG sentence. (8) Trim the unit suite as tick 13's
-      note says (target ≤ 15 s; print before/after).
+      note says (target ≤ 15 s; print before/after). (9) Leftovers the checkers of ticks
+      36–38 found (added 2026-12-04): an empty keyboard settle pick clears the readout
+      panel (`Globe.tsx`: live region and panel never disagree); Enter / click on the
+      Search button with an unfocused empty field does not leave a list that Escape and
+      a globe click cannot close; the pending search footer does not offer "↑ ↓ to move";
+      a failed take-off r5 request logs a true message at `console.warn` (an optional
+      prefetch, never on the retry timer); `limbShadeExtension.ts` `toEye` does not add
+      `commonOrigin`.
       Accept: (a) entry + Globe first-paint gzip bytes lower than today, delivery eval
       does not regress, no flash of missing UI (headless: search and help work on first
-      use); (b) tests for 2 and 4; (c) `git diff --stat public/data` empty; (d) pipeline
+      use); (b) tests for 2, 4 and each part of 9 a pure function decides; (c) `git diff --stat public/data` empty; (d) pipeline
       scripts still vectorized SQL, no row loops; (e) `npm test` time printed.
       Gate: verify + qa:render.
 
