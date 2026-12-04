@@ -43,19 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] A coarse whole tier at take-off: owner 2026-12-03, group "Smoother tier changes". A
-      search flight requests only its destination's tiles (ruling 2026-12-02 stands:
-      keep the fast landing); when those are late the landing draws 45 km overview cells
-      at zoom 9. At take-off also request the coarsest whole tier that covers the
-      destination better than the overview (r5, a few MB — state the bytes), once, at low
-      priority behind the destination's tiles, so a late landing shows ≈ 17 km cells
-      instead. Never more than that one extra request per flight; none if r5 is loaded.
-      Accept: (a) pure tests on `streamView` / the whole-tier plan: the r5 request appears
-      at take-off, after the destination tiles in priority, once; absent when loaded;
-      (b) headless with destination tiles delayed 10 s: the landing frame's tier is r5,
-      not r4; (c) the landing with a healthy network is not later than today (print both).
-      Gate: verify + qa:render.
-
 - [ ] Phone and search leftovers: owner 2026-12-03, group "Phone and keyboard fixes", plus
       the ruling "Clear the field" for Escape. (1) Escape after a submitted search clears
       the field (`searchState.ts` — a pure transition, tested). (2) Phone search button
@@ -2326,3 +2313,42 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       warmed cull is used only if the swap zoom lands in the threshold's 1/8-zoom bucket
       (else one-shot, still with warm unit vectors + boundaries); one-shot unit vectors
       43 → 46 ms from the generator form. Not verified: real GPU / real-machine feel.
+
+- [x] A coarse whole tier at take-off: owner 2026-12-03, group "Smoother tier changes". A
+      search flight requests only its destination's tiles (ruling 2026-12-02 stands:
+      keep the fast landing); when those are late the landing draws 45 km overview cells
+      at zoom 9. At take-off also request the coarsest whole tier that covers the
+      destination better than the overview (r5, a few MB — state the bytes), once, at low
+      priority behind the destination's tiles, so a late landing shows ≈ 17 km cells
+      instead. Never more than that one extra request per flight; none if r5 is loaded.
+      Accept: (a) pure tests on `streamView` / the whole-tier plan: the r5 request appears
+      at take-off, after the destination tiles in priority, once; absent when loaded;
+      (b) headless with destination tiles delayed 10 s: the landing frame's tier is r5,
+      not r4; (c) the landing with a healthy network is not later than today (print both).
+      Gate: verify + qa:render.
+      DONE 2026-12-04 (tick 36; gate green: verify 62 s + qa:render PASS; checker PASS a–c,
+      (c) with a caveat).
+      At take-off the loader also asks, once per flight, for r5 (6,428,136 B) unless r5 or
+      mid is loaded (`takeoffTier` in `src/lib/tierPlan.ts`, `takeoffDue` + the loader in
+      `src/data/wholeTiers.ts`). "Lower priority" = fetch `priority: 'low'` passed through
+      to the worker's `fetch` (Chromium: r5 Low, tiles + index High), posted at take-off so
+      the decode pool keeps tiles off r5's worker. Never on the retry timer: a failure is
+      one attempt of r5's burst (503 over 12 quick searches → 2 requests). If r5 arrives
+      mid-flight it is held and delivered in the store update that lands the flight.
+      (b) tiles 10 s late: landing frame r5 in 7/7 runs (overview at HEAD), 1 whole-tier
+      request per flight; 4 searches in one page → 1 r5 request.
+      (c) healthy network, landing ms from take-off: maker 17 runs each, HEAD 1886 vs 2230;
+      checker 6 interleaved, HEAD 1748 vs 1782. Ruled noise: headless the take-off frame is
+      one 1.55–1.95 s software-raster task against the 1.6 s tween, so a landing falls on
+      frame 1 or 2 by jitter; JS per flight frame is 20–40 ms in both trees. r8 detail on
+      screen is later headless (maker 4660 → 5149, checker 4330 → 4587): the extra
+      overview → r5 swap frame is 1.4–2.4 s of native raster here (66 ms of JS).
+      OWNER, real machine: trace a search flight cold on the deployed site — landing time,
+      landing-frame duration, time until r8 — on a laptop and a 2-core phone, and on a slow
+      link (does 6.4 MB at Low delay the High tiles?). If r8 is visibly later, the option is
+      not to draw r5 at landing when the tiles are about to publish.
+      Leftovers: the failure `console.error` wording is wrong for the take-off tier (and an
+      optional prefetch logs as an error); `setFlying(false)` updates the store inside a
+      store listener (later listeners are notified twice); r5 now usually stays loaded
+      after a first search (~7.9 MB columns + 4.7 MB unit vectors) — not in the docs;
+      `flight_sim.mjs` and the eval's tiling measure do not model the extra request.

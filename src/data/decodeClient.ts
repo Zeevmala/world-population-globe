@@ -39,8 +39,8 @@ const createWorker: CreateWorker = (events) => {
 }
 
 /** Decode on the calling thread. Correct but blocking; the fallback path only. */
-async function decodeInline(url: string): Promise<DecodedTable> {
-  const cols = await readColumns(url, ['h3', 'population', 'lng', 'lat'])
+async function decodeInline(url: string, priority?: RequestPriority): Promise<DecodedTable> {
+  const cols = await readColumns(url, ['h3', 'population', 'lng', 'lat'], priority)
   const toF32 = (c: ArrayLike<unknown>): Float32Array =>
     c instanceof Float32Array ? c : Float32Array.from(c as ArrayLike<number>)
   return {
@@ -61,10 +61,10 @@ let pool: DecodePool | null = null
  * million strings). Falls back to an inline decode if workers can't be created, or
  * if a worker dies — including one that fails to load at all. `bytes` (the manifest's size
  * of a whole tier) routes small jobs away from a worker busy with a large one
- * (`DecodePool.decode`); tiles pass none.
+ * (`DecodePool.decode`); tiles pass none. `priority` is the fetch's (none: the browser's default).
  */
-export function decodeTable(path: string, bytes?: number): Promise<DecodedTable> {
+export function decodeTable(path: string, bytes?: number, priority?: RequestPriority): Promise<DecodedTable> {
   const url = new URL(path, location.href).href
   pool ??= new DecodePool(createWorker, decodeInline, POOL_SIZE)
-  return pool.decode(url, bytes)
+  return pool.decode(url, bytes, priority)
 }

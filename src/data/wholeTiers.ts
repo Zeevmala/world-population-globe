@@ -110,6 +110,46 @@ export function spentBursts(
   return out
 }
 
+/**
+ * The fetch priority of a flight's take-off tier (`tierPlan.ts` `takeoffTier`): below the
+ * destination's tiles, which are fetched at the browser's default. It is what decides how the
+ * two share the connection (HTTP/2 stream priority on the CDN); the request is posted at
+ * take-off all the same, so the decode pool routes the tiles away from the worker that will
+ * decode it (`decodePool.ts` `pickSlot`). A browser without fetch priorities ignores it.
+ */
+export const TAKEOFF_PRIORITY: RequestPriority = 'low'
+
+/** A flight's take-off tier, as the hook hands it to {@link WholeTierLoader.want}. */
+export interface TakeoffRequest {
+  entry: LodEntry
+  /** The flight's id (the store's `flyTarget.id`): one request per id at most. */
+  flight: number
+}
+
+/**
+ * Whether a flight's take-off tier is requested now: once per flight (`flight` is not the
+ * last flight it was considered for), not loaded, not in flight, and not resting — a failure
+ * record (shared with the planned requests of the same tier) is honoured as the planned
+ * requests honour it ({@link retryDueAt}), so a failed take-off request is one attempt of that
+ * tier's burst, and a run of searches cannot retry it faster than the policy does. It is never
+ * on the retry timer: a failure waits for the next flight, or for a view that wants the tier.
+ */
+export function takeoffDue(
+  lod: string,
+  flight: number,
+  lastFlight: number | null,
+  loaded: { has(lod: string): boolean },
+  inflight: { has(lod: string): boolean },
+  failures: ReadonlyMap<string, RetryFailure>,
+  now: number,
+  maxAttempts: number = WHOLE_TIER_MAX_ATTEMPTS,
+  cooldownMs: number = WHOLE_TIER_COOLDOWN_MS,
+): boolean {
+  if (flight === lastFlight || loaded.has(lod) || inflight.has(lod)) return false
+  const f = failures.get(lod)
+  return !f || retryDueAt(f, maxAttempts, cooldownMs) <= now
+}
+
 /** The `DataStatus` line for a whole tier the view wants and does not have. */
 export function wholeTierMessage(
   label: string,
@@ -143,16 +183,29 @@ export interface WholeTierLoaderOptions {
  * view key; `stop` (the hook's cleanup)
  * cancels the timer and makes it ignore late results; `start` resumes. Results are
  * dropped while stopped — not delivered, not booked — so a later `start` asks again.
+ *
+ * A flight's take-off tier (`want`'s third argument, {@link takeoffDue}) is requested after
+ * the plan's tiers, at {@link TAKEOFF_PRIORITY}, and never by the retry timer. If it arrives
+ * while a flight is under way ({@link setFlying}) and the plan does not want it, it is held
+ * and delivered the moment the flight lands — in the store update that clears the flight, so
+ * the landing frame draws it: delivered mid-flight it would replace the overview under the
+ * tween and pay its first cull and boundaries on a flight frame, for frames the owner's
+ * ruling (2026-12-02, "keep fast landing") already accepts as coarse.
  */
 export class WholeTierLoader {
   private readonly loaded = new Set<string>()
   private readonly inflight = new Set<string>()
   private readonly failures = new Map<string, RetryFailure>()
+  /** Take-off tiers that arrived mid-flight, delivered at landing. */
+  private readonly held = new Map<string, LodData>()
+  private flying = false
+  /** The last flight a take-off tier was considered for. */
+  private lastTakeoff: number | null = null
   private wanted: readonly LodEntry[] = []
   private viewKey: string | null = null
   private timer: unknown = null
   private active = true
-  private readonly load: (entry: LodEntry) => Promise<LodData>
+  private readonly load: (entry: LodEntry, priority?: RequestPriority) => Promise<LodData>
   private readonly deliver: (d: LodData) => void
   private readonly maxAttempts: number
   private readonly cooldownMs: number
@@ -164,7 +217,7 @@ export class WholeTierLoader {
   private readonly onState: (lod: string, state: WholeTierState | null) => void
 
   constructor(
-    load: (entry: LodEntry) => Promise<LodData>,
+    load: (entry: LodEntry, priority?: RequestPriority) => Promise<LodData>,
     deliver: (d: LodData) => void,
     opts: WholeTierLoaderOptions = {},
   ) {
@@ -185,12 +238,30 @@ export class WholeTierLoader {
    * (`planMoveKey`; null under auto-rotate or when unknown): request what is due — and,
    * when the key change is a map move ({@link isMapMove}), every wanted tier whose burst
    * was spent at least the move gap ago ({@link spentBursts}) — and arm the timer for the rest.
+   * Then a flight's take-off tier (`tierPlan.ts` `takeoffTier`; null when none), if
+   * {@link takeoffDue}: after the plan's requests, at {@link TAKEOFF_PRIORITY}.
    */
-  want(entries: readonly LodEntry[], viewKey: string | null = null): void {
+  want(entries: readonly LodEntry[], viewKey: string | null = null, takeoff: TakeoffRequest | null = null): void {
     const moved = isMapMove(this.viewKey, viewKey)
     this.viewKey = viewKey
     this.wanted = entries
+    for (const e of entries) this.release(e.lod)
     this.pump(moved ? spentBursts(entries.map((e) => e.lod), this.failures, this.now(), this.maxAttempts, this.moveGapMs) : NONE)
+    if (!takeoff || !this.active) return
+    const { entry, flight } = takeoff
+    const due = takeoffDue(entry.lod, flight, this.lastTakeoff, this.loaded, this.inflight, this.failures, this.now(), this.maxAttempts, this.cooldownMs)
+    this.lastTakeoff = flight
+    if (due) this.fetch(entry, TAKEOFF_PRIORITY)
+  }
+
+  /**
+   * Whether a flight is under way (the store's `flyTarget` is set). Called synchronously from
+   * the store update that changes it, so a take-off tier held through the flight is delivered
+   * in the update that lands it.
+   */
+  setFlying(on: boolean): void {
+    this.flying = on
+    if (!on) for (const lod of [...this.held.keys()]) this.release(lod)
   }
 
   /** Resume after {@link stop} (a StrictMode re-mount): re-plan with the last plan. */
@@ -243,19 +314,30 @@ export class WholeTierLoader {
     }
   }
 
-  private fetch(entry: LodEntry): void {
+  /** Deliver a held take-off tier (a no-op when none is held, or while stopped). */
+  private release(lod: string): void {
+    const d = this.held.get(lod)
+    if (!d || !this.active) return
+    this.held.delete(lod)
+    this.deliver(d)
+  }
+
+  /** Request one tier; `priority` set only for a take-off tier, which may be held while flying. */
+  private fetch(entry: LodEntry, priority?: RequestPriority): void {
     const { lod } = entry
     const startedAt = this.now()
     this.inflight.add(lod)
     if (this.failures.has(lod)) this.onState(lod, 'retrying')
-    this.load(entry).then(
+    const load = priority ? this.load(entry, priority) : this.load(entry)
+    load.then(
       (d) => {
         this.inflight.delete(lod)
         if (!this.active) return
         const failed = this.failures.delete(lod)
         this.loaded.add(lod)
         if (failed) this.onState(lod, null)
-        this.deliver(d)
+        if (priority && this.flying && !this.wanted.some((e) => e.lod === lod)) this.held.set(lod, d)
+        else this.deliver(d)
       },
       (err: unknown) => {
         this.inflight.delete(lod)

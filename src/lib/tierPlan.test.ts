@@ -6,7 +6,7 @@ import { streamView } from './lod'
 import { tileKey } from './tiles'
 import { flightTween } from './flight'
 import { tierEntry } from './tierBands'
-import { PREFETCH_LEAD, arrivalZoom, flightTier, pendingWholeTier, planMoveKey, planView, wholeTiersFor } from './tierPlan'
+import { PREFETCH_LEAD, arrivalZoom, flightTier, pendingWholeTier, planMoveKey, planView, takeoffTier, wholeTiersFor } from './tierPlan'
 import type { Flight } from './tierPlan'
 import type { GlobeViewState } from '../types'
 
@@ -184,6 +184,42 @@ describe('(f) a fly-to requests only the tiers it stops in or falls back on', ()
   it('flightTier is null when nothing is flying; planView is the camera then', () => {
     expect(flightTier(null, C1280, MANIFEST)).toBe(null)
     expect(planView(HERO, null)).toBe(HERO)
+  })
+})
+
+describe('(a) takeoffTier — the coarse whole tier a search flight asks for beside its tiles', () => {
+  const TOKYO = { longitude: 139.7, latitude: 35.68 }
+  const r5 = lods.find((l) => l.lod === 'r5')!
+  it.each([[HARNESS], [C1280], [C1920], [{ width: 3840, height: 2160 }]])('hero → Tokyo on %o: r5 from take-off, beside the destination\'s tile key; nothing once landed', (canvas) => {
+    const dest = { ...TOKYO, zoom: arrivalZoom(MANIFEST, TOKYO.latitude, canvas) }
+    const tiled = flightTier(dest, canvas, MANIFEST)!
+    expect(lods.find((l) => l.lod === tiled)!.tiled).toBe(true) // r8, or r7 on 3840×2160 (capped zoom)
+    const path = flightPath(HERO, dest)
+    const i = lods.findIndex((l) => l.lod === tiled)
+    // Take-off (the first frame with the target set): the destination's tiles and r5, both.
+    expect(tileKey(streamView(lods, i, path[0].view, canvas, 'overview', path[0].flight)!, canvas)).toBe(tileKey(dest, canvas))
+    expect(takeoffTier(path[0].flight, canvas, MANIFEST, { overview: true })).toBe(r5)
+    // The same answer every frame of the flight (the loader requests it once per flight id),
+    // and none once the target is cleared.
+    for (const f of path) expect(takeoffTier(f.flight, canvas, MANIFEST, { overview: true })).toBe(f.flight ? r5 : null)
+    // The planned whole tiers are unchanged by it: the overview only.
+    expect(drive(path, canvas).lods).toEqual(['overview'])
+  })
+
+  it('absent when r5 — or any finer whole tier — is loaded: they already beat the overview', () => {
+    const dest = { ...TOKYO, zoom: arrivalZoom(MANIFEST, TOKYO.latitude, C1280) }
+    expect(takeoffTier(dest, C1280, MANIFEST, { overview: true, r5: true })).toBe(null)
+    expect(takeoffTier(dest, C1280, MANIFEST, { overview: true, mid: true })).toBe(null)
+  })
+
+  it('absent for a zoom nudge, a flight that ends in a whole tier\'s band, and no flight', () => {
+    const at = (zoom: number) => ({ ...TOKYO, zoom })
+    expect(takeoffTier({ ...at(9.5), zoomOnly: true }, C1280, MANIFEST, {})).toBe(null)
+    expect(takeoffTier(at(4.4), HARNESS, MANIFEST, {})).toBe(null) // r5's band: the plan has it
+    expect(takeoffTier(at(6), C1280, MANIFEST, {})).toBe(null) // mid's band: the plan has it (+ r5 interim)
+    expect(takeoffTier(at(1.3), C1280, MANIFEST, {})).toBe(null) // home
+    expect(takeoffTier(null, C1280, MANIFEST, {})).toBe(null)
+    expect(takeoffTier(at(9.5), C1280, null, {})).toBe(null)
   })
 })
 

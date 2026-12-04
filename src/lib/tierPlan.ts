@@ -120,6 +120,35 @@ export function flightTier(flight: Flight | null | undefined, canvas: Canvas, ma
   return manifest.lods[wantedIndex(flight, canvas, manifest.lods)].lod
 }
 
+/**
+ * The one whole tier a search flight asks for at take-off, beside its destination's tiles
+ * (owner 2026-12-03, "A coarse whole tier at take-off"): the coarsest whole tier finer than the
+ * overview (r5, 6.4 MB — `manifest.json` `bytes`), so a landing whose tiles are late draws its
+ * cells, 17.09 km across (`screenScale.ts` `hexWidthKm`), instead of the overview's 45.21 km.
+ * Null — nothing extra — unless all of:
+ *  - a flight is under way and it is not a zoom nudge ({@link Flight.zoomOnly}: the tier on
+ *    screen keeps streaming under a nudge, so its landing is never left on the overview);
+ *  - its destination wants a tiled tier (`flightTier`): a destination in a whole tier's band
+ *    already has that tier (and its interim) in {@link wholeTiersFor};
+ *  - no whole tier finer than the overview is loaded: any of them already beats the overview.
+ * Whether it is due — at most once per flight, not while in flight, the failure budget — is
+ * the loader's (`wholeTiers.ts` `takeoffDue`); it is requested at low fetch priority and is
+ * never on the retry timer.
+ */
+export function takeoffTier(
+  flight: Flight | null | undefined,
+  canvas: Canvas,
+  manifest: Manifest | null,
+  loaded: Readonly<Record<string, unknown>>,
+): LodEntry | null {
+  if (!flight || flight.zoomOnly || !manifest?.lods.length) return null
+  const { lods } = manifest
+  if (!lods[wantedIndex(flight, canvas, lods)].tiled) return null
+  const finer = lods.slice(1).filter((l) => !l.tiled)
+  if (finer.some((l) => loaded[l.lod])) return null
+  return finer[0] ?? null
+}
+
 /** How far past the finest tier's threshold a place search lands. */
 const ARRIVAL_MARGIN = 0.5
 

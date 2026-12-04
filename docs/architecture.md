@@ -176,7 +176,15 @@ Kontur r8 *.gpkg  ──DuckDB(spatial+h3)──▶  COPY … PARTITION_BY(paren
   head start), and — when the wanted whole tier has not arrived — the whole tier below it as an
   interim (a cold deep link into r6's band fetches the 6 MB r5 alongside the 31 MB r6). Nothing is
   fetched as a fallback under a tiled tier, so a deep link to zoom 9 fetches the overview and
-  tiles only, and a search flight fetches nothing for the bands it crosses.
+  tiles only, and a search flight fetches nothing for the bands it crosses — except one file: a
+  search flight (not a zoom nudge) whose destination is in a tiled band also asks, once, for the
+  coarsest whole tier finer than the overview (r5, 6.4 MB; `takeoffTier`), unless a finer whole
+  tier is loaded, so a landing whose tiles are late draws r5, not the overview (owner 2026-12-03).
+  It goes at fetch priority `low` (the tiles at the default, which Chromium sends as `High`), is
+  posted at take-off so the decode pool keeps the tiles off its worker, is never retried by the
+  timer (a failure is one attempt of r5's burst, and waits for the next flight under the same
+  policy — `wholeTiers.ts` `takeoffDue`), and if it arrives mid-flight it is held and delivered in
+  the store update that lands the flight, so the tween never switches tiers under it.
 - Shared download/decompress/schema/CRS helpers live in `pipeline/kontur_common.py`.
 
 ## 4. Frontend

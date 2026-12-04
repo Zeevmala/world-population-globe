@@ -22,8 +22,9 @@ function memBuffer(bytes: ArrayBuffer) {
 export async function readColumns(
   url: string,
   columns: string[],
+  priority?: RequestPriority,
 ): Promise<Record<string, ArrayLike<unknown>>> {
-  const res = await fetch(url)
+  const res = await fetch(url, priority ? { priority } : undefined)
   if (!res.ok) throw new Error(`fetch failed: ${res.status} ${url}`)
   const file = memBuffer(await res.arrayBuffer())
   const metadata = await parquetMetadataAsync(file)

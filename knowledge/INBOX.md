@@ -743,6 +743,28 @@ agent flagged the same thing it is listed once with all of them named.
   exits 1 on any diff until rebaselined. And `render.tier_entry_mid_ms` times the cold
   one-shot path, so it cannot show warming; its level-up text still recommends it.
 
+### 2026-12-04 · tick 36 · a coarse whole tier at take-off
+
+- [missing] A headless search flight's landing time is a threshold effect: the take-off
+  frame is one software-raster task of ~1.55–1.95 s against the 1.6 s tween, so the flight
+  lands on frame 1 if that task runs past ~1.62 s, else one frame (~650 ms) later — a
+  SLOWER take-off frame lands EARLIER. Medians over a handful of runs swing ~450 ms on
+  identical work. Compare the take-off frame's duration or JS self time, never the median
+  landing time alone. check: `node scripts/qa/takeoff_tier.mjs --runs 7`.
+- [missing] On SwiftShader a frame that gives the population layer new data costs 1.4–2.4 s
+  of native `(program)` time (JS 66 of 2050 ms), so any extra tier swap delays everything
+  queued behind it, including tile requests (posted after index.json parses on the main
+  thread). A change that adds a swap reads as a time-to-detail regression headless
+  whatever its JS costs; profile with CDP `Profiler` around the step.
+- [missing] A dedicated worker's requests are not on the page's CDP `Network` domain;
+  attach to the worker target (`Target.attachToTarget`) to read `initialPriority`
+  (`takeoff_tier.mjs` `watchPriorities`).
+- [stale] `scripts/bench/flight_sim.mjs` header and the eval's tiling measure: the loader
+  now also requests `takeoffTier` per search flight; neither models it. `PROJECT_STATE.md`
+  (Tiling item 4) and `evals/judgments.json` / scorecard still list this item as a level-up.
+- [missing] `cellSize.test.ts` rejects "≈ 17 km cells"-style text even in comments; write
+  true widths with decimals.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

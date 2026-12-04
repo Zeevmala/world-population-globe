@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { RETRY_COOLDOWN_MS, RETRY_MAX_ATTEMPTS, WHOLE_TIER_COOLDOWN_MS, WHOLE_TIER_MAX_ATTEMPTS, WHOLE_TIER_MOVE_GAP_MS, retryDelayMs } from './retryPolicy'
-import { WholeTierLoader, isMapMove, planWholeTierRequests, spentBursts, wholeTierMessage } from './wholeTiers'
+import { TAKEOFF_PRIORITY, WholeTierLoader, isMapMove, planWholeTierRequests, spentBursts, takeoffDue, wholeTierMessage } from './wholeTiers'
 import type { WholeTierState } from './wholeTiers'
 import type { LodData, LodEntry } from '../types'
 
@@ -424,6 +424,132 @@ describe('WholeTierLoader — (d) nothing outlives the hook', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('takeoffDue — a flight\'s take-off tier, once', () => {
+  const none = new Set<string>()
+  it('due for a new flight; never twice for one flight; never when loaded or in flight', () => {
+    expect(takeoffDue('r5', 7, null, none, none, new Map(), 0)).toBe(true)
+    expect(takeoffDue('r5', 7, 6, none, none, new Map(), 0)).toBe(true)
+    expect(takeoffDue('r5', 7, 7, none, none, new Map(), 0)).toBe(false)
+    expect(takeoffDue('r5', 8, 7, new Set(['r5']), none, new Map(), 0)).toBe(false)
+    expect(takeoffDue('r5', 8, 7, none, new Set(['r5']), new Map(), 0)).toBe(false)
+  })
+  it('a failure record is honoured as the planned requests honour it: the backoff, then the rest after a spent burst', () => {
+    const once = new Map([['r5', { count: 1, lastAt: 1000 }]])
+    expect(takeoffDue('r5', 8, 7, none, none, once, 1000 + retryDelayMs(1) - 1)).toBe(false)
+    expect(takeoffDue('r5', 8, 7, none, none, once, 1000 + retryDelayMs(1))).toBe(true)
+    const spent = new Map([['r5', { count: WHOLE_TIER_MAX_ATTEMPTS, lastAt: 1000 }]])
+    expect(takeoffDue('r5', 8, 7, none, none, spent, 1000 + WHOLE_TIER_COOLDOWN_MS - 1)).toBe(false)
+    expect(takeoffDue('r5', 8, 7, none, none, spent, 1000 + WHOLE_TIER_COOLDOWN_MS)).toBe(true)
+  })
+  it('asks for a lower fetch priority than the tiles, which go at the browser default', () => {
+    expect(TAKEOFF_PRIORITY).toBe('low')
+  })
+})
+
+describe('WholeTierLoader — (a) the take-off tier of a search flight', () => {
+  const OVERVIEW_ONLY: never[] = [] // the plan for a destination in a tiled band (the overview is the mount's)
+  it('is requested once at take-off, at low priority, after the plan\'s own requests — and never again in that flight', async () => {
+    const h = harness()
+    h.loader.setFlying(true)
+    h.loader.want([MID], 'k1', { entry: R5, flight: 1 })
+    expect(h.load.mock.calls.map((c) => c[0].lod)).toEqual(['mid', 'r5'])
+    expect(h.load).toHaveBeenNthCalledWith(1, MID)
+    expect(h.load).toHaveBeenNthCalledWith(2, R5, 'low')
+    // Re-planned during the same flight (a new key, a plan change): nothing more.
+    h.loader.want(OVERVIEW_ONLY, 'k2', { entry: R5, flight: 1 })
+    await flush()
+    h.loader.want(OVERVIEW_ONLY, 'k3', { entry: R5, flight: 1 })
+    await h.advance(60_000)
+    expect(h.attempts.get('r5')).toBe(1)
+  })
+
+  it('is absent when the tier is loaded, and when it is still in flight from an earlier flight', async () => {
+    const h = harness(() => false, 5000)
+    h.loader.setFlying(true)
+    h.loader.want(OVERVIEW_ONLY, 'k1', { entry: R5, flight: 1 })
+    h.loader.want(OVERVIEW_ONLY, 'k2', { entry: R5, flight: 2 }) // replaced while r5 downloads
+    await flush()
+    expect(h.attempts.get('r5')).toBe(1)
+    await h.advance(5000)
+    h.loader.setFlying(false)
+    expect(h.delivered).toEqual(['r5'])
+    h.loader.setFlying(true)
+    h.loader.want(OVERVIEW_ONLY, 'k3', { entry: R5, flight: 3 })
+    await h.advance(10_000)
+    expect(h.attempts.get('r5')).toBe(1)
+  })
+
+  it('arriving mid-flight it is held, and delivered when the flight lands (setFlying(false)), once', async () => {
+    const h = harness()
+    h.loader.setFlying(true)
+    h.loader.want(OVERVIEW_ONLY, 'k1', { entry: R5, flight: 1 })
+    await flush()
+    expect(h.delivered).toEqual([])
+    h.loader.setFlying(true) // a flight replaced by another: still flying
+    expect(h.delivered).toEqual([])
+    h.loader.setFlying(false)
+    expect(h.delivered).toEqual(['r5'])
+    h.loader.setFlying(false)
+    h.loader.want(OVERVIEW_ONLY, 'k1', null)
+    expect(h.delivered).toEqual(['r5'])
+  })
+
+  it('arriving after the landing, or wanted by the plan meanwhile, it is delivered at once', async () => {
+    const late = harness(() => false, 3000)
+    late.loader.setFlying(true)
+    late.loader.want(OVERVIEW_ONLY, 'k1', { entry: R5, flight: 1 })
+    await flush()
+    late.loader.setFlying(false)
+    await late.advance(3000)
+    expect(late.delivered).toEqual(['r5'])
+
+    const wanted = harness()
+    wanted.loader.setFlying(true)
+    wanted.loader.want(OVERVIEW_ONLY, 'k1', { entry: R5, flight: 1 })
+    await flush()
+    expect(wanted.delivered).toEqual([])
+    wanted.loader.want([R5], 'k2', null) // e.g. a new flight into r5's band
+    expect(wanted.delivered).toEqual(['r5'])
+    expect(wanted.attempts.get('r5')).toBe(1)
+  })
+
+  it('a failed take-off request is not retried by the timer, books one attempt of the tier\'s burst, and a run of searches cannot storm', async () => {
+    const h = harness((lod) => lod === 'r5')
+    h.loader.setFlying(true)
+    h.loader.want(OVERVIEW_ONLY, 'k1', { entry: R5, flight: 1 })
+    await flush()
+    expect(h.attempts.get('r5')).toBe(1)
+    expect(h.report).toHaveBeenCalledTimes(1)
+    expect(h.timers.size).toBe(0) // nothing armed for it
+    await h.advance(10 * 60_000)
+    expect(h.attempts.get('r5')).toBe(1)
+    // A search every second for ten minutes, each a new flight with a new key: the policy's
+    // pace (the backoff, then the 5-min rest), never one per flight.
+    let flight = 2
+    for (let s = 0; s < 600; s++) {
+      h.loader.want(OVERVIEW_ONLY, `k${flight}`, { entry: R5, flight })
+      flight++
+      await h.advance(1000)
+    }
+    // 600 flights, 4 requests: a burst of two (the first flight, the one after the 2 s backoff)
+    // and, after its 5-min rest, another — the same pace as a planned request; one error per burst.
+    expect(h.attempts.get('r5')).toBe(1 + 2 * WHOLE_TIER_MAX_ATTEMPTS)
+    expect(h.report).toHaveBeenCalledTimes(3)
+  })
+
+  it('stopped (unmount): requests nothing, and a held tier is not delivered', async () => {
+    const h = harness()
+    h.loader.setFlying(true)
+    h.loader.want(OVERVIEW_ONLY, 'k1', { entry: R5, flight: 1 })
+    await flush()
+    h.loader.stop()
+    h.loader.setFlying(false)
+    h.loader.want(OVERVIEW_ONLY, 'k2', { entry: R5, flight: 2 })
+    expect(h.delivered).toEqual([])
+    expect(h.attempts.get('r5')).toBe(1)
   })
 })
 

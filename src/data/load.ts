@@ -14,11 +14,12 @@ export async function loadManifest(): Promise<Manifest> {
 /**
  * Load one whole (non-tiled) LOD tier into columnar typed arrays. The fetch and the
  * decode both run in a worker (see `decodeClient`), so entering the `mid` band no
- * longer freezes the camera for the duration of a 2 M-row parse.
+ * longer freezes the camera for the duration of a 2 M-row parse. `priority`: the fetch's
+ * (a flight's take-off tier asks for `low` — `wholeTiers.ts` `TAKEOFF_PRIORITY`).
  */
-export async function loadLod(entry: LodEntry): Promise<LodData> {
+export async function loadLod(entry: LodEntry, priority?: RequestPriority): Promise<LodData> {
   if (!entry.file) throw new Error(`LOD "${entry.lod}" has no file (tiled tiers must stream)`)
-  const cols = await decodeTable(`${BASE}${entry.file}`, entry.bytes)
+  const cols = await decodeTable(`${BASE}${entry.file}`, entry.bytes, priority)
   return {
     lod: entry.lod,
     h3Res: entry.h3Res,

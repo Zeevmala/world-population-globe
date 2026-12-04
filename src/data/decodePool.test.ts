@@ -113,6 +113,30 @@ describe('DecodePool — healthy workers', () => {
   })
 })
 
+describe('DecodePool — a fetch priority (a flight\'s take-off tier)', () => {
+  it('goes to the worker with the request, and to the inline fallback if the worker dies; none is sent when none is given', async () => {
+    const { pool, workers, decodeInline } = harness(1)
+    const p = pool.decode('u5', 6_428_136, 'low')
+    pool.decode('u6')
+    expect(workers[0].posted).toEqual([
+      { id: 1, url: 'u5', priority: 'low' },
+      { id: 2, url: 'u6' },
+    ])
+    workers[0].events.fail('script failed to load')
+    await p
+    expect(decodeInline).toHaveBeenCalledWith('u5', 'low')
+    expect(decodeInline).toHaveBeenCalledWith('u6')
+  })
+
+  it('a large take-off tier posted first keeps the tiles posted after it off its worker', () => {
+    const { pool, workers } = harness(2)
+    pool.decode('u1', 6_428_136, 'low')
+    for (let i = 2; i <= 8; i++) pool.decode(`u${i}`)
+    expect(workers[0].posted.map((r) => r.url)).toEqual(['u1'])
+    expect(workers[1].posted).toHaveLength(7)
+  })
+})
+
 describe('DecodePool — a worker that dies', () => {
   it('a worker that errors after postMessage → the pending promise resolves inline (a)', async () => {
     const { pool, workers, decodeInline } = harness(1)

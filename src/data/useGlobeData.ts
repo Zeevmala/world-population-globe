@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { loadLod, loadManifest } from './load'
 import { WholeTierLoader } from './wholeTiers'
 import { warmOneBand } from '../lib/tierBands'
-import { planMoveKey, planView, wholeTiersFor } from '../lib/tierPlan'
+import { planMoveKey, planView, takeoffTier, wholeTiersFor } from '../lib/tierPlan'
 import { useGlobeStore } from '../store/useGlobeStore'
 
 /**
@@ -14,7 +14,8 @@ import { useGlobeStore } from '../store/useGlobeStore'
  * dedupes in-flight loads (incl. React 19 StrictMode double-invoke) and asks again for a
  * tier that failed — one retry, then after a rest or as soon as the user moves the map,
  * and only while the plan still wants it — and publishes a failing tier's state for
- * `DataStatus`.
+ * `DataStatus`. A search flight also asks it, once, for the coarsest whole tier finer than
+ * the overview ({@link takeoffTier}), at low priority and held until the flight lands.
  */
 export function useGlobeData(): void {
   const setManifest = useGlobeStore((s) => s.setManifest)
@@ -33,6 +34,11 @@ export function useGlobeData(): void {
   // The planned view's key, for "the user moved the map" (`planMoveKey`): changes once per
   // re-cull bucket, not per frame, and not on a window resize; null under auto-rotate.
   const moveKey = useGlobeStore((s) => planMoveKey(s.viewState, s.flyTarget, s.autoRotate))
+  // A flight's take-off tier, as `<flight id>:<tier>` ('' when none): changes once per flight.
+  const takeoff = useGlobeStore((s) => {
+    const t = takeoffTier(s.flyTarget, s.selectionCanvas, s.manifest, s.data)
+    return t && s.flyTarget ? `${s.flyTarget.id}:${t.lod}` : ''
+  })
   const loader = useRef<WholeTierLoader | null>(null)
   // Selection's canvas (`selectionCanvas.ts`): changes when a resize settles, not per frame.
   const canvas = useGlobeStore((s) => s.selectionCanvas)
@@ -87,10 +93,19 @@ export function useGlobeData(): void {
 
   // The loader lives as long as the hook: its retry timer is cancelled on unmount, and a
   // StrictMode re-mount resumes the same loader (no second download of a tier in flight).
+  // It learns of a flight's start and landing in the store update itself (not in an effect a
+  // render later), so a take-off tier held through the flight is in the landing's render.
   useEffect(() => {
     const l = (loader.current ??= new WholeTierLoader(loadLod, addData, { onState: setWholeTierState }))
     l.start()
-    return () => l.stop()
+    l.setFlying(useGlobeStore.getState().flyTarget !== null)
+    const unsubscribe = useGlobeStore.subscribe((s, prev) => {
+      if ((s.flyTarget === null) !== (prev.flyTarget === null)) l.setFlying(s.flyTarget !== null)
+    })
+    return () => {
+      unsubscribe()
+      l.stop()
+    }
   }, [addData, setWholeTierState])
 
   useEffect(() => {
@@ -103,6 +118,8 @@ export function useGlobeData(): void {
       .filter((lod) => lod !== first)
       .map((lod) => manifest.lods.find((l) => l.lod === lod))
       .filter((e) => e !== undefined)
-    loader.current.want(entries, moveKey)
-  }, [plan, manifest, moveKey])
+    const sep = takeoff.indexOf(':')
+    const entry = takeoff ? manifest.lods.find((l) => l.lod === takeoff.slice(sep + 1)) : undefined
+    loader.current.want(entries, moveKey, entry ? { entry, flight: Number(takeoff.slice(0, sep)) } : null)
+  }, [plan, manifest, moveKey, takeoff])
 }
