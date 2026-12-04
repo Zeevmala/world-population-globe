@@ -837,6 +837,33 @@ agent flagged the same thing it is listed once with all of them named.
   and `getOffsetOrigin` turns offset mode off, so `commonOrigin` is always 0 — both
   vectors are absolute; nothing is "right if that changes".
 
+### 2026-12-04 · tick 40 · Curate the knowledge inbox (BLOCKED, second FAIL)
+
+- [wrong] tick-38 inbox entry "whole-tier H3 columns are not sorted" — false. overview / mid
+  are strictly descending by H3, r5 strictly ascending, r8 tiles descending (269 in two
+  runs), r7 tiles mostly ascending. evidence: hyparquet scans of `public/data/*.parquet`
+  and `tiles/**` by the maker and two checkers, 2026-12-04. A binary search works per
+  tier; merged tile sets are in load order.
+- [wrong] deck controller interaction flags, as curated twice: wheel `isZooming` +
+  `isPanning`; pan `isDragging` + `isPanning`; `_onPanStart` / `_onPinchStart` `isDragging`
+  alone; `_onPinch` `isDragging` + `isPanning` / `isZooming` (= `touchZoom`); drag inertia
+  `isPanning` alone, but PINCH inertia `isPanning` + `isZooming` (`_onPinchEnd`);
+  `globe-controller.js:139-140` forces `dragRotate` / `touchRotate` off, so no
+  `isRotating` on the globe. evidence: `node_modules/@deck.gl/core/dist/controllers/`.
+  A curator paraphrasing a handler got it wrong twice — quote the handler.
+- [wrong] "Misplaced cells are dropped only in mid and in tiled sets": r5 (393,791 cells)
+  is over the cap and is culled too (`src/lib/lod.ts` `cullForView`).
+- [stale] Owner-ruling pointers: `docs/architecture.md`, `docs/evals.md`,
+  `PROJECT_STATE.md` and four `src` / `scripts` comments cite `knowledge/INBOX.md`;
+  a curation pass that moves rulings must leave a pointer or update them.
+- [stale] `evals/judgments.json` and `PROJECT_STATE.md` still list "request a small
+  covering whole tier (r5) at take-off" as a level-up; tick 36 did it.
+- [missing] `pipeline/requirements.txt` says r8 tiles carry DuckDB 1.5.3; 2 of 12,761
+  carry 2.0.1.
+- [missing] A curation pass of 172 entries had 2 false sentences in ~63 spot-checks:
+  the item-level FAIL for one entry stashes all of it. Accept (b) already says a wrong
+  entry is withdrawn — the loop contract and the item disagree on what a FAIL means here.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

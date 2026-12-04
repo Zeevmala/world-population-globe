@@ -240,7 +240,7 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Blocked
 
-(none)
+BLOCKED: Curate the knowledge inbox — second checker FAIL on Accept (b), 2026-12-04 (tick 40). Tried: curation 172 → 7 waiting (150 curated / 15 superseded / 7 left), gate green twice; first checker found the deck controller-flags entry in `knowledge/globe-and-deck.md` false (pinch flags), one send-back rewrote it, a fresh checker found it still false (pinch inertia reports isPanning + isZooming; GlobeController disables rotate) plus one sentence in `lod-and-streaming.md` (r5 is culled too). Everything else passed both reviews (traceability, owner rulings byte-exact, scope, 61 of 63 spot-checks). Remedy is mechanical: withdraw that one entry to the inbox, fix the r5 sentence, re-review. Work kept in stash "factory: blocked — Curate the knowledge inbox" (this container only).
 
 ## Done
 
