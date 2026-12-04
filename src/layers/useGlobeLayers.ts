@@ -9,15 +9,18 @@ import { BASE } from '../data/load'
 import { basemapPlan, landLineOpacity, shownBasemap } from '../lib/basemap'
 import { densityDomainMax } from '../lib/density'
 import { MATTE_MATERIAL } from '../lib/lighting'
+import { bucketKey, cullBucket } from '../lib/footprint'
 import { cullForView, cullKeyFor, selectActive } from '../lib/lod'
 import { cellBounds, detailToDraw } from '../lib/reliefDetail'
 import type { TileCoverage } from '../lib/lod'
 import { EARTH_RADIUS_M, maxColumnHeightM } from '../lib/scales'
+import { planWarm, warmView } from '../lib/tierWarm'
 import { tileSetCovers } from '../lib/tiles'
 import { useGlobeStore } from '../store/useGlobeStore'
 import { LIMB_SHADE } from './limbShadeExtension'
 import { buildNightLayer, buildReliefDetailLayer, buildReliefLayer } from './nightLayer'
 import { buildPopulationLayer } from './populationLayer'
+import { tierWarmSlot, useTierWarm } from './useTierWarm'
 
 const OCEAN: Color = [8, 18, 33]
 const LAND_FILL: Color = [24, 34, 50]
@@ -82,12 +85,28 @@ export function useGlobeLayers(): Layer[] {
   // tier selection above still runs, so `activeLod` and the streams behave as they would.
   const bench = useGlobeStore((s) => s.benchCells)
   const cullKey = bench ? `bench:${bench.key}` : cullKeyFor(lodData, viewState, canvas)
-  const cull = useMemo(
-    () => (bench ? { indices: bench.indices, key: cullKey } : cullForView(lodData, viewState, canvas)),
+  const cull = useMemo(() => {
+    if (bench) return { indices: bench.indices, key: cullKey }
+    // The next tier warmed in idle time (`lib/tierWarm.ts`): used only for exactly this data
+    // object and key, and then its container is already registered — this frame only uploads.
+    const warmed = tierWarmSlot.peek(lodData, cullKey)
+    if (warmed) return warmed.cull
+    return cullForView(lodData, viewState, canvas)
     // cullKey encodes lodData + coarse view + canvas size; recompute only when it changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lodData, cullKey, bench],
+  }, [lodData, cullKey, bench])
+
+  // Warm the next finer tier while the view sits just below its threshold (`lib/tierWarm.ts`).
+  // Planned once per threshold view's cull bucket (a pan of a sixth of the screen), not per frame.
+  const flying = useGlobeStore((s) => s.flyTarget !== null)
+  const nextView = manifest ? warmView(viewState, selectionCanvas, manifest.lods, activeLod) : null
+  const warmKey = nextView ? `${nextView.index}:${bucketKey(cullBucket(nextView.view, canvas))}` : ''
+  const warmTarget = useMemo(
+    () => (warmKey ? planWarm(viewState, canvas, selectionCanvas, manifest, data, tiles, activeLod, covers, flying) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- warmKey stands for the view: it encodes the threshold view's cull key
+    [warmKey, manifest, data, tiles, activeLod, flying, selectionCanvas],
   )
+  useTierWarm(bench ? null : warmTarget)
   const drawData = bench ? bench.data : lodData
 
   // Height is continuous in zoom (not stepped per tier), so tier switches change the

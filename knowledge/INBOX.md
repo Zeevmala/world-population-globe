@@ -722,6 +722,27 @@ agent flagged the same thing it is listed once with all of them named.
   hero-zoom effect leaking onto the columns; the guarantee is that `population` carries no
   extension (checker: population-only frames identical with the shading on and off).
 
+### 2026-12-04 · tick 35 · warm the next tier in idle time
+
+- [wrong] The item's Accept (b) at r7: a first r7 entry cannot be warmed without a request
+  ahead of its band (`lod.ts` `streamWanted`, "no early entry"; the swap happens on the
+  render the tiles publish), and a re-entry leaves ~40 ms of JS that is deck.gl attribute
+  fills, not cull or boundaries. A tiled-tier warming item must name first entry and
+  re-entry separately. check: `node scripts/qa/tier_warm.mjs --runs 5`.
+- [missing] On SwiftShader the long task that first draws a tier (~1 s) is nearly all
+  `(program)` (raster), and the swap's JavaScript is a separate long task; raw longtask
+  durations cannot measure a JS saving — profile the JS inside the long task
+  (`tier_warm.mjs`).
+- [missing] The dev server runs under React StrictMode, so `useMemo` work in the layer
+  hook runs twice per render in every headless run on it.
+- [missing] A function passed to `page.evaluate` more than once is inlined by V8 into
+  Playwright's frame and vanishes from CDP CPU profiles; give it a fresh name per call.
+- [stale] The item's "~230 ms of JS" at mid entry: 336–390 ms headless at Delhi (dev).
+- [stale] `evals/scorecard.json` delivery baselines: HEAD already exceeds them after ticks
+  30–34 (entry 76.2 vs 75.4 kB gz, Globe 286–288 vs 283.5), so `npm run eval -- --check`
+  exits 1 on any diff until rebaselined. And `render.tier_entry_mid_ms` times the cold
+  one-shot path, so it cannot show warming; its level-up text still recommends it.
+
 ### Owner rulings recorded before this file existed (not verbatim unless marked)
 
 - [owner] 2026-08, verbatim from the session: "this site needs to be the best in the world,

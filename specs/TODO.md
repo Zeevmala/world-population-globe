@@ -43,22 +43,6 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Warm the next tier in idle time: owner 2026-12-03, group "Smoother tier changes".
-      Tier entry is ~230 ms of JS in one frame (unit vectors + boundary cache for up to
-      36 k cells, r5 → mid). When the view is within a stated zoom margin of the next
-      finer tier's threshold and that tier's data is already decoded, build its
-      cull-window geometry inputs in idle slices (`requestIdleCallback` with a timeout
-      fallback; ≤ 8 ms per slice; cancelled when the view leaves the margin or moves to
-      another window), so the swap frame only uploads. No extra network request is made
-      for warming. Memory bound stated and tested (warm at most one tier/window).
-      Accept: (a) pure planner tests: what to warm for a view, cancel rules, the slice
-      budget; (b) headless on this sandbox: the JS long task at mid entry and at r7 entry
-      drops by ≥ 60 % against the same run without warming (print both; SwiftShader
-      timings are noisy — 5 runs, medians); (c) no change in the cells drawn (same cell
-      set and colours with and without warming — a test on the outputs); (d) the eval's
-      `render` category does not regress.
-      Gate: verify + qa:render.
-
 - [ ] A coarse whole tier at take-off: owner 2026-12-03, group "Smoother tier changes". A
       search flight requests only its destination's tiles (ruling 2026-12-02 stands:
       keep the fast landing); when those are late the landing draws 45 km overview cells
@@ -2304,3 +2288,41 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
       `commonOrigin` (no effect under GlobeView); a small per-draw allocation in `draw()`;
       `lighting_qa` samples tops only at zoom 5, where this effect is off. Not verified:
       real GPU cost, banding on a real display, `?bench=gpu` with the extension.
+
+- [x] Warm the next tier in idle time: owner 2026-12-03, group "Smoother tier changes".
+      Tier entry is ~230 ms of JS in one frame (unit vectors + boundary cache for up to
+      36 k cells, r5 → mid). When the view is within a stated zoom margin of the next
+      finer tier's threshold and that tier's data is already decoded, build its
+      cull-window geometry inputs in idle slices (`requestIdleCallback` with a timeout
+      fallback; ≤ 8 ms per slice; cancelled when the view leaves the margin or moves to
+      another window), so the swap frame only uploads. No extra network request is made
+      for warming. Memory bound stated and tested (warm at most one tier/window).
+      Accept: (a) pure planner tests: what to warm for a view, cancel rules, the slice
+      budget; (b) headless on this sandbox: the JS long task at mid entry and at r7 entry
+      drops by ≥ 60 % against the same run without warming (print both; SwiftShader
+      timings are noisy — 5 runs, medians); (c) no change in the cells drawn (same cell
+      set and colours with and without warming — a test on the outputs); (d) the eval's
+      `render` category does not regress.
+      Gate: verify + qa:render.
+      DONE 2026-12-04 (tick 35; gate green: verify 68 s + qa:render PASS; checker PASS —
+      (b) met at mid, NOT at r7, ruled a defect in this item, see below).
+      While the zoom is within 0.5 below the next tier's threshold and that tier is decoded,
+      its swap-frame work (unit vectors, cull, boundaries, container) runs ahead as
+      resumable generator steps in idle slices (`src/lib/tierWarm.ts` planner / cancel /
+      `runSlice` / one-slot `WarmSlot`; `src/layers/useTierWarm.ts`). The one-shot paths
+      drain the same generators, so warmed = one-shot: bit-identical to HEAD on r5 / mid /
+      overview at 7 views incl. antimeridian, poles and the 120 k cap (checker). The
+      result is drawn only for the identical data object and cull key; no request is made.
+      (b) `node scripts/qa/tier_warm.mjs --runs 5`, JS inside the long task, medians: mid
+      entry 347 → 43 ms (−88 %; checker 341 → 45). r7: a first entry cannot be warmed —
+      tiles stream only in-band (`streamWanted`) and the item forbids requests — and a
+      re-entry is ~36–40 ms of JS with or without warming, no long task to cut.
+      (d) eval render 73.9 vs 67.21 committed; `--check` exits 1 on three delivery sizes
+      already over the stale baseline at HEAD (this diff: Globe +1.2 kB gzip) — rebaseline
+      at the sprint close.
+      Leftovers: a pan inside the margin restarts mid's unit-vector build (24 MB realloc)
+      each sixth of a screen; "≤ 8 ms" is a target (a step reached 9.6 ms, GC more);
+      warming does not pause during a drag / wheel gesture (250 ms idle timeout); the
+      warmed cull is used only if the swap zoom lands in the threshold's 1/8-zoom bucket
+      (else one-shot, still with warm unit vectors + boundaries); one-shot unit vectors
+      43 → 46 ms from the generator form. Not verified: real GPU / real-machine feel.

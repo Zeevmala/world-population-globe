@@ -227,20 +227,48 @@ const F32_SLACK = 4e-7
 const unitColumns = new WeakMap<LodData, UnitColumns>()
 
 export function unitVectors(data: LodData): UnitColumns {
-  let u = unitColumns.get(data)
-  if (u) return u
+  return drain(unitVectorSteps(data))
+}
+
+/**
+ * Run a resumable computation (one of the `…Steps` generators here and in `columnGeometry.ts`,
+ * `cellDensity.ts`) to its end in one go — what every caller but the idle-time warming does
+ * (`tierWarm.ts`), so the warmed and the one-shot result come from the same code.
+ */
+export function drain<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const r = steps.next()
+    if (r.done) return r.value
+  }
+}
+
+/**
+ * {@link unitVectors} as resumable steps: yields after every `chunk` cells (never, with the
+ * default), and caches the columns only once all are filled — a cancelled warm-up leaves no
+ * half-built entry. Per cell the same arithmetic whatever the chunking.
+ */
+export function* unitVectorSteps(data: LodData, chunk = Infinity): Generator<void, UnitColumns> {
+  const cached = unitColumns.get(data)
+  if (cached) return cached
   const { lng, lat } = data
   const n = lng.length
-  u = { x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n) }
+  const u: UnitColumns = { x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n) }
   const DEG = Math.PI / 180
-  for (let i = 0; i < n; i++) {
-    const p = lat[i] * DEG
-    const l = lng[i] * DEG
-    const cp = Math.cos(p)
-    u.x[i] = cp * Math.cos(l)
-    u.y[i] = cp * Math.sin(l)
-    u.z[i] = Math.sin(p)
+  for (let start = 0; start < n; start += chunk) {
+    const end = Math.min(n, start + chunk)
+    for (let i = start; i < end; i++) {
+      const p = lat[i] * DEG
+      const l = lng[i] * DEG
+      const cp = Math.cos(p)
+      u.x[i] = cp * Math.cos(l)
+      u.y[i] = cp * Math.sin(l)
+      u.z[i] = Math.sin(p)
+    }
+    if (end < n) yield
   }
+  // Built meanwhile by a one-shot call (same values): keep the one already handed out.
+  const raced = unitColumns.get(data)
+  if (raced) return raced
   unitColumns.set(data, u)
   return u
 }
@@ -257,8 +285,18 @@ export function unitVectors(data: LodData): UnitColumns {
  * antimeridian: nothing here is in longitude/latitude.
  */
 export function cullWindowCells(data: LodData, view: GlobeViewState, canvas: Canvas): number[] {
+  return drain(cullWindowSteps(data, view, canvas))
+}
+
+/** {@link cullWindowCells} as resumable steps: yields after every `chunk` cells scanned. */
+function* cullWindowSteps(
+  data: LodData,
+  view: GlobeViewState,
+  canvas: Canvas,
+  chunk = Infinity,
+): Generator<void, number[]> {
   const w = cullWindow(cullBucket(view, canvas))
-  const { x: ux, y: uy, z: uz } = unitVectors(data)
+  const { x: ux, y: uy, z: uz } = yield* unitVectorSteps(data, chunk)
   const n = ux.length
   const [cx, cy, cz] = w.c0
   const [ex, ey, ez] = w.e0
@@ -275,19 +313,23 @@ export function cullWindowCells(data: LodData, view: GlobeViewState, canvas: Can
   const zHi = lat0 + cap >= Math.PI / 2 ? 2 : Math.sin(lat0 + cap) + F32_SLACK
 
   const inside: number[] = []
-  for (let i = 0; i < n; i++) {
-    const z0 = uz[i]
-    if (z0 < zLo || z0 > zHi) continue
-    const x0 = ux[i]
-    const y0 = uy[i]
-    const d = x0 * cx + y0 * cy + z0 * cz
-    if (d < cosCap) continue
-    const depth = kc - d // > 0: kc > 1 ≥ d (a cap-only window has infinite bounds)
-    const x = x0 * ex + y0 * ey + z0 * ez
-    if (x < xMin * depth || x > xMax * depth) continue
-    const y = x0 * nx + y0 * ny + z0 * nz
-    if (y < yMin * depth || y > yMax * depth) continue
-    inside.push(i)
+  for (let start = 0; start < n; start += chunk) {
+    const end = Math.min(n, start + chunk)
+    for (let i = start; i < end; i++) {
+      const z0 = uz[i]
+      if (z0 < zLo || z0 > zHi) continue
+      const x0 = ux[i]
+      const y0 = uy[i]
+      const d = x0 * cx + y0 * cy + z0 * cz
+      if (d < cosCap) continue
+      const depth = kc - d // > 0: kc > 1 ≥ d (a cap-only window has infinite bounds)
+      const x = x0 * ex + y0 * ey + z0 * ez
+      if (x < xMin * depth || x > xMax * depth) continue
+      const y = x0 * nx + y0 * ny + z0 * nz
+      if (y < yMin * depth || y > yMax * depth) continue
+      inside.push(i)
+    }
+    if (end < n) yield
   }
   return inside
 }
@@ -365,11 +407,28 @@ export function cullForView(
   canvas: Canvas,
   cap: number = MAX_RENDERED_CELLS,
 ): CullResult {
+  return drain(cullSteps(data, view, canvas, cap))
+}
+
+/**
+ * {@link cullForView} as resumable steps, yielding after every `chunk` cells of the unit-vector
+ * build and of the window scan — what the idle-time warming of the next tier runs a slice at a
+ * time (`tierWarm.ts`). The result is the one-shot call's, value for value: the chunking only
+ * decides where the loops pause. The past-cap ranking (a safety net the committed data never
+ * reaches) runs in one step.
+ */
+export function* cullSteps(
+  data: LodData | undefined,
+  view: GlobeViewState,
+  canvas: Canvas,
+  cap: number = MAX_RENDERED_CELLS,
+  chunk = Infinity,
+): Generator<void, CullResult> {
   if (!data) return { indices: null, key: 'none' }
   if (data.h3.length <= MAX_RENDERED_CELLS) {
     return { indices: null, key: `${data.lod}:all` }
   }
-  const inside = cullWindowCells(data, view, canvas)
+  const inside = yield* cullWindowSteps(data, view, canvas, chunk)
   const indices =
     inside.length > cap
       ? keepPastCap(inside, unitVectors(data), data.population, cullBucket(view, canvas), cap)

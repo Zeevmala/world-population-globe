@@ -59,26 +59,49 @@ export function buildColumnGeometry(
   count: number,
   cache: BoundaryCache,
 ): ColumnGeometry {
+  const steps = columnGeometrySteps(words, indices, count, cache)
+  for (;;) {
+    const r = steps.next()
+    if (r.done) return r.value
+  }
+}
+
+/**
+ * {@link buildColumnGeometry} as resumable steps: yields after every `chunk` cells (never,
+ * with the default) — the idle-time warming of the next tier builds it a slice at a time
+ * (`tierWarm.ts`). The output does not depend on the chunking: the loop only pauses.
+ */
+export function* columnGeometrySteps(
+  words: Uint32Array,
+  indices: Uint32Array | null,
+  count: number,
+  cache: BoundaryCache,
+  chunk = Infinity,
+): Generator<void, ColumnGeometry> {
   const startIndices = new Uint32Array(count + 1)
   let positions = new Float64Array(count * 14 + 2 * MAX_RING)
   let tris = new Uint32Array(count * 12 + 3 * MAX_RING)
   let v = 0
   let t = 0
-  for (let k = 0; k < count; k++) {
-    const i = indices ? indices[k] : k
-    if (2 * (v + MAX_RING) > positions.length) positions = grow(positions, 2 * (v + MAX_RING))
-    if (t + 3 * MAX_RING > tris.length) tris = grow(tris, t + 3 * MAX_RING)
-    const n = cache.writeRing(words[2 * i + LO_WORD], words[2 * i + HI_WORD], positions, 2 * v)
-    if (n === 7 && isConvexCcwHexagon(positions, 2 * v)) {
-      for (let j = 0; j < 12; j++) tris[t + j] = HEXAGON_TRIANGLES[j] + v
-      t += 12
-    } else {
-      const local = earcut(positions.subarray(2 * v, 2 * (v + n)), null, 2)
-      for (let j = 0; j < local.length; j++) tris[t + j] = local[j] + v
-      t += local.length
+  for (let start = 0; start < count; start += chunk) {
+    const end = Math.min(count, start + chunk)
+    for (let k = start; k < end; k++) {
+      const i = indices ? indices[k] : k
+      if (2 * (v + MAX_RING) > positions.length) positions = grow(positions, 2 * (v + MAX_RING))
+      if (t + 3 * MAX_RING > tris.length) tris = grow(tris, t + 3 * MAX_RING)
+      const n = cache.writeRing(words[2 * i + LO_WORD], words[2 * i + HI_WORD], positions, 2 * v)
+      if (n === 7 && isConvexCcwHexagon(positions, 2 * v)) {
+        for (let j = 0; j < 12; j++) tris[t + j] = HEXAGON_TRIANGLES[j] + v
+        t += 12
+      } else {
+        const local = earcut(positions.subarray(2 * v, 2 * (v + n)), null, 2)
+        for (let j = 0; j < local.length; j++) tris[t + j] = local[j] + v
+        t += local.length
+      }
+      v += n
+      startIndices[k + 1] = v
     }
-    v += n
-    startIndices[k + 1] = v
+    if (end < count) yield
   }
   return { length: count, startIndices, positions: positions.subarray(0, 2 * v), indices: tris.subarray(0, t) }
 }

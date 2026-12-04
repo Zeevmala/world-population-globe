@@ -188,6 +188,7 @@ src/
     Globe.tsx           # DeckGL + _GlobeView, controlled viewState, idle auto-rotate, lighting
     Header / Controls / Legend / InfoPanel / Attribution / Loader
   layers/useGlobeLayers # basemap — relief (layers/nightLayer) + land outline, or night lights, or the flat sphere (SimpleMeshLayer) + land (GeoJsonLayer) — then population (layers/populationLayer: H3 cells as a PolygonLayer, cached boundaries)
+  layers/useTierWarm    # runs tierWarm's plan in requestIdleCallback slices (≤ 8 ms); the layer hook draws the result
   layers/limbShadeExtension # the LayerExtension every basemap layer carries (limb shading, per fragment); never the columns
   data/
     load.ts             # manifest + LOD loaders → columnar typed arrays
@@ -218,6 +219,7 @@ src/
     globeBitmapMesh.ts  # 1° lng/lat mesh for the relief, its detail cells and the night-lights BitmapLayers
     limbShade.ts        # the basemap's limb-shading factor, its fade in zoom, and the GLSL written from them
     reliefDetail.ts     # which relief detail cells a view draws / fetches / evicts (pure; zoom, device, failure)
+    tierWarm.ts         # warming the next tier in idle time: what to warm, cancel rule, slice budget, the one-slot bound
     format.ts           # population / lat-lng formatting
   store/useGlobeStore   # Zustand: manifest, data, viewState, canvas size, hover, autoRotate, status
 ```
@@ -555,6 +557,22 @@ src/
   - **Idle tile prefetch** — after the visible tiles merge, a `requestIdleCallback` warms the ring
     of parents around them into the LRU cache (no publish, so no rebuild), with visible-protecting
     eviction — so panning reveals ready tiles instead of falling back.
+  - **Next tier warmed in idle time** (owner 2026-12-03, "Smoother tier changes"; `lib/tierWarm.ts`,
+    `layers/useTierWarm.ts`). A culled tier's first frame used to pay its unit vectors, the cull,
+    a `cellToBoundary` for every culled cell the boundary cache lacked and the container — ~350 ms
+    of JS in one task at the r5 → mid threshold headless (`scripts/qa/tier_warm.mjs`). The camera
+    zooms about the view centre, so while the zoom is within 0.5 below the next tier's threshold
+    the swap's cull key is known (the centre at the threshold zoom), and the same work runs ahead
+    as resumable steps (`lod.ts` `cullSteps`, `columnGeometry.ts` / `cellDensity.ts` `…Steps`,
+    `populationLayer.ts` `warmColumnsSteps` — the one-shot functions drain the same generators, so
+    the result is the same value for value, `tierWarm.test.ts`) in `requestIdleCallback` slices of
+    ≤ 8 ms (250 ms timeout). The layer hook draws the warmed cull only for exactly its data object
+    and key; a pan to another window, leaving the margin or a new tile merge drops it. Only data
+    already decoded is warmed — no request is made for it — so a tiled tier is warmed only when its
+    published tiles cover the threshold view (a re-entry); its first entry, whose tiles are fetched
+    once its band is reached, is not. One slot: at most one tier's cull for one window and its
+    container (≤ ~20 MB at the 120 k cap). The swap frame still uploads, and on a real GPU that
+    upload is unmeasured.
 
 ## 5. Deploy
 

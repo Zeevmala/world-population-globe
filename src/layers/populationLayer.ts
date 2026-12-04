@@ -2,13 +2,16 @@ import type { Color, Layer, PickingInfo } from '@deck.gl/core'
 import { SolidPolygonLayer } from '@deck.gl/layers'
 
 import { densityColor } from '../lib/colorRamp'
-import { cellDensities, trueCellAreaKm2 } from '../lib/cellDensity'
-import { buildColumnGeometry } from '../lib/columnGeometry'
+import { cellDensitySteps, trueCellAreaKm2 } from '../lib/cellDensity'
+import { columnGeometrySteps } from '../lib/columnGeometry'
 import { cellAreaKm2, makeDensityNorm } from '../lib/density'
+import type { Canvas } from '../lib/footprint'
 import { MATTE_MATERIAL } from '../lib/lighting'
 import { BoundaryCache, h3Words } from '../lib/h3Boundary'
-import { unitVectors } from '../lib/lod'
-import type { HoverInfo, LodData } from '../types'
+import { cullSteps, drain, unitVectorSteps } from '../lib/lod'
+import type { CullResult } from '../lib/lod'
+import type { WarmChunks } from '../lib/tierWarm'
+import type { GlobeViewState, HoverInfo, LodData } from '../types'
 
 type AccessorInfo = { index: number }
 
@@ -55,20 +58,44 @@ const containers = new WeakMap<
 >()
 
 function makeContainer(data: LodData, indices: Uint32Array | null, cache: BoundaryCache): DataContainer {
+  return drain(containerSteps(data, indices, cache))
+}
+
+/** One-shot chunking: the loops never pause. */
+const WHOLE: WarmChunks = { cells: Infinity, rings: Infinity, densities: Infinity }
+
+/**
+ * {@link makeContainer} as resumable steps (`chunks` says how many cells each loop does
+ * between pauses): what the idle-time warming of the next tier runs a slice at a time
+ * (`tierWarm.ts`). The container is the one-shot build's, value for value.
+ */
+function* containerSteps(
+  data: LodData,
+  indices: Uint32Array | null,
+  cache: BoundaryCache,
+  chunks: WarmChunks = WHOLE,
+): Generator<void, DataContainer> {
   const count = indices ? indices.length : data.population.length
   const words = h3Words(data.h3.packed)
-  const g = buildColumnGeometry(words, indices, count, cache)
+  const unit = yield* unitVectorSteps(data, chunks.cells)
+  const g = yield* columnGeometrySteps(words, indices, count, cache, chunks.rings)
+  const density = yield* cellDensitySteps(data.population, unit, words, indices, count, cellAreaKm2(data.h3Res), chunks.densities)
   return {
     length: count,
     startIndices: g.startIndices,
     attributes: { getPolygon: { value: g.positions, size: 2 }, indices: { value: g.indices, size: 1 } },
-    density: cellDensities(data.population, unitVectors(data), words, indices, count, cellAreaKm2(data.h3Res)),
+    density,
   }
 }
 
-function dataContainer(data: LodData, indices: Uint32Array | null, cache: BoundaryCache): DataContainer {
+function byTierOf(data: LodData) {
   let byTier = containers.get(data)
   if (!byTier) containers.set(data, (byTier = { whole: null, culled: new WeakMap() }))
+  return byTier
+}
+
+function dataContainer(data: LodData, indices: Uint32Array | null, cache: BoundaryCache): DataContainer {
+  const byTier = byTierOf(data)
   if (!indices) {
     let c = byTier.whole?.deref()
     if (!c) byTier.whole = new WeakRef((c = makeContainer(data, null, cache)))
@@ -77,6 +104,43 @@ function dataContainer(data: LodData, indices: Uint32Array | null, cache: Bounda
   let c = byTier.culled.get(indices)
   if (!c) byTier.culled.set(indices, (c = makeContainer(data, indices, cache)))
   return c
+}
+
+/** What the idle-time warming of the next tier hands the layer hook: the cull and its geometry. */
+export interface WarmedColumns {
+  cull: CullResult
+  /** Held here so a whole-tier container (kept by `WeakRef` alone) outlives the wait for the swap. */
+  container: DataContainer
+}
+
+/**
+ * Everything the population layer's JS does on a tier's first frame for one view — the tier's
+ * unit vectors, the cull ({@link cullSteps}), the boundaries of the culled cells (into the
+ * session's {@link BoundaryCache}) and the data container (geometry + densities) — as resumable
+ * steps, so `useTierWarm` can run it in idle slices before the swap. The container is registered
+ * exactly where {@link dataContainer} looks for (`data`, `cull.indices`), so when the layer hook
+ * draws this cull (`useGlobeLayers`, through `tierWarm.ts` `WarmSlot.peek`) the swap frame builds
+ * nothing. The values are the one-shot path's: the same functions, run to the same end
+ * (`tierWarm.test.ts`).
+ */
+export function* warmColumnsSteps(
+  data: LodData,
+  view: GlobeViewState,
+  canvas: Canvas,
+  chunks: WarmChunks,
+  cache: BoundaryCache = boundaries(),
+): Generator<void, WarmedColumns> {
+  const cull = yield* cullSteps(data, view, canvas, undefined, chunks.cells)
+  const byTier = byTierOf(data)
+  const held = cull.indices ? byTier.culled.get(cull.indices) : byTier.whole?.deref()
+  if (held) return { cull, container: held }
+  const container = yield* containerSteps(data, cull.indices, cache, chunks)
+  // A one-shot build may have registered one meanwhile (same values): keep the one drawn.
+  const raced = cull.indices ? byTier.culled.get(cull.indices) : byTier.whole?.deref()
+  if (raced) return { cull, container: raced }
+  if (cull.indices) byTier.culled.set(cull.indices, container)
+  else byTier.whole = new WeakRef(container)
+  return { cull, container }
 }
 
 /**

@@ -58,12 +58,33 @@ export function cellDensities(
   count: number,
   meanAreaKm2: number,
 ): Float32Array {
+  const steps = cellDensitySteps(population, unit, words, indices, count, meanAreaKm2)
+  for (;;) {
+    const r = steps.next()
+    if (r.done) return r.value
+  }
+}
+
+/** {@link cellDensities} as resumable steps (`tierWarm.ts`): yields after every `chunk` cells. */
+export function* cellDensitySteps(
+  population: ArrayLike<number>,
+  unit: UnitColumnsLike,
+  words: Uint32Array,
+  indices: Uint32Array | null,
+  count: number,
+  meanAreaKm2: number,
+  chunk = Infinity,
+): Generator<void, Float32Array> {
   const out = new Float32Array(count)
   const { x, y, z } = unit
-  for (let k = 0; k < count; k++) {
-    const i = indices ? indices[k] : k
-    const pentagon = isPentagonWords(words[2 * i + LO_WORD], words[2 * i + HI_WORD])
-    out[k] = population[i] / (meanAreaKm2 * cellAreaRatio(x[i], y[i], z[i], pentagon))
+  for (let start = 0; start < count; start += chunk) {
+    const end = Math.min(count, start + chunk)
+    for (let k = start; k < end; k++) {
+      const i = indices ? indices[k] : k
+      const pentagon = isPentagonWords(words[2 * i + LO_WORD], words[2 * i + HI_WORD])
+      out[k] = population[i] / (meanAreaKm2 * cellAreaRatio(x[i], y[i], z[i], pentagon))
+    }
+    if (end < count) yield
   }
   return out
 }
