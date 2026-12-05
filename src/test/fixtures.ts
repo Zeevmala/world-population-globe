@@ -25,6 +25,7 @@ export const MANIFEST: Manifest = {
       maxZoom: 3.78,
       cellCount: 71283,
       maxPopulation: 22732636,
+      maxDensity: 11050.82,
       sumPopulation: 8031924025,
     },
     {
@@ -36,6 +37,7 @@ export const MANIFEST: Manifest = {
       maxZoom: 5.18,
       cellCount: 393791,
       maxPopulation: 8333304,
+      maxDensity: 36191.85,
       sumPopulation: 8031924024,
     },
     {
@@ -47,6 +49,7 @@ export const MANIFEST: Manifest = {
       maxZoom: 6.59,
       cellCount: 2016971,
       maxPopulation: 1949226,
+      maxDensity: 46158.94,
       sumPopulation: 8031924024,
     },
     {
@@ -60,6 +63,7 @@ export const MANIFEST: Manifest = {
       maxZoom: 7.99,
       cellCount: 9012014,
       maxPopulation: 281504,
+      maxDensity: 46416.03,
       sumPopulation: 8031924024,
     },
     {
@@ -73,6 +77,7 @@ export const MANIFEST: Manifest = {
       maxZoom: 24,
       cellCount: 32957699,
       maxPopulation: 40673,
+      maxDensity: 46438.78,
       sumPopulation: 8031924024,
     },
   ],

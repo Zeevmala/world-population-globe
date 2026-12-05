@@ -1,5 +1,7 @@
 import { concatPacked, h3Column } from './h3Column'
-import type { LodData, TileIndex } from '../types'
+import { RETRY_COOLDOWN_MS, RETRY_MAX_ATTEMPTS, bookFailure, retryDelayMs, retryEligible } from './retryPolicy'
+import type { RetryFailure } from './retryPolicy'
+import type { LodData, TileIndex, TileSet } from '../types'
 
 /**
  * The tile bookkeeping of one tiled tier behind `useTileStreaming`, kept free of React, the DOM and
@@ -36,43 +38,23 @@ export type LoadTile = (file: string) => Promise<TileCols>
 
 export const TILE_CACHE_MAX = 64
 
-/** Failed attempts in one burst, after which a tile rests for the cool-down. */
-export const TILE_MAX_ATTEMPTS = 3
+/** Failed attempts in one burst, after which a tile rests for the cool-down (`retryPolicy.ts`). */
+export const TILE_MAX_ATTEMPTS = RETRY_MAX_ATTEMPTS
 
-/**
- * Rest after a burst's last failure before the tile may be tried again (a new burst).
- * 30 s: an order of magnitude past the burst itself (attempts at 0, +2 s, +4 s), so a
- * tile that is really gone costs ~3 requests per half-minute of looking at it — noise
- * next to the dozens of tiles a view loads — while a blip (a phone in a tunnel, a
- * Wi-Fi hand-off, a CDN hiccup) heals within half a minute instead of never.
- */
-export const TILE_RETRY_COOLDOWN_MS = 30_000
+/** Rest after a burst's last failure before the tile may be tried again (`retryPolicy.ts`). */
+export const TILE_RETRY_COOLDOWN_MS = RETRY_COOLDOWN_MS
 
 /** Failure record of one tile; deleted when the tile loads. */
-export interface TileFailure {
-  /** Failed attempts in the current burst. */
-  count: number
-  /** Clock time of the most recent failure. */
-  lastAt: number
-}
+export type TileFailure = RetryFailure
 
 /**
  * Whether a tile with failure record `f` may be requested at `now`: no record, still
- * within its burst budget, or past the cool-down after a spent burst.
+ * within its burst budget, or past the cool-down after a spent burst. A tile, unlike a
+ * whole tier, is not held to its backoff when a view asks for it again: it is ~32 KB.
  */
-export function tileEligible(
-  f: TileFailure | undefined,
-  now: number,
-  maxAttempts: number = TILE_MAX_ATTEMPTS,
-  cooldownMs: number = TILE_RETRY_COOLDOWN_MS,
-): boolean {
-  return !f || f.count < maxAttempts || now - f.lastAt >= cooldownMs
-}
+export const tileEligible = retryEligible
 
-/** Wait before re-requesting a tile that has failed `failures` times: 2 s, 4 s, … */
-export function retryDelayMs(failures: number): number {
-  return 2000 * 2 ** Math.max(0, failures - 1)
-}
+export { retryDelayMs }
 
 /** `parent → file` for the whole index, built once (not a 12,761-tile scan per tile). */
 export function tileFiles(idx: TileIndex): Map<string, string> {
@@ -263,14 +245,12 @@ export class TileStream {
           return cols
         },
         (err: unknown) => {
-          // A spent burst being tried again (it was only selectable past the
-          // cool-down) starts a new burst with a fresh budget — and so does a partial
-          // burst whose last failure is a cool-down or more older than this attempt.
-          // The record cannot change while this attempt is in flight (one per tile).
-          const prev = this.failures.get(p)
-          const n =
-            prev && prev.count < this.maxAttempts && startedAt - prev.lastAt < this.cooldownMs ? prev.count + 1 : 1
-          this.failures.set(p, { count: n, lastAt: this.now() })
+          // A spent burst being tried again, or a partial one gone stale, starts a new
+          // burst (`bookFailure`). The record cannot change while this attempt is in
+          // flight (one per tile).
+          const f = bookFailure(this.failures.get(p), startedAt, this.now(), this.maxAttempts, this.cooldownMs)
+          this.failures.set(p, f)
+          const n = f.count
           // One warning per burst: the first failure says what will happen next; the
           // follow-up attempts of the same burst stay quiet.
           if (n === 1) {
@@ -350,4 +330,49 @@ export class TileStream {
   async prefetch(candidates: readonly string[], protect: ReadonlySet<string>): Promise<void> {
     await Promise.allSettled(this.select(candidates).map((p) => this.ensure(p, protect)))
   }
+}
+
+/**
+ * What a stream serving a key publishes before its load, given what it has published
+ * (`published`): a `loading` copy of the drawn set when some wanted tile must be fetched
+ * (`fetching`), else nothing (null) — nothing to fetch, or it already says `loading`. A
+ * `failed` set (no index) is not carried over: it has nothing to draw.
+ */
+export function loadingTileSet(
+  published: TileSet | null,
+  lod: string,
+  parentRes: number,
+  fetching: boolean,
+): TileSet | null {
+  const prev = published?.status === 'failed' ? null : published
+  if (!fetching || prev?.status === 'loading') return null
+  return {
+    ...(prev ?? { lod, parentRes, key: '', settled: new Set<string>(), data: null, parents: [] }),
+    status: 'loading',
+  }
+}
+
+/**
+ * What a stream publishes once the load of `key` (visible parents `visible`, outcome
+ * `res`) has settled, given what it has published (`published` — possibly the `loading`
+ * set {@link loadingTileSet} put up for this very load): a `ready` set for `key`, or null
+ * when the published set already is exactly that (`ready`, same key, same merge) — a
+ * retry that failed again would otherwise only re-render. The comparison is against what
+ * is published NOW, not what was published before the load: a same-key retry that put up
+ * `loading` and failed again must still publish `ready`, or the set says `loading` until
+ * the next retry (up to a cool-down) for a load that has settled.
+ */
+export function settledTileSet(
+  published: TileSet | null,
+  lod: string,
+  parentRes: number,
+  key: string,
+  visible: readonly string[],
+  res: Pick<VisibleLoad, 'data' | 'loaded' | 'merged'>,
+): TileSet | null {
+  const prev = published?.status === 'failed' ? null : published
+  const data = res.merged ? res.data : (prev?.data ?? null)
+  const parents = res.merged ? res.loaded : (prev?.parents ?? [])
+  if (prev && prev.status === 'ready' && prev.key === key && prev.data === data) return null
+  return { lod, parentRes, status: 'ready', key, settled: new Set(visible), data, parents }
 }

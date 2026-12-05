@@ -11,13 +11,13 @@ committed Parquet (FULL mode, `ALL PASS`; 2026-08-28 for r4/r6/r8, 2026-11-18 fo
 and r7, ≈ 58 s and ~0.86 GB peak RSS since the r7 ↔ r8 roll-up was added — it was
 ≈ 22 s before r7).
 
-| tier | H3 res | ≈ cell | cells | Σ population | max cell | storage | zoom band |
+| tier | H3 res | `approxKm` (Kontur's name — not the cell width, see `docs/architecture.md` §LOD tiers) | cells | Σ population | max cell | storage | zoom band |
 |---|---|---|---|---|---|---|---|
-| `overview` | r4 | 22 km | 71,283 | 8,031,924,025 | 22,732,636 | `overview.parquet`, 1,189,500 B | −2 – 3.78 |
+| `overview` | r4 | 22 km | 71,283 | 8,031,924,025 | 22,732,636 | `overview.parquet`, 1,189,303 B | −2 – 3.78 |
 | `r5` | r5 | 9 km | 393,791 | 8,031,924,024 | 8,333,304 | `r5.parquet`, 6,428,136 B | 3.78 – 5.18 |
-| `mid` | r6 | 3 km | 2,016,971 | 8,031,924,024 | 1,949,226 | `mid.parquet`, 31,277,924 B | 5.18 – 6.59 |
+| `mid` | r6 | 3 km | 2,016,971 | 8,031,924,024 | 1,949,226 | `mid.parquet`, 31,212,977 B | 5.18 – 6.59 |
 | `r7` | r7 | 1 km | 9,012,014 | 8,031,924,024 | 281,504 | 2,409 tiles (r2 parents), 140,921,575 B | 6.59 – 7.99 |
-| `r8` | r8 | 400 m | 32,957,699 | 8,031,924,024 | 40,673 | 12,761 tiles, 502,427,581 B | 7.99 – (max zoom 10) |
+| `r8` | r8 | 400 m | 32,957,699 | 8,031,924,024 | 40,673 | 12,761 tiles, 502,427,676 B | 7.99 – (max zoom 10) |
 
 The bands come from `pipeline/tiers.py` — a tier starts where its hexagon is 3 CSS px
 across at the equator (`docs/architecture.md` §3). `r5` is **derived**, not downloaded:
@@ -36,9 +36,9 @@ r2 keeps a 1280×800 screen at the band's entry zoom within ~20 tiles (r3 would 
 over 60). Without r7 an r6 cell grows from 3 px to 21 px before the 49× jump to r8.
 No populated r7 cell is an H3 pentagon (all twelve sit over open ocean).
 
-`public/data/**` total: **15,177 files, 684.09 MB** (before r7: 12,767 files, 542.89 MB;
+`public/data/**` total: **15,177 files, 684.02 MB** (2026-12-01, after the antimeridian repair) (before r7: 12,767 files, 542.89 MB;
 r7 adds 2,410 files, 141,192,653 B with its index and manifest entry). Largest file
-`mid.parquet` (31.28 MB). r8 tiles: largest 267,712 B; mean 39,372 B, median 13,022 B,
+`mid.parquet` (31.21 MB). r8 tiles: largest 267,712 B; mean 39,372 B, median 13,022 B,
 p99 213,780 B. r7 tiles: largest 281,287 B (`82319ffffffffff`); mean 58,498 B, median
 24,351 B, p99 252,205 B. Plus `tiles/r8/index.json` (1,431,491 B), `tiles/r7/index.json`
 (270,768 B) and `land.geojson` (138,160 B, Natural Earth 110 m basemap outline — not
@@ -116,7 +116,18 @@ GeoPackage. Re-run this check before trusting any new release.
   (`src/lib/lod.ts`). Hexagon geometry comes from the **H3 index**, which is
   CRS-free — so a CRS mistake shows up as mis-culled cells, not as displaced hexagons.
   `verify_data.mjs` bounds-checks lng ∈ [-180,180] / lat ∈ [-90,90], which catches an
-  axis swap only outside ±90 lng; the `always_xy` flag is the real guard.
+  axis swap only outside ±90 lng — but its centroid-vs-H3-centre check (below) catches one
+  anywhere.
+- **Cells that cross the antimeridian store their H3 cell centre**, not the centroid.
+  Kontur's EPSG:3857 polygon for such a cell runs the width of the map, so `ST_Centroid`
+  landed up to ~16,000 km away (2026-11-30: 18 r4, 9 r6 and 9 r8 cells — Fiji, Tuvalu,
+  Chukotka — and the culled tiers dropped them over Fiji). The rule is one function,
+  `kontur_common.antimeridian_centres` (a cell whose H3 boundary spans > 180° of longitude,
+  via h3ronpy) plus `lng_lat_sql`, used by `build_lods.py`, `build_tiles.py` and
+  `pipeline/repair_antimeridian.py`, which applied it to the committed files without a
+  rebuild (rows, order, schema, h3 and population unchanged; `--check` reports only).
+  `verify_data.mjs` holds overview / mid / r8 to "stored lng/lat within one cell edge of
+  the h3-js centre", which also catches a swapped axis at any longitude.
 - `manifest.crs` is `EPSG:4326` and describes the emitted centroids, not the source.
 
 ## 5. Integrity invariants (P0 — must hold after any refresh)
@@ -189,6 +200,7 @@ npm run data:tiles                                # r3 parents (the shipped pyra
 # 3. Coarse tiers (downloads 6.7 MB + 185 MB gz), then the derived ones.
 npm run data                       # -> overview.parquet, mid.parquet, then (build_parents.py)
                                    #    r5.parquet, tiles/r7/** + every manifest band from pipeline/tiers.py
+                                   #    + every tier's maxDensity (pipeline/max_density.py)
 
 # 4. Gate.
 npm run verify:data
@@ -213,7 +225,22 @@ Notes that will bite you:
   re-band every entry from `pipeline/tiers.py`; to change a band, edit the rule or the
   table there and run `python pipeline/build_parents.py` (~13 s, offline) — never edit
   the manifest. Its output is byte-identical across runs (rows sorted, one-thread COPY)
-  except the manifest's `generatedAt`.
+  except the manifest's `generatedAt` and the Parquet footer's `created_by` (the DuckDB
+  version string). It ends by recomputing every entry's `maxDensity` — the densest cell
+  over its true H3 area, `h3ronpy.cells_area_km2` over each Arrow batch — which is
+  `pipeline/max_density.py`; run that alone (~85 s, offline, plain DuckDB + h3ronpy) to
+  refresh the field without rebuilding a tier. It writes nothing else and a re-run is
+  byte-identical. `verify:data` re-derives each tier's maximum with h3-js `cellArea`.
+- Row order: `build_lods.py` and `build_tiles.py` number each source row as it is scanned
+  and write in that order (the r8 COPY `ORDER BY` tile, then that number, on one thread —
+  DuckDB's partitioned writer keeps no other order), so the antimeridian `LEFT JOIN`
+  reorders nothing; `duckdb` is pinned (`pipeline/requirements.txt`). Checked on duckdb
+  2.0.1 against a stand-in source only — this form has never run on the real GeoPackages
+  (no `spatial` extension where it was written, 2026-12-04). The committed `overview` and
+  `mid` rows are in strictly descending H3 order, as is every r8 tile but 269, which hold
+  two descending runs each (the old multi-threaded partitioned write); if the source is in
+  that order, a rebuild joins those runs — and it rewrites every footer another DuckDB
+  version wrote (the r8 tiles say 1.5.3, r5 / r7 2.0.0).
 - Both `pipeline/.cache/*.gpkg.gz` and `*.gpkg` are cache-hit-skipped by name. Changing
   `DATA_DATE` without changing the cache filenames (`kontur_r4.gpkg.gz` etc.) will
   re-use the **old** download. Clear `pipeline/.cache/` on a version bump.

@@ -14,7 +14,7 @@ export function Header() {
       <h1 className="text-base font-semibold leading-tight tracking-tight text-white sm:text-xl">
         World Population
       </h1>
-      <p className="text-[11px] leading-tight text-white/60 sm:text-xs">
+      <p className="text-[11px] leading-tight text-white/70 sm:text-xs">
         <span className="tabular-nums">{total ? `${formatPop(total)} people` : 'Loading…'}</span>
         <span className="hidden sm:inline"> · Kontur H3 · 2023</span>
         <span className="sm:hidden"> · Kontur 2023</span>

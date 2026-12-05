@@ -1,6 +1,8 @@
 import type { GlobeViewState, LodEntry, Manifest } from '../types'
 import { MAX_ZOOM } from './camera'
+import { bucketKey, cullBucket } from './footprint'
 import type { Canvas } from './footprint'
+import type { Flight } from './flight'
 import { floorEntry, tierEntry, wantedIndex } from './tierBands'
 
 /**
@@ -22,7 +24,7 @@ import { floorEntry, tierEntry, wantedIndex } from './tierBands'
 export const PREFETCH_LEAD = 0.5
 
 /** Destination of a camera flight in progress (the store's `flyTarget`, cleared on landing). */
-export type Flight = Pick<GlobeViewState, 'longitude' | 'latitude' | 'zoom'>
+export type { Flight }
 
 /**
  * The view the loader plans for: where a flight in progress will END, else the camera. A
@@ -34,6 +36,27 @@ export function planView(view: GlobeViewState, flight: Flight | null | undefined
 }
 
 /**
+ * The fixed canvas {@link planMoveKey} buckets on, so the key is a function of the view
+ * alone: a window resize changes the cull bucket's key (its size is in it, and its step
+ * scales with it), and a resize is not the user moving the map.
+ */
+const MOVE_KEY_CANVAS: Canvas = { width: 1280, height: 800 }
+
+/**
+ * The key of the view the loader plans for, as a whole tier's retry reads "the user moved
+ * the map" (`wholeTiers.ts` `isMapMove`): the re-cull bucket (`footprint.ts` `cullBucket` —
+ * position in steps of a sixth of the screen, zoom in eighths) of {@link planView}, on a
+ * fixed reference canvas ({@link MOVE_KEY_CANVAS}: ~130 px steps there, the same angle on
+ * any screen), so a drag changes it once per real share of the screen, not per pixel, and
+ * a window resize does not change it at all. Null while auto-rotate turns the globe:
+ * rotation is not the user moving the map (a drag, a wheel zoom or a zoom button stops it —
+ * `autoRotate.ts`).
+ */
+export function planMoveKey(view: GlobeViewState, flight: Flight | null | undefined, autoRotate: boolean): string | null {
+  return autoRotate ? null : bucketKey(cullBucket(planView(view, flight), MOVE_KEY_CANVAS))
+}
+
+/**
  * The whole-file tiers the loader should have requested for this view (`planView`),
  * coarsest first — the order to request them in:
  *  - the coarsest tier (the overview), always: it is the floor every fallback ends on;
@@ -41,7 +64,7 @@ export function planView(view: GlobeViewState, flight: Flight | null | undefined
  *    within {@link PREFETCH_LEAD} above it;
  *  - when the view wants a whole tier that has not loaded (a cold deep link into r6's
  *    band), the whole tier just below it as an interim: the 6 MB r5 arrives long before
- *    the 31 MB r6 and draws 9 km cells instead of the overview's 22 km meanwhile. It is
+ *    the 31 MB r6 and draws r5 cells instead of the overview's r4 meanwhile. It is
  *    requested at the same time, not after — a failed interim must not hold the tier back.
  * Nothing is fetched as a fallback under a tiled tier: its tiles are small and come
  * first, and the overview is under them. So a cold deep link to zoom 9 fetches the
@@ -91,10 +114,39 @@ export function pendingWholeTier(
   return entry.tiled || loaded[entry.lod] ? null : entry
 }
 
-/** The tier a flight's destination wants (`lod.ts` `streamWanted`), or null when nothing is flying. */
+/** The tier a flight's destination wants (`lod.ts` `streamView`), or null when nothing is flying. */
 export function flightTier(flight: Flight | null | undefined, canvas: Canvas, manifest: Manifest | null): string | null {
   if (!flight || !manifest?.lods.length) return null
   return manifest.lods[wantedIndex(flight, canvas, manifest.lods)].lod
+}
+
+/**
+ * The one whole tier a search flight asks for at take-off, beside its destination's tiles
+ * (owner 2026-12-03, "A coarse whole tier at take-off"): the coarsest whole tier finer than the
+ * overview (r5, 6.4 MB — `manifest.json` `bytes`), so a landing whose tiles are late draws its
+ * cells, 17.09 km across (`screenScale.ts` `hexWidthKm`), instead of the overview's 45.21 km.
+ * Null — nothing extra — unless all of:
+ *  - a flight is under way and it is not a zoom nudge ({@link Flight.zoomOnly}: the tier on
+ *    screen keeps streaming under a nudge, so its landing is never left on the overview);
+ *  - its destination wants a tiled tier (`flightTier`): a destination in a whole tier's band
+ *    already has that tier (and its interim) in {@link wholeTiersFor};
+ *  - no whole tier finer than the overview is loaded: any of them already beats the overview.
+ * Whether it is due — at most once per flight, not while in flight, the failure budget — is
+ * the loader's (`wholeTiers.ts` `takeoffDue`); it is requested at low fetch priority and is
+ * never on the retry timer.
+ */
+export function takeoffTier(
+  flight: Flight | null | undefined,
+  canvas: Canvas,
+  manifest: Manifest | null,
+  loaded: Readonly<Record<string, unknown>>,
+): LodEntry | null {
+  if (!flight || flight.zoomOnly || !manifest?.lods.length) return null
+  const { lods } = manifest
+  if (!lods[wantedIndex(flight, canvas, lods)].tiled) return null
+  const finer = lods.slice(1).filter((l) => !l.tiled)
+  if (finer.some((l) => loaded[l.lod])) return null
+  return finer[0] ?? null
 }
 
 /** How far past the finest tier's threshold a place search lands. */
@@ -102,7 +154,7 @@ const ARRIVAL_MARGIN = 0.5
 
 /**
  * Default zoom for a fly-to (place search): half a zoom level past the finest tier's
- * threshold for the destination's latitude and this canvas, so the flight ends on 400 m
+ * threshold for the destination's latitude and this canvas, so the flight ends on r8
  * cells rather than on the threshold or its hysteresis band — and on a large canvas, where
  * the threshold is later, still on them. Capped at the deepest zoom (a 3840×2160 canvas at
  * the equator cannot reach r8's threshold and lands on r7 at zoom 10). Before the manifest

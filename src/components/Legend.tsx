@@ -1,79 +1,75 @@
-import { infernoCssStops } from '../lib/colorRamp'
-import { densityDomainMax, formatDensity } from '../lib/density'
+import { cellWidthLabel } from '../lib/cellSize'
+import { densityCssStops } from '../lib/colorRamp'
+import { densityDomainMax } from '../lib/density'
+import { legendPanelWidth } from '../lib/hudLayout'
+import { formatLegendMax, legendTicks } from '../lib/legendTicks'
 import { useGlobeStore } from '../store/useGlobeStore'
 
 /**
- * Decade ticks for the log ramp. Their *positions* are computed from the same
- * `log1p` transform the shader-side encoding uses, so a label sits exactly over the
- * color it names — the legend is a readout of the encoding, not a redrawing of it.
+ * The encoding's key. Tick *positions* come from the same `log1p` transform the columns use
+ * (`lib/legendTicks.ts`), so a label sits exactly over the colour it names — the legend is a
+ * readout of the encoding, not a redrawing of it. The domain's top is printed in the title
+ * row rather than at the ramp's end, where it collided with "10k".
  */
-const DECADES = [1, 10, 100, 1_000, 10_000]
-/** Decades that get a printed number; the rest get an unlabeled tick. */
-const LABELLED = new Set([1, 100, 10_000])
-
-/** Human cell size for a tier, e.g. "22 km" / "400 m". */
-function cellSize(approxKm: number): string {
-  return approxKm >= 1 ? `${Math.round(approxKm)} km` : `${Math.round(approxKm * 1000)} m`
-}
-
 export function Legend() {
   const manifest = useGlobeStore((s) => s.manifest)
   const activeLod = useGlobeStore((s) => s.activeLod)
+  // The canvas fills the window, so its width is the viewport's (`hudLayout.ts` bounds a phone's legend by the rail).
+  const width = legendPanelWidth(useGlobeStore((s) => s.canvas.width))
 
   const domainMax = densityDomainMax(manifest)
   const entry = manifest?.lods.find((l) => l.lod === activeLod)
-  const denom = Math.log1p(domainMax)
-  const posOf = (d: number) => (denom > 0 ? (Math.log1p(d) / denom) * 100 : 0)
+  const ticks = legendTicks(domainMax)
 
   return (
-    <div className="rounded-lg border border-white/10 bg-black/40 px-3 py-2 shadow-lg backdrop-blur-md">
-      <div className="mb-1.5 flex items-baseline justify-between gap-3">
-        <span className="text-[11px] font-medium text-white/80">People per km²</span>
+    // A fixed width (`legendTicks.ts` `LEGEND_PANEL_PX`) the ramp spans, except on a phone too
+    // narrow for it beside the control rail (`hudLayout.ts` `legendPanelWidth`: W − 80 there). The
+    // title row wraps the cell-size label onto a second line when the narrower panel needs it.
+    <figure className="hud-panel px-3 py-2" style={{ width }} aria-labelledby="legend-title">
+      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3">
+        <figcaption id="legend-title" className="text-[11px] font-medium text-white/85">
+          People per km²
+          {domainMax > 0 && (
+            <span className="font-normal text-white/70">
+              {' · max '}
+              <span className="tabular-nums">{formatLegendMax(domainMax)}</span>
+            </span>
+          )}
+        </figcaption>
         {entry && (
-          <span className="text-[10px] text-white/60" title="Cell size of the tier on screen">
-            {cellSize(entry.approxKm)} cells
+          <span className="whitespace-nowrap text-[11px] text-white/70" title="Width of a cell in the tier on screen">
+            {cellWidthLabel(entry.h3Res)} cells
           </span>
         )}
       </div>
 
-      <div className="relative w-48">
-        <div
-          className="h-2.5 rounded"
-          style={{ background: `linear-gradient(90deg, ${infernoCssStops()})` }}
-        />
-        {domainMax > 0 &&
-          DECADES.map((d) => (
-            <span
-              key={d}
-              className="absolute top-0 h-2.5 w-px bg-black/50"
-              style={{ left: `${posOf(d)}%` }}
-              aria-hidden="true"
-            />
-          ))}
-      </div>
+      <div
+        className="h-2.5 w-full rounded-sm"
+        style={{ background: `linear-gradient(90deg, ${densityCssStops()})` }}
+        aria-hidden="true"
+      />
 
-      {/* Tick labels are absolutely positioned at their true ramp position, so the
-          scale reads as the logarithm it is rather than an evenly-spaced fiction. */}
-      <div className="relative mt-1 h-3 w-48 text-[10px] text-white/60">
-        {domainMax > 0 && (
-          <>
-            {DECADES.filter((d) => LABELLED.has(d)).map((d) => (
-              <span
-                key={d}
-                className="absolute -translate-x-1/2 tabular-nums"
-                style={{ left: `${posOf(d)}%` }}
-              >
-                {formatDensity(d)}
-              </span>
-            ))}
-            <span className="absolute right-0 tabular-nums">{formatDensity(domainMax)}</span>
-          </>
-        )}
+      {/* Ticks hang below the ramp, on the panel, so they read on its dark end as on its
+          bright one; labels sit at the same true positions. */}
+      <div className="relative h-1 w-full" aria-hidden="true">
+        {ticks.map((t) => (
+          <span key={t.value} className="absolute top-0 h-1 w-px bg-white/70" style={{ left: `${t.pct}%` }} />
+        ))}
       </div>
+      <ul className="relative mt-0.5 h-3.5 w-full text-[11px] leading-none text-white/70" aria-label="Scale ticks, people per km²">
+        {ticks.map((t) => (
+          <li
+            key={t.value}
+            data-legend-tick
+            className={`absolute tabular-nums ${t.align === 'center' ? '-translate-x-1/2' : ''}`}
+            style={{ left: `${t.pct}%` }}
+          >
+            {t.label}
+          </li>
+        ))}
+      </ul>
 
-      <div className="mt-0.5 text-[10px] text-white/60">
-        log scale · height &amp; color share it
-      </div>
-    </div>
+      <p className="mt-0.5 text-[11px] text-white/70">log scale · height and colour · heights exaggerated</p>
+    </figure>
   )
 }

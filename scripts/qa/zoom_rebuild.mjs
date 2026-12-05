@@ -52,7 +52,9 @@ try {
   const install = await page.evaluate(() => {
     const layers = window.__deck.layerManager.getLayers()
     const top = layers.find((l) => l.id === 'population')
-    const fill = layers.find((l) => l.id.startsWith('population') && l.id.endsWith('fill'))
+    // The layer that holds the tesselator: the population layer itself since it renders
+    // SolidPolygonLayer directly (it used to be a `population-…-fill` sublayer).
+    const fill = layers.find((l) => l.id.startsWith('population') && l.state && l.state.polygonTesselator)
     const t = fill?.state?.polygonTesselator
     if (!top || !fill || !t) return { ok: false, ids: layers.map((l) => l.id) }
     window.__d0 = top.props.data

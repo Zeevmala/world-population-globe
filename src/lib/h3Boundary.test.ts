@@ -104,6 +104,23 @@ describe('BoundaryCache geometry', () => {
     expect(shiftedUp).toBeGreaterThan(0)
   })
 
+  it('writeRing writes the same ring into a buffer, cold and warm, with the same counts', () => {
+    const words = h3Words(packH3(CELLS))
+    const cache = new BoundaryCache(4096)
+    const out = new Float64Array(30).fill(-999)
+    for (const pass of ['cold', 'warm']) {
+      CELLS.forEach((id, i) => {
+        const n = cache.writeRing(words[2 * i + LO_WORD], words[2 * i + HI_WORD], out, 4)
+        const want = reference(id)
+        expect([pass, n]).toEqual([pass, want.length / 2])
+        expect(Array.from(out.subarray(4, 4 + want.length))).toEqual(want)
+        expect(Array.from(out.subarray(0, 4))).toEqual([-999, -999, -999, -999]) // nothing before `offset`
+      })
+    }
+    expect(cache.misses).toBe(CELLS.length + cache.bypassed / 2)
+    expect(cache.hits).toBe(CELLS.length - cache.bypassed / 2)
+  })
+
   it('hands out a fresh array per call — a caller mutating one cannot corrupt the cache', () => {
     const id = latLngToCell(20, 77, 6)
     const words = h3Words(packH3([id]))

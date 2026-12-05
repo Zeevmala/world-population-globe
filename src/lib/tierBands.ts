@@ -177,7 +177,7 @@ export function wantedTier(view: ViewAt, canvas: Canvas, manifest: Manifest | nu
 /** A tier's band for this latitude and canvas: [from, to) in zoom (−∞ / +∞ at the ends). */
 export interface EffectiveBand {
   lod: string
-  approxKm: number
+  h3Res: number
   from: number
   to: number
 }
@@ -188,7 +188,7 @@ export function effectiveBands(lods: readonly LodEntry[], latitude: number, canv
   const lat = latitudeShift(latitude)
   return lods.map((l, i) => ({
     lod: l.lod,
-    approxKm: l.approxKm,
+    h3Res: l.h3Res,
     from: t[i] + lat,
     to: i + 1 < lods.length ? t[i + 1] + lat : Infinity,
   }))

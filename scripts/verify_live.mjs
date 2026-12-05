@@ -9,6 +9,12 @@
  * HEAD-only smoke tests miss — e.g. the GitHub Pages gzip+range incompatibility that broke
  * the in-browser parquet reader.
  *
+ * It also fetches every basemap texture this checkout commits (`public/basemap/*.jpg`: the
+ * default relief, fetched after the first paint, and the opt-in Black Marble night lights) and
+ * holds each to the committed file byte for byte ({@link basemapProblems}) — nothing else
+ * fetched them after a deploy, so a texture the deployment lost or mangled showed only as the
+ * flat basemap (relief) or a failed toggle (night lights).
+ *
  * Walking the deployed list alone would pass a manifest that lost a tier altogether, so
  * the deployed tier set is first asserted against the committed manifest
  * (`public/data/manifest.json` in this checkout — the pipeline's output, whose tier set
@@ -22,7 +28,8 @@
  *
  * Exit: 0 all pass · 1 a check failed · 2 usage error
  */
-import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parquetMetadataAsync } from 'hyparquet'
@@ -68,6 +75,28 @@ export function tierSetProblems(deployed, expected) {
       if (value(d, k) !== value(e, k)) problems.push(`${e.lod}: ${k} is ${value(d, k)}, expected ${value(e, k)}`)
     }
   }
+  return problems
+}
+
+const sha = (b) => createHash('sha256').update(b).digest('hex')
+
+/**
+ * Everything wrong with one deployed basemap texture, against the committed file: a failed
+ * response, a content type that is not JPEG, bytes that are not a whole JPEG (SOI … EOI), or
+ * bytes that differ from the commit. Empty when it is served as committed.
+ * @param {{ status: number, contentType: string | null, bytes: Uint8Array }} served
+ * @param {Uint8Array} committed
+ * @returns {string[]}
+ */
+export function basemapProblems(served, committed) {
+  if (served.status !== 200) return [`HTTP ${served.status}`]
+  const problems = []
+  const b = served.bytes
+  if (!/^image\/jpeg\b/i.test(served.contentType ?? '')) problems.push(`content-type ${served.contentType ?? 'missing'}`)
+  const n = b.length
+  if (n < 4 || b[0] !== 0xff || b[1] !== 0xd8 || b[n - 2] !== 0xff || b[n - 1] !== 0xd9) problems.push('not a whole JPEG (SOI … EOI)')
+  if (n !== committed.length) problems.push(`${n.toLocaleString('en-US')} B, committed ${committed.length.toLocaleString('en-US')} B`)
+  else if (sha(b) !== sha(committed)) problems.push('bytes differ from the committed file')
   return problems
 }
 
@@ -180,6 +209,22 @@ async function main() {
       }
     } catch (err) {
       check(`${e.lod}: index + sample tile`, false, err.message)
+    }
+  }
+
+  // The basemap textures: every committed one, as the browser fetches it (whole, any transfer
+  // encoding undone by fetch), byte for byte.
+  const basemapDir = join(ROOT, 'public', 'basemap')
+  const textures = readdirSync(basemapDir).filter((f) => /^(relief|black-marble)-\d+\.jpg$/.test(f)).sort()
+  check('basemap textures committed', textures.some((f) => f.startsWith('relief-')) && textures.some((f) => f.startsWith('black-marble-')), textures.join(', '))
+  for (const f of textures) {
+    try {
+      const res = await fetch(`${base}/basemap/${f}`)
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      const problems = basemapProblems({ status: res.status, contentType: res.headers.get('content-type'), bytes }, readFileSync(join(basemapDir, f)))
+      check(`basemap/${f}: served as committed`, problems.length === 0, problems.length ? problems.join('; ') : `${bytes.length.toLocaleString('en-US')} B`)
+    } catch (err) {
+      check(`basemap/${f}: served as committed`, false, err.message)
     }
   }
 

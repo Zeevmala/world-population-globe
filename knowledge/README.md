@@ -18,8 +18,18 @@ replaces it.
 | If the item touches… | Read |
 |---|---|
 | any Accept criterion, performance claim or "verified" statement; `scripts/qa/**`, `scripts/factory/**`, `scripts/verify_*.mjs`, anything a headless run must prove | [verification-limits.md](verification-limits.md) |
-| `pipeline/**`, `public/data/**`, the data source, its vintage, CRS or license | [`docs/data.md`](../docs/data.md) — the home for where the data lives; nothing here copies it |
+| a headless script or step (`scripts/qa/**`), Playwright / CDP, SwiftShader timings | [headless-harness.md](headless-harness.md) |
+| what the app looks like, how it loads, how the factory runs — any question of judgment | [owner-rulings.md](owner-rulings.md) — the owner's rulings, verbatim |
+| writing or rewriting a queue item in `specs/TODO.md` | [writing-queue-items.md](writing-queue-items.md) |
+| `src/layers/**`, `Globe.tsx`, lighting, picking, the camera, deck.gl internals | [globe-and-deck.md](globe-and-deck.md) |
+| `lib/lod.ts`, `tierBands.ts`, `tierPlan.ts`, `footprint.ts`, `tiles.ts`, tile streaming, retries | [lod-and-streaming.md](lod-and-streaming.md) |
+| `scripts/texture/**`, `public/basemap/**`, `lib/basemap.ts`, `lib/colorRamp.ts`, pixel measurements of the globe | [basemap-and-colour.md](basemap-and-colour.md) |
+| `src/components/**`, `index.css`, HUD layout, contrast, cell-size copy | [hud-and-copy.md](hud-and-copy.md) |
+| importing `src/` from Node, lazy chunks, the unit suite, `npm run eval` | [tooling-and-eval.md](tooling-and-eval.md) |
+| `pipeline/**`, `public/data/**`, the data source, its vintage, CRS or license | [`docs/data.md`](../docs/data.md) — the home for where the data lives; nothing here copies it — and [pipeline-and-data.md](pipeline-and-data.md) for DuckDB's and H3's behaviour |
 | the render path, the LOD tiers, a decision that looks improvable | [`docs/architecture.md`](../docs/architecture.md) — locked decisions and what was already tried |
+| trusting a doc, comment or level-up line before you change it | [known-gaps.md](known-gaps.md) — text known wrong at HEAD, and small known defects |
+| where an inbox entry went that is in no note (superseded or already fixed) | [superseded.md](superseded.md) — one line each, with what retired it |
 
 Invariants stay in `CLAUDE.md`, which every agent loads on every run. A note here may
 explain *why* an invariant exists; it never restates one.
@@ -42,6 +52,11 @@ explain *why* an invariant exists; it never restates one.
   first curation pass two reviewers read the same handler and both got its behaviour
   wrong (`PROJECT_STATE.md`, Sprint 10). Today that someone is a session doing it by hand at the end of a run. A
   curator agent is worth building only if the inbox shows it would have work.
+- **What a pass removes stays traceable.** An inbox entry leaves only as a note entry, or as
+  a line in [superseded.md](superseded.md) naming the later entry, ruling or fix that retired
+  it. The owner's entries move verbatim, with their dates, into
+  [owner-rulings.md](owner-rulings.md). An entry that cannot be verified against the tree, or
+  is found wrong, stays in the inbox with a one-line reason under it.
 - **A curation pass may not touch** the invariants in `CLAUDE.md`, `scripts/factory/**`,
   `.claude/agents/**`, `.claude/commands/**`, the loop contract in `specs/TODO.md`, or any
   test. Whoever can rewrite the rules the checker enforces can turn a defect into a

@@ -1,5 +1,33 @@
 @import "tailwindcss";
 
+/* Room for the full first-run card (`FirstRunCue.tsx`): a desktop-wide AND tall-enough canvas.
+   Below it — a phone, or a short landscape phone that is `sm`-wide — the card docks as a
+   one-line toast that expands on demand. */
+@custom-variant roomy (@media (min-width: 40rem) and (min-height: 36rem));
+
+/* A mouse (or trackpad) layout from `sm` up: the only place the HUD's targets shrink below 44 px.
+   Keyed on the primary pointer, not the width — a landscape phone (844×390) is `sm`-wide and
+   still a finger (`lib/touchLayout.ts`). */
+@custom-variant desk (@media (min-width: 40rem) and (pointer: fine));
+
+/* An `sm` canvas too short for the bottom-right panels to sit under the control rail: the bottom
+   read-out zone then stops left of the rail's column (1024×600: the readout covered the rail's
+   lower buttons). Under the rail they need ≈ 811 px headless — the rail to y ≈ 494 with its zoom
+   ladder, then the readout, the credits with "About the data" open (≈ 184 px) and the gutters; at
+   1280×800 the readout touched Help. 56 rem (896 px) leaves ~85 px for a font that wraps the
+   disclosure onto more lines than the headless one. */
+@custom-variant cramped (@media (min-width: 40rem) and (max-height: 56rem));
+
+/* A scrolled box says it has more: a soft edge at whichever end has content past it (the shades
+   ride the scroll, the covers ride the content — they meet and hide the shade at an end). */
+.hud-scroll {
+  background:
+    linear-gradient(rgb(8 12 20), rgb(8 12 20 / 0)) top / 100% 1.25rem no-repeat local,
+    linear-gradient(rgb(8 12 20 / 0), rgb(8 12 20)) bottom / 100% 1.25rem no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgb(255 255 255 / 0.18), transparent) top / 100% 0.6rem no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgb(255 255 255 / 0.18), transparent) bottom / 100% 0.6rem no-repeat scroll;
+}
+
 html,
 body,
 #root {
@@ -21,14 +49,45 @@ canvas {
   outline: none;
 }
 
-/* Visible keyboard focus for controls (the canvas is not a control, so keep it clear). */
+/* Visible keyboard focus for controls (the canvas is not a control, so keep it clear). The
+   outline follows each control's own corner radius — no radius here, which reshaped 8 px
+   controls to 4 px while focused. */
 :focus-visible {
   outline: 2px solid rgba(255, 255, 255, 0.7);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 canvas:focus-visible {
   outline: none;
+}
+
+/* The globe's one Tab stop (`Globe.tsx`): it fills the screen, so its focus indicator is the
+   centre reticle — the cell under it is the one read out — not an outline round the viewport.
+   Pointer focus (deck's event root, inside it) shows neither. */
+.globe-focus:focus-visible {
+  outline: none;
+}
+.globe-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: none;
+  fill: none;
+  stroke-linecap: round;
+}
+.globe-focus:focus-visible .globe-reticle {
+  display: block;
+}
+/* Two strokes: a dark halo under a white line, legible over dark sea, the relief and the
+   ramp's brightest yellow alike; the centre is left open so the cell itself shows. */
+.globe-reticle path:first-child {
+  stroke: rgb(0 0 0 / 0.75);
+  stroke-width: 5;
+}
+.globe-reticle path:last-child {
+  stroke: #fff;
+  stroke-width: 2;
 }
 
 /*
@@ -41,13 +100,15 @@ canvas:focus-visible {
   .hud-panel {
     border-radius: 0.5rem;
     border: 1px solid rgb(255 255 255 / 0.1);
-    background: rgb(0 0 0 / 0.4);
+    /* Dense enough that 11 px white/70 text clears WCAG AA (4.5:1) over the ramp's brightest
+       yellow (scripts/eval/hud-contrast.test.mjs); a cool near-black, not neutral grey. */
+    background: rgb(8 12 20 / 0.78);
     box-shadow: 0 8px 24px -14px rgb(0 0 0 / 0.9);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
   }
 
-  /* Square icon button. 44 px on phones (touch target floor), 36 px from `sm` up. */
+  /* Square icon button. 44 px (touch target floor) unless a fine pointer from `sm` up (`desk`): 36 px. */
   .hud-btn {
     display: inline-flex;
     align-items: center;
@@ -71,7 +132,7 @@ canvas:focus-visible {
   .hud-btn[aria-pressed="true"] {
     color: #ffd9a8; /* warm accent, borrowed from the ramp's upper half */
   }
-  @media (min-width: 40rem) {
+  @media (min-width: 40rem) and (pointer: fine) {
     .hud-btn {
       height: 2.25rem;
       width: 2.25rem;

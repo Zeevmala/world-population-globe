@@ -16,7 +16,7 @@ const real = JSON.parse(readFileSync(new URL('../public/data/manifest.json', imp
 const BAND_PX = 3
 
 /** The fields the client's selection, loading, ladder and density domain read. */
-const TABLE = ['lod', 'h3Res', 'approxKm', 'minZoom', 'maxZoom', 'cellCount', 'maxPopulation', 'sumPopulation', 'tiled', 'file']
+const TABLE = ['lod', 'h3Res', 'approxKm', 'minZoom', 'maxZoom', 'cellCount', 'maxPopulation', 'maxDensity', 'sumPopulation', 'tiled', 'file']
 const pick = (e) => Object.fromEntries(TABLE.filter((k) => e[k] !== undefined).map((k) => [k, e[k]]))
 
 describe('public/data/manifest.json', () => {

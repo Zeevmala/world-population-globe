@@ -167,11 +167,39 @@ export function faceAngle(x: number, y: number, z: number): number {
   return Math.acos(Math.min(1, best))
 }
 
-/** Smallest H3 hexagon area at a point, over the resolution's mean (any resolution): see {@link H3_AREA_SCALE}. */
+/**
+ * A pentagon's area over the resolution's mean hexagon area: 0.5064 at r4 falling to 0.5046
+ * at r8 (h3-js, `tierFit.test.ts`), so this is within 0.4 % at every published tier. The
+ * twelve pentagons sit on the icosahedron's vertices, where the hexagon model would say 0.605.
+ */
+export const PENTAGON_AREA_RATIO = 0.505
+
+const COS_VERTEX = Math.cos(VERTEX_ANGLE)
+
+/**
+ * THE area model — a cell's area over its resolution's mean hexagon area, for the cell
+ * centred on unit vector (x, y, z): {@link H3_AREA_SCALE} × cos³θ, θ to the nearest face
+ * centre (never past {@link VERTEX_ANGLE}), or {@link PENTAGON_AREA_RATIO} for a pentagon.
+ * cos θ is the largest dot product with a face centre, so no trig: 20 dot products and a cube.
+ * The tier-fit bound below weighs windows with it, and the density encoding divides by it
+ * (`cellDensity.ts`): measured within 0.4 % of h3-js `cellArea` on every tier
+ * (`cellDensity.test.ts`).
+ */
+export function cellAreaRatio(x: number, y: number, z: number, pentagon = false): number {
+  if (pentagon) return PENTAGON_AREA_RATIO
+  let best = COS_VERTEX
+  for (let f = 0; f < 60; f += 3) {
+    const d = x * FACES[f] + y * FACES[f + 1] + z * FACES[f + 2]
+    if (d > best) best = d
+  }
+  if (best > 1) best = 1
+  return H3_AREA_SCALE * best * best * best
+}
+
+/** Smallest H3 hexagon area at a point, over the resolution's mean (any resolution): {@link cellAreaRatio}. */
 export function cellAreaFloor(lat: number, lng: number): number {
   const c = Math.cos(lat * DEG)
-  const t = Math.min(VERTEX_ANGLE, faceAngle(c * Math.cos(lng * DEG), c * Math.sin(lng * DEG), Math.sin(lat * DEG)))
-  return H3_AREA_SCALE * Math.cos(t) ** 3
+  return cellAreaRatio(c * Math.cos(lng * DEG), c * Math.sin(lng * DEG), Math.sin(lat * DEG))
 }
 
 /**

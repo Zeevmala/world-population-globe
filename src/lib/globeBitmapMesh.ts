@@ -22,9 +22,17 @@ export interface GlobeMesh {
   texCoords: Float32Array
 }
 
-export function globeBitmapMesh(stepDeg: number): GlobeMesh {
-  const uCount = Math.round(360 / stepDeg) + 1
-  const vCount = Math.round(180 / stepDeg) + 1
+/**
+ * The mesh over `bounds` ([west, south, east, north], the whole globe by default — a relief
+ * detail cell passes its own), texture coordinates spanning the image over those bounds.
+ * Vertices are `west + step·i`, `south + step·j`: on an integer step and bounds on that grid,
+ * a cell's vertices are exactly the globe mesh's, so a cell drawn over the globe texture has
+ * the same depth to the bit and wins the `less-equal` depth test by draw order alone.
+ */
+export function globeBitmapMesh(stepDeg: number, bounds: readonly [number, number, number, number] = [-180, -90, 180, 90]): GlobeMesh {
+  const [west, south, east, north] = bounds
+  const uCount = Math.round((east - west) / stepDeg) + 1
+  const vCount = Math.round((north - south) / stepDeg) + 1
   const vertexCount = (uCount - 1) * (vCount - 1) * 6
   const positions = new Float64Array(uCount * vCount * 3)
   const texCoords = new Float32Array(uCount * vCount * 2)
@@ -35,8 +43,8 @@ export function globeBitmapMesh(stepDeg: number): GlobeMesh {
     const ut = u / (uCount - 1)
     for (let v = 0; v < vCount; v++) {
       const vt = v / (vCount - 1)
-      positions[vertex * 3] = -180 + 360 * ut
-      positions[vertex * 3 + 1] = -90 + 180 * vt
+      positions[vertex * 3] = u === uCount - 1 ? east : west + stepDeg * u
+      positions[vertex * 3 + 1] = v === vCount - 1 ? north : south + stepDeg * v
       texCoords[vertex * 2] = ut
       texCoords[vertex * 2 + 1] = 1 - vt
       if (u > 0 && v > 0) {

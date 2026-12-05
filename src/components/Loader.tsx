@@ -33,7 +33,7 @@ export function Loader({ message, detail, steps }: LoaderProps) {
           />
           <div className="min-w-0">
             <p className="text-sm font-medium text-white/90">{message}</p>
-            {detail ? <p className="mt-0.5 text-[11px] text-white/60">{detail}</p> : null}
+            {detail ? <p className="mt-0.5 text-[11px] text-white/70">{detail}</p> : null}
           </div>
         </div>
 
@@ -51,7 +51,7 @@ export function Loader({ message, detail, steps }: LoaderProps) {
                     className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
                   />
                 )}
-                <span className={s.done ? 'text-white/85' : 'text-white/60'}>{s.label}</span>
+                <span className={s.done ? 'text-white/85' : 'text-white/70'}>{s.label}</span>
               </li>
             ))}
           </ul>

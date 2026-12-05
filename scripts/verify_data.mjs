@@ -27,6 +27,16 @@
  *     the exact Σ of its r8 children, each r7 cell sits in the tile of its r2 parent,
  *     each r7 lng/lat is its H3 cell center — and, as a by-product, every r8 cell lies
  *     under its tile's r3 parent (not just the sampled ones).
+ *   - every tier's manifest `maxDensity` (`pipeline/max_density.py`) == the largest
+ *     population ÷ h3-js `cellArea` over its cells (tiled tiers: FULL mode only). Exact,
+ *     not sampled: a cell's area is at least half its resolution's mean hexagon area (the
+ *     pentagons, ~0.505; checked here), so only cells holding at least maxDensity × that
+ *     half can reach maxDensity, and every one of those is measured.
+ *   - overview / mid / r8 (the Kontur-sourced tiers): every stored lng/lat within one
+ *     average cell edge (great-circle) of its h3-js `cellToLatLng` centre — every cell of
+ *     the whole tiers; in r8 every cell of each tile whose r3 parent reaches |lng| > 169°
+ *     (read in --sample mode too) and every 16th cell elsewhere. Catches a centroid of a
+ *     polygon split across ±180° (`pipeline/repair_antimeridian.py`) and a swapped axis.
  *   - every file under public/data/** < 100 MB (GitHub Pages hard limit).
  *
  * Usage: node scripts/verify_data.mjs [--sample[=N]] [--concurrency=N] [--public=DIR]
@@ -37,7 +47,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { cellToLatLng, cellToParent, getResolution, isValidCell } from 'h3-js'
+import { cellArea, cellToBoundary, cellToLatLng, cellToParent, getHexagonAreaAvg, getHexagonEdgeLengthAvg, getPentagons, getResolution, isValidCell } from 'h3-js'
 import { parquetMetadataAsync } from 'hyparquet'
 import { parquetReadColumn } from 'hyparquet/src/read.js'
 
@@ -186,6 +196,99 @@ function scanH3(h3, res) {
   return { bad, badLib, sampled: sample.length }
 }
 
+/**
+ * No H3 cell's area is under this share of its resolution's mean hexagon area (the 12
+ * pentagons are the smallest cells, ~0.505; hexagons ≥ 0.60 — `src/lib/tierFit.test.ts`).
+ * {@link densityMax} relies on it; the pentagons are checked against it per resolution.
+ */
+const AREA_FLOOR = 0.5
+/** |file maximum − manifest maxDensity| allowed: the manifest publishes 2 dp. */
+const DENSITY_TOL = 0.01
+
+/**
+ * Running maximum of population ÷ exact cell area (km², h3-js) over a tier's cells, measured
+ * only where it can reach `claimed`: a cell with density ≥ claimed holds ≥ claimed ×
+ * AREA_FLOOR × mean area people. `acc` carries { max, cell, measured } across tiles.
+ */
+function densityMax(h3, population, res, claimed, acc) {
+  const cut = claimed * AREA_FLOOR * getHexagonAreaAvg(res, 'km2') * (1 - 1e-6)
+  for (let i = 0; i < population.length; i++) {
+    if (!(population[i] >= cut)) continue
+    acc.measured++
+    const d = population[i] / cellArea(h3[i], 'km2')
+    if (d > acc.max) {
+      acc.max = d
+      acc.cell = h3[i]
+    }
+  }
+  return acc
+}
+
+/**
+ * Kontur-sourced tiers whose lng/lat is a reprojected source centroid (r5 / r7 are H3
+ * centres by construction and are held to 1e-4° by their roll-up checks instead).
+ */
+const CENTROID_TIERS = ['overview', 'mid', 'r8']
+/** r8 tiles whose r3 parent reaches past this |longitude| have every cell checked. */
+const ANTIMERIDIAN_LNG = 169
+/** Elsewhere in r8, every CENTROID_STRIDE-th cell of every read tile is checked. */
+const CENTROID_STRIDE = 16
+const EARTH_KM = 6371.0088
+
+/** Great-circle km between two lat/lng points in degrees. */
+function havKm(la1, ln1, la2, ln2) {
+  const R = Math.PI / 180
+  const a = Math.sin(((la2 - la1) * R) / 2) ** 2 + Math.cos(la1 * R) * Math.cos(la2 * R) * Math.sin(((ln2 - ln1) * R) / 2) ** 2
+  return 2 * EARTH_KM * Math.asin(Math.min(1, Math.sqrt(a)))
+}
+
+/**
+ * Stored lng/lat vs the h3-js centre of the cell (`cellToLatLng`): a cell is off when the
+ * two are more than one average cell edge apart (great-circle). Catches a centroid taken
+ * from a polygon split across ±180° (`pipeline/kontur_common.py` `antimeridian_centres`)
+ * and a swapped lng/lat axis anywhere — the bounds check sees neither inside ±90° lng.
+ * `step` 1 = every cell. `acc` carries { checked, off, eg, maxKm, edgeKm } across tiles.
+ */
+function centroidScan(cols, step, acc) {
+  const { h3, lng, lat } = cols
+  for (let i = 0; i < h3.length; i += step) {
+    const [la, ln] = cellToLatLng(h3[i])
+    const km = havKm(la, ln, lat[i], lng[i])
+    acc.checked++
+    if (km > acc.maxKm) acc.maxKm = km
+    if (km > acc.edgeKm) {
+      acc.off++
+      if (acc.eg.length < 3) acc.eg.push(`${h3[i]} stored ${lng[i].toFixed(2)},${lat[i].toFixed(2)} centre ${ln.toFixed(2)},${la.toFixed(2)} (${Math.round(km)} km)`)
+    }
+  }
+  return acc
+}
+
+const centroidAcc = (res) => ({ checked: 0, off: 0, eg: [], maxKm: 0, edgeKm: getHexagonEdgeLengthAvg(res, 'km') })
+
+function checkCentroids(lod, acc, how) {
+  check(
+    `${lod}: stored lng/lat within one cell edge of its H3 centre`,
+    acc.off === 0,
+    `off=${n(acc.off)} of ${n(acc.checked)} checked (${how}; edge ${acc.edgeKm.toFixed(2)} km, max ${acc.maxKm.toFixed(2)} km)${acc.eg.length ? ' e.g. ' + acc.eg.join('; ') : ''}`,
+  )
+}
+
+/** Does an H3 cell's boundary reach past ±`lng`° (or cross the antimeridian)? */
+function reachesAntimeridian(cell, lng) {
+  return cellToBoundary(cell).some(([, x]) => Math.abs(x) > lng)
+}
+
+function checkDensity(lod, e, acc) {
+  const floor = Math.min(...getPentagons(e.h3Res).map((p) => cellArea(p, 'km2'))) / getHexagonAreaAvg(e.h3Res, 'km2')
+  check(`${lod}: smallest cell ≥ ${AREA_FLOOR} × mean area (the density bound)`, floor >= AREA_FLOOR, `pentagon ${floor.toFixed(4)} × mean`)
+  check(
+    `${lod}: max(population ÷ cellArea) == manifest maxDensity`,
+    typeof e.maxDensity === 'number' && Math.abs(acc.max - e.maxDensity) <= DENSITY_TOL,
+    `max=${acc.max.toFixed(2)} people/km² at ${acc.cell || '—'} manifest=${e.maxDensity} (${n(acc.measured)} cells could reach it, all measured)`,
+  )
+}
+
 // ------------------------------------------------------------------ manifest
 
 console.log(`verify_data: ${DATA}`)
@@ -220,7 +323,7 @@ check(
 )
 
 // `LodEntry` (src/types.ts): required numerics + the file/tiled discriminator.
-const LOD_REQUIRED = ['lod', 'h3Res', 'approxKm', 'minZoom', 'maxZoom', 'cellCount', 'maxPopulation', 'sumPopulation']
+const LOD_REQUIRED = ['lod', 'h3Res', 'approxKm', 'minZoom', 'maxZoom', 'cellCount', 'maxPopulation', 'maxDensity', 'sumPopulation']
 for (const e of manifest.lods) {
   const missing = LOD_REQUIRED.filter((k) => e[k] === undefined)
   const typed = LOD_REQUIRED.slice(1).every((k) => typeof e[k] === 'number' && Number.isFinite(e[k]))
@@ -277,6 +380,8 @@ for (const lod of WHOLE_TIERS) {
   const h3st = scanH3(cols.h3, e.h3Res)
   check(`${lod}: every H3 index is res ${e.h3Res}`, h3st.bad === 0, `malformed=${n(h3st.bad)} of ${n(cols.h3.length)}`)
   check(`${lod}: h3-js validates sample`, h3st.badLib === 0, `invalid=${h3st.badLib} of ${n(h3st.sampled)} sampled`)
+  checkDensity(lod, e, densityMax(cols.h3, cols.population, e.h3Res, e.maxDensity, { max: 0, cell: '', measured: 0 }))
+  if (CENTROID_TIERS.includes(lod)) checkCentroids(lod, centroidScan(cols, 1, centroidAcc(e.h3Res)), 'every cell')
 
   tierCols[lod] = cols
   summary.push({ tier: lod, cells: cols.population.length, sum: Math.round(st.sum), max: st.max, extra: `1 file · ${mb(size)}` })
@@ -574,7 +679,10 @@ async function verifyTiled(e, idx, rollup) {
   check(`${L}: no orphan parent dirs on disk`, orphans.length === 0, `dirs=${n(onDisk.size)} orphans=${n(orphans.length)}${orphans.length ? ' e.g. ' + orphans.slice(0, 3) : ''}`)
 
   // -- read tiles ------------------------------------------------------------
-  const toRead = SAMPLE_MODE ? stride(idx.tiles, SAMPLE_N) : idx.tiles
+  const centroids = CENTROID_TIERS.includes(L) ? centroidAcc(e.h3Res) : null
+  // Tiles by the antimeridian: every cell's centroid checked, and read in SAMPLE mode too.
+  const amTiles = new Set(centroids ? idx.tiles.filter((t) => isValidCell(t.parent) && reachesAntimeridian(t.parent, ANTIMERIDIAN_LNG)).map((t) => t.parent) : [])
+  const toRead = SAMPLE_MODE ? [...new Set([...stride(idx.tiles, SAMPLE_N), ...idx.tiles.filter((t) => amTiles.has(t.parent))])] : idx.tiles
   const deepSet = new Set(stride(toRead, Math.min(DEEP_PARENT_TILES, toRead.length)).map((t) => t.parent))
   const nib = e.h3Res.toString(16)
 
@@ -591,6 +699,7 @@ async function verifyTiled(e, idx, rollup) {
   let shallowCells = 0
   let readErr = 0
   const errs = []
+  const dens = { max: 0, cell: '', measured: 0 }
   let done = 0
   const t0 = Date.now()
   const progressEvery = Math.max(500, Math.ceil(toRead.length / 6 / 500) * 500)
@@ -601,6 +710,8 @@ async function verifyTiled(e, idx, rollup) {
       if (cols.population.length !== t.cellCount) rowMismatch++
       rows += cols.population.length
       const st = scanColumns(cols)
+      if (!SAMPLE_MODE) densityMax(cols.h3, cols.population, e.h3Res, e.maxDensity, dens)
+      if (centroids) centroidScan(cols, amTiles.has(t.parent) ? 1 : CENTROID_STRIDE, centroids)
       sum += st.sum
       if (st.max > max) max = st.max
       badPop += st.badPop
@@ -639,6 +750,9 @@ async function verifyTiled(e, idx, rollup) {
   check(`${L}: lng ∈ [-180,180]`, badLng === 0, `out-of-range=${n(badLng)}`)
   check(`${L}: lat ∈ [-90,90]`, badLat === 0, `out-of-range=${n(badLat)}`)
   check(`${L}: every H3 index is res ${e.h3Res}`, badRes === 0, `malformed=${n(badRes)} of ${n(rows)}`)
+  if (centroids) {
+    checkCentroids(L, centroids, `every cell of the ${n(amTiles.size)} tiles reaching |lng| > ${ANTIMERIDIAN_LNG}°, every ${CENTROID_STRIDE}th elsewhere${SAMPLE_MODE ? ', read tiles only' : ''}`)
+  }
   check(
     `${L}: cells roll up to declared r${idx.parentRes} parent`,
     parentMismatch === 0,
@@ -649,6 +763,7 @@ async function verifyTiled(e, idx, rollup) {
     const declared = toRead.reduce((a, t) => a + t.cellCount, 0)
     check(`${L} (SAMPLE): rows read == declared for sample`, rows === declared, `rows=${n(rows)} declared=${n(declared)}`)
     console.log(`SKIP  ${L}: Σpop over all tiles — SAMPLE mode read ${n(toRead.length)}/${n(idx.tiles.length)} tiles (Σ of sample = ${n(Math.round(sum))})`)
+    console.log(`SKIP  ${L}: maxDensity — SAMPLE mode does not read every tile`)
   } else {
     check(`${L}: rows read == ${n(expected?.cells ?? idx.cellCount)}`, rows === (expected?.cells ?? idx.cellCount), `rows=${n(rows)}`)
     const dSum = sum - idx.sumPopulation
@@ -657,6 +772,7 @@ async function verifyTiled(e, idx, rollup) {
     check(`${L}: Σpop over ALL tiles == ${n(EXPECTED_SUM[L])}`, Math.abs(dConst) <= SUM_TOL, `Δ=${dConst.toFixed(3)}`)
     check(`${L}: Σpop ≈ 8.03 B`, Math.abs(sum - WORLD_POP) < WORLD_TOL, `Σ=${n(Math.round(sum))}`)
     check(`${L}: max(population) == index maxPopulation`, Math.abs(max - idx.maxPopulation) < 1e-3, `max=${n(max)} index=${n(idx.maxPopulation)}`)
+    checkDensity(L, e, dens)
   }
   console.log(`      … ${L}: ${n(toRead.length)} tiles in ${((Date.now() - t0) / 1000).toFixed(1)}s`)
 

@@ -1,0 +1,37 @@
+{
+  "schema": "eval-reference/1",
+  "title": "Island / country populations to check r6 bounding-box sums against",
+  "source": "United Nations, Department of Economic and Social Affairs, Population Division, World Population Prospects 2022, total population as of 1 July 2023 (medium variant), https://population.un.org/wpp/",
+  "provenance": "Values and boxes as used by the data review of 2026-11-30 (its scratch audit.mjs / audit2.mjs), committed here so the eval does not depend on a scratch directory. Not re-checked against the UN download in the commit that added them (no network). Three are WPP country totals adjusted to the island the box can isolate; each adjustment is stated in `note`.",
+  "boxSemantics": "A cell counts when its stored centroid (lng, lat) lies strictly inside at least one `include` box and in no `exclude` box. Boxes are [west, south, east, north] in degrees.",
+  "places": [
+    { "name": "Iceland", "ref": 375319, "include": [[-25, 63, -13, 67]], "exclude": [] },
+    { "name": "New Zealand", "ref": 5228100, "include": [[166, -47.6, 179, -34]], "exclude": [] },
+    {
+      "name": "Japan",
+      "ref": 123294513,
+      "include": [[128.5, 30, 146, 45.6], [122.9, 24, 131.5, 30]],
+      "exclude": [[128.5, 34.75, 129.7, 45.6], [128.5, 41.6, 139, 45.6]],
+      "note": "the excluded boxes keep South Korea's southern coast and Russia's Primorye out"
+    },
+    { "name": "Madagascar", "ref": 30325732, "include": [[43, -26, 51, -11.9]], "exclude": [[43, -13.2, 46, -11.9]], "note": "excludes Mayotte / the Comoros corner" },
+    { "name": "Sri Lanka", "ref": 21893579, "include": [[79.5, 5.8, 82, 9.9]], "exclude": [] },
+    {
+      "name": "Australia",
+      "ref": 26439111,
+      "include": [[112, -44, 154, -11], [142, -11, 144, -10.5]],
+      "exclude": [],
+      "note": "the review's second box (audit2.mjs): stops at 11° S except over Cape York, to keep Timor and Rote out"
+    },
+    {
+      "name": "Great Britain (+ Isle of Man)",
+      "ref": 65910802,
+      "include": [[-8, 49.9, 2, 61]],
+      "exclude": [[-8, 51.3, -5.35, 55.45], [1.0, 49.9, 2, 51.05]],
+      "note": "UK 67,736,802 − Northern Ireland ≈ 1,910,000 + Isle of Man ≈ 84,000"
+    },
+    { "name": "Taiwan (main island)", "ref": 23673276, "include": [[119.9, 21.8, 122.1, 25.4]], "exclude": [], "note": "WPP 23,923,276 − ≈ 250,000 on Kinmen, Matsu and Penghu outliers" },
+    { "name": "Ireland (island)", "ref": 6966935, "include": [[-10.7, 51.3, -5.35, 55.45]], "exclude": [], "note": "Ireland 5,056,935 + Northern Ireland ≈ 1,910,000" },
+    { "name": "Cuba", "ref": 11194449, "include": [[-85.1, 19.8, -74.1, 23.3]], "exclude": [[-80.5, 23.0, -77, 23.3]], "note": "excludes the Bahamas' southern cays" }
+  ]
+}

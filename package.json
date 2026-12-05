@@ -19,6 +19,8 @@
     "gate": "node scripts/factory/gate.mjs",
     "queue": "node scripts/factory/queue.mjs",
     "check:freshness": "node scripts/check_freshness.mjs",
+    "eval": "node scripts/eval/eval.mjs",
+    "bench:gpu": "node scripts/bench/gpu_bench.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -28,6 +30,7 @@
     "@deck.gl/mesh-layers": "^9.3.3",
     "@deck.gl/react": "^9.3.3",
     "@luma.gl/engine": "^9.3.3",
+    "earcut": "^2.2.4",
     "h3-js": "^4.4.0",
     "hyparquet": "^1.26.0",
     "react": "^19.2.6",

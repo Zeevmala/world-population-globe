@@ -3,7 +3,7 @@ import { _GlobeViewport as GlobeViewport } from '@deck.gl/core'
 // deck.gl's own BitmapLayer mesh builder (not in the package's exports map, so by path).
 import createMesh from '../../node_modules/@deck.gl/layers/dist/bitmap-layer/create-mesh.js'
 import { globeBitmapMesh } from './globeBitmapMesh'
-import { buildNightLayer } from '../layers/nightLayer'
+import { buildNightLayer, buildReliefDetailLayer } from '../layers/nightLayer'
 
 const WORLD_QUAD = [
   [-180, -90],
@@ -76,5 +76,34 @@ describe('buildNightLayer', () => {
     expect(props.desaturate).toBe(0)
     const mesh = (layer as unknown as { _createMesh(): ReturnType<typeof globeBitmapMesh> })._createMesh()
     expect(mesh.vertexCount).toBe(360 * 180 * 6)
+  })
+})
+
+describe('a relief detail cell’s mesh', () => {
+  it('has exactly the globe mesh’s vertices over its bounds (same depth, no z-fighting) and spans its whole image', () => {
+    const world = globeBitmapMesh(1)
+    const worldAt = new Map<string, true>()
+    for (let i = 0; i < world.positions.length / 3; i++) worldAt.set(`${world.positions[i * 3]},${world.positions[i * 3 + 1]}`, true)
+    for (const bounds of [[30, 20, 40, 30], [-180, -60, -170, -50], [170, 70, 180, 80]] as [number, number, number, number][]) {
+      const cell = globeBitmapMesh(1, bounds)
+      expect(cell.vertexCount).toBe(10 * 10 * 6)
+      for (let i = 0; i < cell.positions.length / 3; i++) {
+        const [lng, lat] = [cell.positions[i * 3], cell.positions[i * 3 + 1]]
+        expect(worldAt.has(`${lng},${lat}`)).toBe(true)
+        // u west→east over the cell, v north→south: the image's first row is the north edge.
+        expect(cell.texCoords[i * 2]).toBeCloseTo((lng - bounds[0]) / 10, 6)
+        expect(cell.texCoords[i * 2 + 1]).toBeCloseTo((bounds[3] - lat) / 10, 6)
+      }
+    }
+  })
+
+  it('buildReliefDetailLayer draws a cell on its own mesh, over its bounds, unpickable', () => {
+    const layer = buildReliefDetailLayer('30_20', { width: 512, height: 512 } as ImageBitmap, [30, 20, 40, 30])
+    expect(layer.id).toBe('earth-relief-detail-30_20')
+    expect(layer.props.pickable).toBe(false)
+    expect((layer.props as unknown as { bounds: number[] }).bounds).toEqual([30, 20, 40, 30])
+    const mesh = (layer as unknown as { _createMesh(): ReturnType<typeof globeBitmapMesh> })._createMesh()
+    expect(mesh.vertexCount).toBe(10 * 10 * 6)
+    expect(Math.min(...mesh.positions.filter((_, i) => i % 3 === 0))).toBe(30)
   })
 })

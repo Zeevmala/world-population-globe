@@ -150,6 +150,23 @@ describe('(a) latitude and canvas move the thresholds the way the model says', (
     }
   })
 
+  it('at one zoom and latitude the tier steps coarser as the canvas grows', () => {
+    // Canvas outermost of the sweep, so each canvas's band is computed once for its four zooms —
+    // with the zoom outside it, every canvas was evicted (CACHED_CANVASES) and computed four times.
+    const ZOOMS = [4.5, 5.5, 7, 8.5]
+    for (const lat of [0, 35.68, 60]) {
+      const last = ZOOMS.map(() => Infinity)
+      for (let width = 320; width <= 3840; width += 64) {
+        const canvas = { width, height: Math.round((width * 9) / 16) }
+        ZOOMS.forEach((zoom, k) => {
+          const i = wantedIndex(view(0, lat, zoom), canvas, lods)
+          expect(i, `${width} px lat ${lat} z ${zoom}`).toBeLessThanOrEqual(last[k])
+          last[k] = i
+        })
+      }
+    }
+  }, 60_000)
+
   it('where the window rule decides, latitude moves the threshold down overall, stepping up < 0.15 at 1° band edges', () => {
     // The window rule is measured once per 1° band at its poleward edge, so within a band the
     // threshold falls smoothly with log2(cos φ) and at each band edge steps up by the band's
@@ -169,20 +186,92 @@ describe('(a) latitude and canvas move the thresholds the way the model says', (
       }
     }
   }, 60_000) // measures all 86 latitude bands on five canvases (~12 ms each)
+})
 
-  it('at one zoom and latitude the tier steps coarser as the canvas grows', () => {
-    for (const lat of [0, 35.68, 60]) {
-      for (const zoom of [4.5, 5.5, 7, 8.5]) {
-        let last = Infinity
-        for (let width = 320; width <= 3840; width += 64) {
-          const canvas = { width, height: Math.round((width * 9) / 16) }
-          const i = wantedIndex(view(0, lat, zoom), canvas, lods)
-          expect(i).toBeLessThanOrEqual(last)
-          last = i
+describe('(c) no flapping at a threshold — in zoom, latitude, canvas, or all three', () => {
+  /** Run a parked view through `frames` jittered frames, feeding the tier on screen back. */
+  function park(frame: (t: number) => { lat: number; zoom: number; canvas: Canvas }, frames = 400): string[] {
+    let active: string | null = null
+    const seen: string[] = []
+    for (let t = 0; t < frames; t++) {
+      const { lat, zoom, canvas } = frame(t)
+      active = lods[wantedIndex(view(10, lat, zoom), canvas, lods, active)].lod
+      if (seen[seen.length - 1] !== active) seen.push(active)
+    }
+    return seen
+  }
+  const jitter = (t: number, amp: number) => amp * Math.sin(t * 1.7) * Math.cos(t * 0.31)
+
+  it('parked on ANY 1° band edge (where the cache cell changes), at each tier’s threshold either side of it: no flapping', () => {
+    // The weight of the smallest cells a window can meet changes with the band (an
+    // icosahedron vertex's latitude coming closer), so every band edge is a step of its own
+    // (≤ 0.09 zoom, tested above): parked on each, in both hemispheres, at the threshold just
+    // equatorward and just poleward of it, latitude jitter changes the tier at most once.
+    let parks = 0
+    // Right after the latitude sweep, its canvases in reverse: four of the five still have every
+    // band cached (CACHED_CANVASES), so this measures one canvas's 86 bands, not five. Order
+    // only changes the time — every canvas, tier and edge is parked on either way.
+    for (const canvas of [WIDE, PHONE, C1920, C1280, HARNESS]) {
+      for (const lod of ['r5', 'mid', 'r7', 'r8']) {
+        for (let edge = 1; edge <= 85; edge++) {
+          for (const sign of [1, -1]) {
+            for (const z0 of [entryOf(lod, edge - 1e-6, canvas), entryOf(lod, edge, canvas)]) {
+              const seen = park((t) => ({ lat: sign * (edge + jitter(t, 0.05)), zoom: z0, canvas }), 60)
+              expect(seen.length, `${canvas.width}×${canvas.height} ${lod} edge ${sign * edge}`).toBeLessThanOrEqual(2)
+              parks++
+            }
+          }
+        }
+      }
+    }
+    expect(parks).toBe(5 * 4 * 85 * 4)
+  }, 120_000)
+
+  it.each([['r5'], ['mid'], ['r7'], ['r8']])('parked on the %s threshold, the tier changes at most once', (lod) => {
+    const lat0 = 35.68
+    const z0 = entryOf(lod, lat0, C1280)
+    // Zoom alone (±0.01), latitude alone (±0.1° — 0.0025 zoom of shift at 35°), canvas
+    // alone (±2 px), and all three together: at most one change, never back.
+    const cases = [
+      (t: number) => ({ lat: lat0, zoom: z0 + jitter(t, 0.01), canvas: C1280 }),
+      (t: number) => ({ lat: lat0 + jitter(t, 0.1), zoom: z0, canvas: C1280 }),
+      (t: number) => ({ lat: lat0, zoom: z0, canvas: { width: 1280 + Math.round(jitter(t, 2)), height: 800 + Math.round(jitter(t + 3, 2)) } }),
+      (t: number) => ({
+        lat: lat0 + jitter(t + 1, 0.1),
+        zoom: z0 + jitter(t + 2, 0.01),
+        canvas: { width: 1280 + Math.round(jitter(t, 2)), height: 800 + Math.round(jitter(t + 3, 2)) },
+      }),
+    ]
+    for (const c of cases) expect(park(c).length).toBeLessThanOrEqual(2)
+  })
+
+  it('parked on a 1° band edge where the threshold steps up most (84° N), latitude jitter does not flap', () => {
+    for (const canvas of [HARNESS, C1280, C1920, PHONE, WIDE]) {
+      for (const lod of ['r5', 'mid', 'r7', 'r8']) {
+        for (const z0 of [entryOf(lod, 83.999, canvas), entryOf(lod, 84, canvas)]) {
+          expect(park((t) => ({ lat: 84 + jitter(t, 0.05), zoom: z0, canvas })).length).toBeLessThanOrEqual(2)
         }
       }
     }
   }, 60_000)
+
+  it('a deliberate move past the hysteresis still switches — in either direction, by any of the three', () => {
+    const z0 = entryOf('mid', 0, C1280)
+    expect(park((t) => ({ lat: 0, zoom: z0 + (t < 200 ? 0.01 : -0.2), canvas: C1280 }))).toEqual(['mid', 'r5'])
+    // Latitude: r6's threshold falls as the view moves north, so a view held at one zoom
+    // enters r6 going north and leaves it coming back past the hysteresis.
+    const z = entryOf('mid', 0, C1280) - 0.2
+    expect(park((t) => ({ lat: t < 200 ? 50 : 0, zoom: z, canvas: C1280 }))).toEqual(['mid', 'r5'])
+    // Canvas: shrinking the canvas lowers the threshold; growing it back past the slack yields.
+    expect(park((t) => ({ lat: 0, zoom: z0 - 0.05, canvas: t < 200 ? { width: 900, height: 600 } : C1920 }))).toEqual(['mid', 'r5'])
+  })
+
+  it('the slack is the same 0.15 zoom of threshold whichever input moves', () => {
+    const z0 = entryOf('r7', 0, C1280)
+    expect(lodAt(0, 0, z0 - TIER_HYSTERESIS + 1e-9, C1280, 'r7')).toBe('r7')
+    expect(lodAt(0, 0, z0 - TIER_HYSTERESIS - 1e-9, C1280, 'r7')).toBe('mid')
+    expect(lodAt(0, 0, z0 - 1e-9, C1280, 'mid')).toBe('mid') // no early entry
+  })
 })
 
 describe('order, floor and extremes', () => {
@@ -259,89 +348,6 @@ describe('order, floor and extremes', () => {
     const m = coldBandCount()
     bandThresholds(lods, canvases[canvases.length - 1], lat)
     expect(coldBandCount()).toBe(m)
-  })
-})
-
-describe('(c) no flapping at a threshold — in zoom, latitude, canvas, or all three', () => {
-  /** Run a parked view through `frames` jittered frames, feeding the tier on screen back. */
-  function park(frame: (t: number) => { lat: number; zoom: number; canvas: Canvas }, frames = 400): string[] {
-    let active: string | null = null
-    const seen: string[] = []
-    for (let t = 0; t < frames; t++) {
-      const { lat, zoom, canvas } = frame(t)
-      active = lods[wantedIndex(view(10, lat, zoom), canvas, lods, active)].lod
-      if (seen[seen.length - 1] !== active) seen.push(active)
-    }
-    return seen
-  }
-  const jitter = (t: number, amp: number) => amp * Math.sin(t * 1.7) * Math.cos(t * 0.31)
-
-  it.each([['r5'], ['mid'], ['r7'], ['r8']])('parked on the %s threshold, the tier changes at most once', (lod) => {
-    const lat0 = 35.68
-    const z0 = entryOf(lod, lat0, C1280)
-    // Zoom alone (±0.01), latitude alone (±0.1° — 0.0025 zoom of shift at 35°), canvas
-    // alone (±2 px), and all three together: at most one change, never back.
-    const cases = [
-      (t: number) => ({ lat: lat0, zoom: z0 + jitter(t, 0.01), canvas: C1280 }),
-      (t: number) => ({ lat: lat0 + jitter(t, 0.1), zoom: z0, canvas: C1280 }),
-      (t: number) => ({ lat: lat0, zoom: z0, canvas: { width: 1280 + Math.round(jitter(t, 2)), height: 800 + Math.round(jitter(t + 3, 2)) } }),
-      (t: number) => ({
-        lat: lat0 + jitter(t + 1, 0.1),
-        zoom: z0 + jitter(t + 2, 0.01),
-        canvas: { width: 1280 + Math.round(jitter(t, 2)), height: 800 + Math.round(jitter(t + 3, 2)) },
-      }),
-    ]
-    for (const c of cases) expect(park(c).length).toBeLessThanOrEqual(2)
-  })
-
-  it('parked on a 1° band edge where the threshold steps up most (84° N), latitude jitter does not flap', () => {
-    for (const canvas of [HARNESS, C1280, C1920, PHONE, WIDE]) {
-      for (const lod of ['r5', 'mid', 'r7', 'r8']) {
-        for (const z0 of [entryOf(lod, 83.999, canvas), entryOf(lod, 84, canvas)]) {
-          expect(park((t) => ({ lat: 84 + jitter(t, 0.05), zoom: z0, canvas })).length).toBeLessThanOrEqual(2)
-        }
-      }
-    }
-  }, 60_000)
-
-  it('parked on ANY 1° band edge (where the cache cell changes), at each tier’s threshold either side of it: no flapping', () => {
-    // The weight of the smallest cells a window can meet changes with the band (an
-    // icosahedron vertex's latitude coming closer), so every band edge is a step of its own
-    // (≤ 0.09 zoom, tested above): parked on each, in both hemispheres, at the threshold just
-    // equatorward and just poleward of it, latitude jitter changes the tier at most once.
-    let parks = 0
-    for (const canvas of [HARNESS, C1280, C1920, PHONE, WIDE]) {
-      for (const lod of ['r5', 'mid', 'r7', 'r8']) {
-        for (let edge = 1; edge <= 85; edge++) {
-          for (const sign of [1, -1]) {
-            for (const z0 of [entryOf(lod, edge - 1e-6, canvas), entryOf(lod, edge, canvas)]) {
-              const seen = park((t) => ({ lat: sign * (edge + jitter(t, 0.05)), zoom: z0, canvas }), 60)
-              expect(seen.length, `${canvas.width}×${canvas.height} ${lod} edge ${sign * edge}`).toBeLessThanOrEqual(2)
-              parks++
-            }
-          }
-        }
-      }
-    }
-    expect(parks).toBe(5 * 4 * 85 * 4)
-  }, 120_000)
-
-  it('a deliberate move past the hysteresis still switches — in either direction, by any of the three', () => {
-    const z0 = entryOf('mid', 0, C1280)
-    expect(park((t) => ({ lat: 0, zoom: z0 + (t < 200 ? 0.01 : -0.2), canvas: C1280 }))).toEqual(['mid', 'r5'])
-    // Latitude: r6's threshold falls as the view moves north, so a view held at one zoom
-    // enters r6 going north and leaves it coming back past the hysteresis.
-    const z = entryOf('mid', 0, C1280) - 0.2
-    expect(park((t) => ({ lat: t < 200 ? 50 : 0, zoom: z, canvas: C1280 }))).toEqual(['mid', 'r5'])
-    // Canvas: shrinking the canvas lowers the threshold; growing it back past the slack yields.
-    expect(park((t) => ({ lat: 0, zoom: z0 - 0.05, canvas: t < 200 ? { width: 900, height: 600 } : C1920 }))).toEqual(['mid', 'r5'])
-  })
-
-  it('the slack is the same 0.15 zoom of threshold whichever input moves', () => {
-    const z0 = entryOf('r7', 0, C1280)
-    expect(lodAt(0, 0, z0 - TIER_HYSTERESIS + 1e-9, C1280, 'r7')).toBe('r7')
-    expect(lodAt(0, 0, z0 - TIER_HYSTERESIS - 1e-9, C1280, 'r7')).toBe('mid')
-    expect(lodAt(0, 0, z0 - 1e-9, C1280, 'mid')).toBe('mid') // no early entry
   })
 })
 

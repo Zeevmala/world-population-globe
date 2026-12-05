@@ -2,10 +2,12 @@ import type { GlobeViewState, LodData, LodEntry, Manifest, TileSet } from '../ty
 // `.ts` extension: `scripts/bench/*.mjs` import this module under Node's native type stripping.
 import { bucketKey, bucketView, cameraFor, cullBucket, cullWindow } from './footprint.ts'
 import type { Canvas, CullBucket } from './footprint.ts'
-import { TIER_HYSTERESIS, bandThresholds, latitudeShift } from './tierBands.ts'
+import { TIER_HYSTERESIS, bandThresholds, latitudeShift, wantedIndex } from './tierBands.ts'
+import { flightDestination } from './flight.ts'
+import type { Flight } from './flight.ts'
 
 /** Hard cap on rendered cells per frame for the dense tier (perf guard). */
-const MAX_RENDERED_CELLS = 120_000
+export const MAX_RENDERED_CELLS = 120_000
 
 /**
  * A tier's threshold for this view, lowered by the hysteresis band while it is the tier on
@@ -51,10 +53,7 @@ export function pickLod(
  * both streaming, except while the coarser is on screen and the finer is loading, or the
  * finer is held inside its hysteresis.
  *
- * `flight`: while a fly-to is under way, the tier its destination wants (`tierPlan.ts`
- * `flightTier`). A tier the camera merely passes through on the way — neither on screen
- * nor where the flight ends — does not stream: its tiles would be for views shown for a
- * frame or two, and they compete with the destination's.
+ * Not consulted during a flight: {@link streamView} decides then.
  */
 export function streamWanted(
   lods: readonly LodEntry[],
@@ -62,15 +61,52 @@ export function streamWanted(
   view: GlobeViewState,
   canvas: Canvas,
   activeLod?: string | null,
-  flight?: string | null,
 ): boolean {
   const t = bandThresholds(lods, canvas, view.latitude)
   const lat = latitudeShift(view.latitude)
-  const entry = lods[i]
   if (view.zoom < entryAt(t, lods, i, lat, activeLod)) return false
-  if (entry.lod === activeLod) return true
-  if (i + 1 < lods.length && view.zoom >= t[i + 1] + lat) return false
-  return flight == null || flight === entry.lod
+  if (lods[i].lod === activeLod) return true
+  return !(i + 1 < lods.length && view.zoom >= t[i + 1] + lat)
+}
+
+/**
+ * The view whose tile key tiled tier `lods[i]`'s stream serves (`useTileStreaming`), or
+ * null when the tier does not stream.
+ *
+ * With no flight under way: the camera, while {@link streamWanted}.
+ *
+ * While a fly-to is under way (`flight`, the store's `flyTarget`, cleared on landing): the
+ * flight's destination ({@link flightDestination}) for the one tier that view wants
+ * (`wantedIndex`, as `tierPlan.ts` `flightTier`), from take-off — its tiles are known the
+ * moment the flight starts, and the tween ends on exactly that view, so the key served at
+ * take-off is the key the camera has on landing and nothing is served twice. Every other
+ * tiled tier, including the one on screen at take-off, does not stream: a key for a view
+ * the camera passes through would fetch tiles shown for a frame or two (or never), in
+ * competition with the destination's. A flight that ends on a whole tier, or below every
+ * tiled band, streams nothing. Selection is not involved: the tier draws only once its
+ * published tiles cover the camera (`selectActive`).
+ *
+ * Except for the tier on screen during a zoom nudge ({@link Flight.zoomOnly}: the store's
+ * `zoomBy` sets `flyTarget` too, so this rule runs on every +/− click): it keeps following
+ * the camera, as with no flight. Serving it the target-zoom key instead would publish that
+ * key's smaller parent set at once (its tiles are already cached), and the tier would stop
+ * covering the camera — still near the start zoom — and drop to the tier below for the
+ * first half of the tween (`flight.test.ts`, "a zoom nudge never uncovers…"). A tier the
+ * nudge is heading into is not on screen, so it still gets the destination key early.
+ */
+export function streamView(
+  lods: readonly LodEntry[],
+  i: number,
+  view: GlobeViewState,
+  canvas: Canvas,
+  activeLod?: string | null,
+  flight?: Flight | null,
+): GlobeViewState | null {
+  if (flight && !(flight.zoomOnly && lods[i]?.lod === activeLod)) {
+    const dest = flightDestination(flight, view)
+    return lods.length && wantedIndex(dest, canvas, lods) === i ? dest : null
+  }
+  return streamWanted(lods, i, view, canvas, activeLod) ? view : null
 }
 
 /** Does a tiled tier's published set draw the whole screen of this view? (`lib/tiles.ts` `tileSetCovers`) */
@@ -173,12 +209,14 @@ export function cullKeyFor(data: LodData | undefined, view: GlobeViewState, canv
 
 /**
  * Per-tier unit vectors (three float32 columns) — what the cull tests instead of paying
- * four trig calls per cell on every re-cull. Built once per tier object on its first cull
+ * four trig calls per cell on every re-cull, and what the density encoding's area model
+ * reads per drawn cell (`cellDensity.ts`). Built once per tier object on its first use
  * and dropped with it (weak key). 12 B per cell: 4.7 MB for r5 (393,791 cells), 24.2 MB
- * for mid (2,016,971 cells), 12 B × the merged cell count of each published tile set; no other
- * tier is culled (the overview renders whole). Float32 places a cell within ~1 m.
+ * for mid (2,016,971 cells), 12 B × the merged cell count of each published tile set, and
+ * 0.86 MB for the overview (71,283 cells; never culled, built for the density only).
+ * Float32 places a cell within ~1 m.
  */
-interface UnitColumns {
+export interface UnitColumns {
   x: Float32Array
   y: Float32Array
   z: Float32Array
@@ -188,21 +226,49 @@ const F32_SLACK = 4e-7
 
 const unitColumns = new WeakMap<LodData, UnitColumns>()
 
-function unitVectors(data: LodData): UnitColumns {
-  let u = unitColumns.get(data)
-  if (u) return u
+export function unitVectors(data: LodData): UnitColumns {
+  return drain(unitVectorSteps(data))
+}
+
+/**
+ * Run a resumable computation (one of the `…Steps` generators here and in `columnGeometry.ts`,
+ * `cellDensity.ts`) to its end in one go — what every caller but the idle-time warming does
+ * (`tierWarm.ts`), so the warmed and the one-shot result come from the same code.
+ */
+export function drain<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const r = steps.next()
+    if (r.done) return r.value
+  }
+}
+
+/**
+ * {@link unitVectors} as resumable steps: yields after every `chunk` cells (never, with the
+ * default), and caches the columns only once all are filled — a cancelled warm-up leaves no
+ * half-built entry. Per cell the same arithmetic whatever the chunking.
+ */
+export function* unitVectorSteps(data: LodData, chunk = Infinity): Generator<void, UnitColumns> {
+  const cached = unitColumns.get(data)
+  if (cached) return cached
   const { lng, lat } = data
   const n = lng.length
-  u = { x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n) }
+  const u: UnitColumns = { x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n) }
   const DEG = Math.PI / 180
-  for (let i = 0; i < n; i++) {
-    const p = lat[i] * DEG
-    const l = lng[i] * DEG
-    const cp = Math.cos(p)
-    u.x[i] = cp * Math.cos(l)
-    u.y[i] = cp * Math.sin(l)
-    u.z[i] = Math.sin(p)
+  for (let start = 0; start < n; start += chunk) {
+    const end = Math.min(n, start + chunk)
+    for (let i = start; i < end; i++) {
+      const p = lat[i] * DEG
+      const l = lng[i] * DEG
+      const cp = Math.cos(p)
+      u.x[i] = cp * Math.cos(l)
+      u.y[i] = cp * Math.sin(l)
+      u.z[i] = Math.sin(p)
+    }
+    if (end < n) yield
   }
+  // Built meanwhile by a one-shot call (same values): keep the one already handed out.
+  const raced = unitColumns.get(data)
+  if (raced) return raced
   unitColumns.set(data, u)
   return u
 }
@@ -219,8 +285,18 @@ function unitVectors(data: LodData): UnitColumns {
  * antimeridian: nothing here is in longitude/latitude.
  */
 export function cullWindowCells(data: LodData, view: GlobeViewState, canvas: Canvas): number[] {
+  return drain(cullWindowSteps(data, view, canvas))
+}
+
+/** {@link cullWindowCells} as resumable steps: yields after every `chunk` cells scanned. */
+function* cullWindowSteps(
+  data: LodData,
+  view: GlobeViewState,
+  canvas: Canvas,
+  chunk = Infinity,
+): Generator<void, number[]> {
   const w = cullWindow(cullBucket(view, canvas))
-  const { x: ux, y: uy, z: uz } = unitVectors(data)
+  const { x: ux, y: uy, z: uz } = yield* unitVectorSteps(data, chunk)
   const n = ux.length
   const [cx, cy, cz] = w.c0
   const [ex, ey, ez] = w.e0
@@ -237,19 +313,23 @@ export function cullWindowCells(data: LodData, view: GlobeViewState, canvas: Can
   const zHi = lat0 + cap >= Math.PI / 2 ? 2 : Math.sin(lat0 + cap) + F32_SLACK
 
   const inside: number[] = []
-  for (let i = 0; i < n; i++) {
-    const z0 = uz[i]
-    if (z0 < zLo || z0 > zHi) continue
-    const x0 = ux[i]
-    const y0 = uy[i]
-    const d = x0 * cx + y0 * cy + z0 * cz
-    if (d < cosCap) continue
-    const depth = kc - d // > 0: kc > 1 ≥ d (a cap-only window has infinite bounds)
-    const x = x0 * ex + y0 * ey + z0 * ez
-    if (x < xMin * depth || x > xMax * depth) continue
-    const y = x0 * nx + y0 * ny + z0 * nz
-    if (y < yMin * depth || y > yMax * depth) continue
-    inside.push(i)
+  for (let start = 0; start < n; start += chunk) {
+    const end = Math.min(n, start + chunk)
+    for (let i = start; i < end; i++) {
+      const z0 = uz[i]
+      if (z0 < zLo || z0 > zHi) continue
+      const x0 = ux[i]
+      const y0 = uy[i]
+      const d = x0 * cx + y0 * cy + z0 * cz
+      if (d < cosCap) continue
+      const depth = kc - d // > 0: kc > 1 ≥ d (a cap-only window has infinite bounds)
+      const x = x0 * ex + y0 * ey + z0 * ez
+      if (x < xMin * depth || x > xMax * depth) continue
+      const y = x0 * nx + y0 * ny + z0 * nz
+      if (y < yMin * depth || y > yMax * depth) continue
+      inside.push(i)
+    }
+    if (end < n) yield
   }
   return inside
 }
@@ -270,7 +350,7 @@ export function cullWindowCells(data: LodData, view: GlobeViewState, canvas: Can
  * same float32 unit vectors, widened by half a pixel and {@link F32_SLACK} at the
  * horizon so rounding can only promote a cell on the edge, never demote one.
  */
-function keepPastCap(inside: number[], u: UnitColumns, population: Float32Array, bucket: CullBucket): Uint32Array {
+function keepPastCap(inside: number[], u: UnitColumns, population: Float32Array, bucket: CullBucket, cap: number): Uint32Array {
   const cam = cameraFor(bucketView(bucket), { width: bucket.width, height: bucket.height })
   const [cx, cy, cz] = cam.c
   const [ex, ey, ez] = cam.e
@@ -296,11 +376,11 @@ function keepPastCap(inside: number[], u: UnitColumns, population: Float32Array,
       marginCells.push(i)
     }
   }
-  if (shown.length >= MAX_RENDERED_CELLS) return topKByPopulation(shown, population, MAX_RENDERED_CELLS)
+  if (shown.length >= cap) return topKByPopulation(shown, population, cap)
   // Ranked by position in the margin list (`nearness` is indexed by it), then mapped back.
   const positions = Array.from(marginCells.keys())
-  const kept = topKByPopulation(positions, nearness, MAX_RENDERED_CELLS - shown.length)
-  const out = new Uint32Array(MAX_RENDERED_CELLS)
+  const kept = topKByPopulation(positions, nearness, cap - shown.length)
+  const out = new Uint32Array(cap)
   out.set(shown)
   let o = shown.length
   for (const m of kept) out[o++] = marginCells[m]
@@ -315,20 +395,43 @@ function keepPastCap(inside: number[], u: UnitColumns, population: Float32Array,
  * around it: a cap around a 16:10 canvas is ~3× its area and would spend the 120 k cap
  * off screen. Past the cap, what is kept is a function of the key alone: the key's
  * reference view's on-screen cells, then the margin nearest them ({@link keepPastCap}).
+ *
+ * `cap` is the shipped {@link MAX_RENDERED_CELLS} for every caller but the GPU benchmark
+ * (`src/bench/gpuBench.ts`, loaded only under `?bench=gpu`), which draws 200 k and 300 k
+ * cells to time them. It moves only the past-cap selection: whether a tier is culled at all
+ * still reads the shipped constant, and so does tier selection (`tierBands.ts` `CAP`).
  */
 export function cullForView(
   data: LodData | undefined,
   view: GlobeViewState,
   canvas: Canvas,
+  cap: number = MAX_RENDERED_CELLS,
 ): CullResult {
+  return drain(cullSteps(data, view, canvas, cap))
+}
+
+/**
+ * {@link cullForView} as resumable steps, yielding after every `chunk` cells of the unit-vector
+ * build and of the window scan — what the idle-time warming of the next tier runs a slice at a
+ * time (`tierWarm.ts`). The result is the one-shot call's, value for value: the chunking only
+ * decides where the loops pause. The past-cap ranking (a safety net the committed data never
+ * reaches) runs in one step.
+ */
+export function* cullSteps(
+  data: LodData | undefined,
+  view: GlobeViewState,
+  canvas: Canvas,
+  cap: number = MAX_RENDERED_CELLS,
+  chunk = Infinity,
+): Generator<void, CullResult> {
   if (!data) return { indices: null, key: 'none' }
   if (data.h3.length <= MAX_RENDERED_CELLS) {
     return { indices: null, key: `${data.lod}:all` }
   }
-  const inside = cullWindowCells(data, view, canvas)
+  const inside = yield* cullWindowSteps(data, view, canvas, chunk)
   const indices =
-    inside.length > MAX_RENDERED_CELLS
-      ? keepPastCap(inside, unitVectors(data), data.population, cullBucket(view, canvas))
+    inside.length > cap
+      ? keepPastCap(inside, unitVectors(data), data.population, cullBucket(view, canvas), cap)
       : Uint32Array.from(inside)
   return { indices, key: cullKeyFor(data, view, canvas) }
 }
