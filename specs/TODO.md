@@ -43,21 +43,7 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Queue
 
-- [ ] Curate the knowledge inbox: owner 2026-12-03, group "Housekeeping". 110+ entries
-      wait in `knowledge/INBOX.md`; `factory.inbox_waiting` scores 0. Follow
-      `knowledge/README.md`'s curation rules exactly (this item IS a curation pass: the
-      maker here is the curator and may edit notes under `knowledge/`; it may not touch
-      CLAUDE.md's invariants, `scripts/factory/**` or anything the README forbids): turn
-      each inbox entry into a note entry under the right topic (or mark it superseded
-      with the entry that supersedes it), keep `[owner]` rulings verbatim with their
-      date, update the index, and remove from the inbox only what was curated.
-      Accept: (a) every removed inbox entry is traceable to a note entry or a stated
-      "superseded by"; a table of counts (curated / superseded / left, with why) in the
-      Done note; (b) the checker spot-checks ≥ 15 entries against the code they describe
-      (the README's warning: two reviewers once got a handler wrong) — any wrong one is
-      withdrawn to the inbox; (c) `factory.inbox_waiting` ≤ 15; (d) no file outside
-      `knowledge/` and `specs/TODO.md` changes.
-      Gate: verify.
+(empty)
 
 ## Backlog (needs breakdown before queueing)
 
@@ -240,7 +226,7 @@ REPORT  : evidence in the Done note + commit body; sprint summary → PROJECT_ST
 
 ## Blocked
 
-BLOCKED: Curate the knowledge inbox — second checker FAIL on Accept (b), 2026-12-04 (tick 40). Tried: curation 172 → 7 waiting (150 curated / 15 superseded / 7 left), gate green twice; first checker found the deck controller-flags entry in `knowledge/globe-and-deck.md` false (pinch flags), one send-back rewrote it, a fresh checker found it still false (pinch inertia reports isPanning + isZooming; GlobeController disables rotate) plus one sentence in `lod-and-streaming.md` (r5 is culled too). Everything else passed both reviews (traceability, owner rulings byte-exact, scope, 61 of 63 spot-checks). Remedy is mechanical: withdraw that one entry to the inbox, fix the r5 sentence, re-review. Work kept in stash "factory: blocked — Curate the knowledge inbox" (this container only).
+(none)
 
 ## Done
 
@@ -2454,3 +2440,39 @@ BLOCKED: Curate the knowledge inbox — second checker FAIL on Accept (b), 2026-
       comment wrongly says `geometry.position` is origin-relative on the globe;
       `build_tiles.py` `SET threads = 1` has no try/finally; restate the unit-suite
       target (~25 s); split night basemap / search UI out of Globe, or record why not.
+
+- [x] Curate the knowledge inbox: owner 2026-12-03, group "Housekeeping". 110+ entries
+      wait in `knowledge/INBOX.md`; `factory.inbox_waiting` scores 0. Follow
+      `knowledge/README.md`'s curation rules exactly (this item IS a curation pass: the
+      maker here is the curator and may edit notes under `knowledge/`; it may not touch
+      CLAUDE.md's invariants, `scripts/factory/**` or anything the README forbids): turn
+      each inbox entry into a note entry under the right topic (or mark it superseded
+      with the entry that supersedes it), keep `[owner]` rulings verbatim with their
+      date, update the index, and remove from the inbox only what was curated.
+      Accept: (a) every removed inbox entry is traceable to a note entry or a stated
+      "superseded by"; a table of counts (curated / superseded / left, with why) in the
+      Done note; (b) the checker spot-checks ≥ 15 entries against the code they describe
+      (the README's warning: two reviewers once got a handler wrong) — any wrong one is
+      withdrawn to the inbox; (c) `factory.inbox_waiting` ≤ 15; (d) no file outside
+      `knowledge/` and `specs/TODO.md` changes.
+      Gate: verify.
+      DONE 2026-12-05 (tick 40; gate green: verify; checker 1 RETRY → one send-back →
+      checker 2 FAIL → BLOCKED at 7f80a3ca → owner unblocked 2026-12-05 → the wrong entry
+      withdrawn → checker 3 PASS a–d).
+      | entries of the 172 in the inbox | count | why |
+      |---|---|---|
+      | curated into a note entry | 149 | re-checked against HEAD first; merged ones named in the pass's map |
+      | superseded / already resolved | 15 | one line each in `knowledge/superseded.md` |
+      | left in the inbox | 8 | 2 need an owner decision on the loop contract; 2 need a committed probe; 1 unrecorded recollection; 1 harness-permission claim the pass may not test; 1 found wrong (whole tiers ARE sorted by H3); 1 withdrawn after two reviews found its curated form false (deck controller flags) |
+      `factory.inbox_waiting` 172 → 12 (the 8, plus 4 new from this tick). Eleven new topic
+      notes + `owner-rulings.md` (18 rulings byte-exact; 1 open question stays in the inbox);
+      README index updated. Three checkers spot-checked 90 entries against code: 88 right,
+      2 wrong (one withdrawn, one sentence corrected).
+      OWNER: (1) the curator added a rule to `knowledge/README.md` ("What a pass removes
+      stays traceable") — keep or strike; (2) open 2026-11-30 question: second FAIL →
+      BLOCKED stashed this whole pass for one entry although Accept (b) said "withdrawn";
+      (3) two CLAUDE.md corrections only the owner makes: the CI line omits the `render`
+      job; `qa:render` is called a stall gate though stalls only warn.
+      Leftovers: `known-gaps.md` lists ~a dozen stale comments/docs (pointers to INBOX.md
+      for rulings now in `owner-rulings.md`, the take-off level-up still in
+      `evals/judgments.json`) and a repeat-search defect — a ready housekeeping item.
