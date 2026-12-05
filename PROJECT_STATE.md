@@ -769,6 +769,51 @@ What these ticks cost, measured by the reviewers and not yet resolved:
 Still not verified here: anything GPU-side (frame times, how sides read), the real
 geocoder, a real failing network, the 5-minute rest in a browser, a screen-reader pass.
 
+## Status: Sprint 12 — the owner's 2026-12-03 rulings, worked through ✅ ON BRANCH (PR #4, not merged)
+
+Branch `claude/vibrant-cori-r9sfg2`, ticks 30–40, closed 2026-12-05 at the scorecard commit.
+Every tick: gate green, then a fresh checker; Done notes in `specs/TODO.md` carry the numbers.
+
+| Tick | Commit | What shipped |
+|---|---|---|
+| 30–32 | `7003e9ce` `9279b279` `48f3fd17` | pan retries capped at one burst a minute and zoom stops auto-rotate; a greyer, lighter low end; `npm run bench:gpu` |
+| 33 | `61cb5d34` | per-view relief detail cells for city zoom (370 cells, zoom-6 Terrain Tiles; 7 Greenland cells omitted — the source is bedrock there) |
+| 34 | `93911d13` | limb shading on the basemap (`1 − s·0.45·(1 − μ)^1.5`) |
+| 35 | `b3e35b05` | idle warming of the next tier before a switch |
+| 36 | `e5d42a41` | r5 requested at take-off, low fetch priority |
+| 37 | `81b009a0` | phone and search leftovers; HUD variants by pointer type |
+| 38 | `bbdddd95` | keyboard route to a cell's value: the globe is one labelled control, arrows pan, the settled centre cell is announced (one pick per settle) |
+| 39 | `08d5daa6` | Parquet fallback out of first paint (383.7 → 372.1 kB gzip JS), failed chunks no longer unmount the app, nine small fixes |
+| 40 | `f06d4f06` | knowledge inbox curated: 172 → 12 waiting, eleven topic notes, `owner-rulings.md` |
+
+Scorecard at close (`npm run eval -- --update`, measured headless on SwiftShader): render 71.2 ·
+tiling 94.0 · data 95.5 · carto 91.3 · ux 84.6 · globe 64.0 · delivery 73.5 · factory 80.8.
+The globe grades are reviewer judgments dated 2026-12-02 and are STALE: relief detail (tick 33)
+and limb shading (tick 34) shipped after them and have not been re-graded; their level-up text
+still asks for both.
+
+What did not hold:
+- Tick 40 was BLOCKED (`7f80a3ca`) after two reviews found the same curated entry false; the
+  owner unblocked it on 2026-12-05 and the entry was withdrawn to the inbox.
+- Tick 39: the Globe chunk is 278 kB against a 250 kB target (night basemap and search UI not
+  split); `npm test` is ~27 s against a 15 s target that cannot be met without cutting the sole
+  test of an invariant; `scripts/qa/first_use.mjs` has one flaky check.
+- Tick 38: on `_GlobeView` columns draw ~0.5 km from JS `viewport.project()` (SwiftShader only;
+  real-GPU size unknown) — anything "under the pointer" comes from a pick.
+- The pipeline's fixed row order (tick 39) was never rebuilt here (no `spatial` extension);
+  `public/data/**` is unchanged.
+
+Waiting on the owner:
+- Real hardware: `npm run bench:gpu` (decides the 120 k cap); NVDA / JAWS / VoiceOver on the
+  keyboard route; first paint over a real link; r8 detail timing after a take-off r5; the limb
+  at high zoom; a pipeline rebuild with `spatial`; the verify-live basemap checks on a deploy.
+- Taste: limb strength; whether the grey low end reads as "no data"; desktop footer inset at
+  ≤ 896 px tall.
+- Rulings: keep or strike the README rule the curator added; whether a curation pass withdraws
+  rather than blocks on a second FAIL (open since 2026-11-30); two CLAUDE.md corrections (the
+  CI line omits the `render` job; `qa:render` is called a stall gate though stalls only warn).
+- Next housekeeping item, ready to queue: `knowledge/known-gaps.md`.
+
 ## Iteration loop
 
 Human / sprint cadence (this file is the PM log):
