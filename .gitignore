@@ -37,3 +37,4 @@ __pycache__/
 # Throwaway worktrees (parallel-agent checkouts) and headless-QA artifacts
 .claude/worktrees/
 scripts/qa/out/
+.factory-run/
