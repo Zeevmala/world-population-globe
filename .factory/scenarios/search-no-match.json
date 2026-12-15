@@ -1,0 +1,21 @@
+{
+  "schema": "factory-drive/1",
+  "name": "search-no-match",
+  "description": "On desktop a search Nominatim has no answer for (an empty fixture) says so, Escape closes the list, and the camera stays at the hero view.",
+  "kind": "regression",
+  "viewport": "desktop",
+  "seed": 3,
+  "clock": { "at": "2026-06-21T09:00:00Z", "mode": "fixed" },
+  "network": { "fixtures": { "https://nominatim.openstreetmap.org/search*": "fixtures/nominatim-empty.json" } },
+  "steps": [
+    { "wait": "canvas", "timeout": 30000 },
+    { "until": { "status": "ready" }, "timeout": 90000 },
+    { "fill": ["role=combobox[name='Search for a place']", "Atlantis"] },
+    { "expect": { "selector": "#place-results li", "text": "^No places match “Atlantis”$" } },
+    { "expect": { "selector": "role=option", "count": 0 } },
+    { "press": ["role=combobox[name='Search for a place']", "Escape"] },
+    { "expect": { "selector": "#place-results", "count": 0 } },
+    { "state": { "flying": false, "zoom": { "between": [1.25, 1.35] }, "center": { "near": [25, 20], "within_m": 100 } } },
+    { "screenshot": "no-match" }
+  ]
+}

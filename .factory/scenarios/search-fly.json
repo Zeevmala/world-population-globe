@@ -1,0 +1,22 @@
+{
+  "schema": "factory-drive/1",
+  "name": "search-fly",
+  "description": "Typing Reykjavik asks Nominatim (answered from a fixture), lists its two places, and choosing the first jumps the camera there (reduced motion) at city zoom, where the streamed 400 m tier draws.",
+  "kind": "regression",
+  "viewport": "phone",
+  "seed": 2,
+  "clock": { "at": "2026-06-21T09:00:00Z", "mode": "fixed" },
+  "network": { "fixtures": { "https://nominatim.openstreetmap.org/search*": "fixtures/nominatim-reykjavik.json" } },
+  "steps": [
+    { "wait": "canvas", "timeout": 30000 },
+    { "until": { "status": "ready" }, "timeout": 90000 },
+    { "fill": ["role=combobox[name='Search for a place']", "Reykjavik"] },
+    { "expect": { "selector": "role=option", "count": 2 }, "note": "after the 350 ms debounce and the fixture answer" },
+    { "expect": { "selector": "#place-opt-0", "text": "^Reykjavík, Capital Region, Iceland$" } },
+    { "click": "#place-opt-0" },
+    { "until": { "flying": false, "center": { "near": [-21.9422, 64.146], "within_m": 50 }, "zoom": { "gte": 7 } } },
+    { "until": { "activeLod": "r8", "tiles.r8.status": "ready", "tiles.r8.cells": { "gt": 0 } }, "timeout": 90000, "note": "r8 tiles streamed from the site's own data/tiles" },
+    { "expect": { "selector": "[title='Cell size of the tier on screen']", "text": "^400 m cells$" } },
+    { "screenshot": "reykjavik" }
+  ]
+}

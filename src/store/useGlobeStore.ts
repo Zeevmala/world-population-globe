@@ -217,3 +217,29 @@ if (import.meta.env.DEV) {
   // The app's tier selection, for QA tooling that must agree with it (`scripts/qa/page-probe.mjs`).
   ;(globalThis as unknown as { __globeTiers?: { wantedIndex: typeof wantedIndex } }).__globeTiers = { wantedIndex }
 }
+
+// Scenario hook (the factory's evals/DRIVE.md): present only when its driver set
+// `window.__FACTORY__`. Small plain JSON, the parts a person would check by looking.
+// `center` is [lon, lat] (EPSG:4326).
+if (typeof window !== 'undefined' && (window as { __FACTORY__?: unknown }).__FACTORY__) {
+  const r = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d
+  ;(window as { __factory?: { state: () => unknown } }).__factory = {
+    state: () => {
+      const s = useGlobeStore.getState()
+      return {
+        status: s.status,
+        error: s.error,
+        activeLod: s.activeLod,
+        loaded: Object.keys(s.data).sort(),
+        tiles: Object.fromEntries(
+          Object.values(s.tiles).map((t) => [t.lod, { status: t.status, cells: t.data?.population.length ?? 0 }]),
+        ),
+        autoRotate: s.autoRotate,
+        flying: s.flyTarget !== null,
+        center: [r(s.viewState.longitude, 4), r(s.viewState.latitude, 4)],
+        zoom: r(s.viewState.zoom, 2),
+        basemap: { want: s.basemap.want, texture: s.basemap.texture, error: s.basemap.error },
+      }
+    },
+  }
+}
