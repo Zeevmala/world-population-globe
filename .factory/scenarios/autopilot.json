@@ -1,0 +1,15 @@
+{
+  "schema": "factory-drive/1",
+  "name": "autopilot",
+  "description": "Fifteen seeded presses on the HUD's buttons once the globe is ready; nothing may throw or log an error. Zoom, spin and search results are left out: under the CI runner's software WebGL each of those re-renders tens of thousands of columns per frame (PROJECT_STATE.md), which would outrun the driver's 120 s per scenario; search-fly covers a camera move.",
+  "kind": "regression",
+  "viewport": "phone",
+  "seed": 5,
+  "clock": { "at": "2026-06-21T09:00:00Z", "mode": "fixed" },
+  "steps": [
+    { "wait": "canvas", "timeout": 30000 },
+    { "until": { "status": "ready" }, "timeout": 90000 },
+    { "autopilot": { "actions": 15, "settle": 300, "selector": "button:not([aria-label^='Zoom']):not([aria-label='Auto-rotate']):not([aria-label='Pause rotation']):not([role=option])" } },
+    { "state": { "status": "ready", "error": null, "autoRotate": false } }
+  ]
+}
