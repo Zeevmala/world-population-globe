@@ -17,6 +17,6 @@
     { "until": { "flying": false, "center": { "near": [-21.9422, 64.146], "within_m": 50 }, "zoom": { "gte": 7 } } },
     { "until": { "activeLod": "r8", "tiles.r8.status": "ready", "tiles.r8.cells": { "gt": 0 } }, "timeout": 90000, "note": "r8 tiles streamed from the site's own data/tiles" },
     { "expect": { "selector": "[title='Cell size of the tier on screen']", "text": "^400 m cells$" } },
-    { "screenshot": "reykjavik" }
+    { "screenshot": "reykjavik", "timeout": 90000 }
   ]
 }
