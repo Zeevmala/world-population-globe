@@ -1,3 +1,5 @@
+> 2026-12-13: this file is no longer kept current; the daily "Road to production" issue (label `pm-report`) now carries the project's current state.
+
 # PROJECT_STATE — `world-population-globe`
 
 > PM tracker. Source of truth for sprint status and iteration loop.
