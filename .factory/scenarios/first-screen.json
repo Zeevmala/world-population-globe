@@ -1,0 +1,26 @@
+{
+  "schema": "factory-drive/1",
+  "name": "first-screen",
+  "description": "On a phone the globe draws the 22 km overview tier, framed at the portrait hero zoom, with the search, the control rail, the legend and the first-run cue; the cue's Start exploring closes it.",
+  "kind": "regression",
+  "viewport": "phone",
+  "seed": 1,
+  "clock": { "at": "2026-06-21T09:00:00Z", "mode": "fixed" },
+  "steps": [
+    { "wait": "canvas", "timeout": 30000 },
+    { "until": { "status": "ready", "activeLod": "overview" }, "timeout": 90000, "note": "manifest + overview.parquet decoded" },
+    { "state": { "error": null, "loaded": ["overview"], "autoRotate": false, "flying": false, "zoom": { "between": [1.85, 1.95] }, "center": { "near": [25, 20], "within_m": 100 } }, "note": "reduced motion: no idle spin" },
+    { "expect": { "selector": "h1", "text": "^World Population$" } },
+    { "expect": { "selector": "h1 + p", "text": "8\\.03B people" } },
+    { "expect": "role=combobox[name='Search for a place']" },
+    { "expect": "role=button[name='Zoom in']" },
+    { "expect": "role=button[name='Zoom out']" },
+    { "expect": "role=button[name='Reset view']" },
+    { "expect": "role=button[name='Night lights']" },
+    { "expect": { "selector": "[title='Cell size of the tier on screen']", "text": "^22 km cells$" } },
+    { "expect": { "selector": "section[aria-label='How to read this globe']", "text": "Every column is people" }, "timeout": 30000 },
+    { "screenshot": "globe" },
+    { "click": "role=button[name='Start exploring']" },
+    { "expect": { "selector": "section[aria-label='How to read this globe']", "count": 0 } }
+  ]
+}

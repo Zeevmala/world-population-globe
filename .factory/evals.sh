@@ -127,4 +127,8 @@ if [ -d dist ] && ! node "$E/page-check.mjs" --dir dist --base /world-population
   done
 fi
 
+# The owner's scenarios: the app driven with a fixed seed, clock and position (factory evals/DRIVE.md).
+# The same build and base as the page check above; Nominatim is answered from .factory/scenarios/fixtures.
+[ -d dist ] && [ -d .factory/scenarios ] && node "$E/drive.mjs" --dir dist --base /world-population-globe/ --scenarios .factory/scenarios --repeat 2
+
 exit 0

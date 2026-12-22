@@ -1,0 +1,24 @@
+[
+  {
+    "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+    "lat": "64.1459810",
+    "lon": "-21.9422367",
+    "class": "boundary",
+    "type": "administrative",
+    "addresstype": "city",
+    "name": "Reykjavík",
+    "display_name": "Reykjavík, Capital Region, Iceland",
+    "boundingbox": ["63.9874000", "64.2091000", "-21.9884000", "-21.4060000"]
+  },
+  {
+    "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+    "lat": "64.1300000",
+    "lon": "-21.9406000",
+    "class": "aeroway",
+    "type": "aerodrome",
+    "addresstype": "aeroway",
+    "name": "Reykjavíkurflugvöllur",
+    "display_name": "Reykjavíkurflugvöllur, Reykjavík, Capital Region, Iceland",
+    "boundingbox": ["64.1214000", "64.1381000", "-21.9707000", "-21.9119000"]
+  }
+]
