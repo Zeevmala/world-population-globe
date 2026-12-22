@@ -29,6 +29,8 @@ const ShortcutsDialog = lazy(() =>
 const FirstRunCue = lazy(() =>
   import('./components/FirstRunCue').then((m) => ({ default: m.FirstRunCue })),
 )
+// Nor is the locator: it only appears once the planet's edge has left the screen.
+const Locator = lazy(() => import('./components/Locator').then((m) => ({ default: m.Locator })))
 
 /** Bumped when the intro copy changes materially, so returning visitors see it again. */
 const INTRO_KEY = 'wpg.intro.v1'
@@ -164,16 +166,25 @@ export default function App() {
           <Controls onShowHelp={openHelp} onShare={share} shareState={shareState} />
         </div>
 
-        {/* Read-out zone. One grid: phones stack (readout → legend → credit), desktop
-            places the legend bottom-left and the readout + credit bottom-right. */}
-        <div className="absolute inset-x-3 bottom-3 grid gap-2 sm:inset-x-4 sm:bottom-4 sm:grid-cols-2 sm:items-end">
-          <div className="pointer-events-auto justify-self-end sm:col-start-2 sm:row-start-1">
+        {/* Read-out zone. One grid: phones stack (locator + readout → legend → credit), desktop
+            places the locator over the legend bottom-left and the readout + credit bottom-right. */}
+        <div className="absolute inset-x-3 bottom-3 grid items-end gap-2 sm:inset-x-4 sm:bottom-4 sm:grid-cols-2">
+          {/* Not `pointer-events-auto`: the locator is a picture, and a drag across it turns the globe.
+              Held back while the first-run card is up — on a phone they would share this corner. */}
+          <div className="col-start-1 row-start-1 justify-self-start">
+            {status === 'ready' && !introOpen ? (
+              <Suspense fallback={null}>
+                <Locator />
+              </Suspense>
+            ) : null}
+          </div>
+          <div className="pointer-events-auto col-start-1 row-start-1 justify-self-end sm:col-start-2">
             <InfoPanel />
           </div>
-          <div className="pointer-events-auto justify-self-start sm:col-start-1 sm:row-start-2">
+          <div className="pointer-events-auto col-start-1 row-start-2 justify-self-start">
             <Legend />
           </div>
-          <div className="pointer-events-auto justify-self-end sm:col-start-2 sm:row-start-2">
+          <div className="pointer-events-auto col-start-1 row-start-3 justify-self-end sm:col-start-2 sm:row-start-2">
             <Attribution />
           </div>
         </div>

@@ -58,6 +58,10 @@ works without re-running the pipeline.
   streamed r8 tiles to the zoom-10 maximum. The coarse `overview` tier loads eagerly and renders whole; the finer whole tiers
   load lazily on zoom-in and are viewport-culled + capped for performance. Population is
   `log1p`-normalized into the Inferno ramp for both column height and color.
+- **Locator** — once the planet's edge has left the screen, a small north-up globe in the
+  bottom-left corner shows where the view is and outlines the ground it covers
+  (`src/lib/locator.ts`: a 2D-canvas orthographic raster of the same Natural Earth outline;
+  no second WebGL view).
 - **Architecture** — see [`docs/architecture.md`](docs/architecture.md). Roadmap & status in
   [`PROJECT_STATE.md`](PROJECT_STATE.md); work queue + autonomous-iteration loop contract in
   [`specs/TODO.md`](specs/TODO.md).

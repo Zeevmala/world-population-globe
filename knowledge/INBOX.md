@@ -191,3 +191,7 @@ agent flagged the same thing it is listed once with all of them named.
 - [owner] by 2026-08-30 — a scheduled factory run never pushes to `main`; it works on a
   branch and merging stays with the owner — context: commit `eb353753`; `PROJECT_STATE.md`,
   "Iteration loop".
+- [owner] 2026-12-19 "I like the small earth icon on the bottom left corner for location
+  reference" — context: said of the corner mini globe in a still of Alexander Bogachev's
+  population density flight map; the locator (`src/lib/locator.ts`, `Locator.tsx`) is this
+  project's own take on that idea, with none of that map's code, assets or colours.
